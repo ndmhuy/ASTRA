@@ -10,6 +10,17 @@ gửi prompt qua callback do ASTRA cấp, rồi trả toàn bộ kế hoạch MA
 dữ liệu tuần tự hóa được thành JSON. ASTRA tự chọn model và giữ thông tin xác
 thực trong callback. Module chạy qua Python trên macOS và Windows.
 
+## Tóm tắt cách đóng gói
+
+- Chốt snapshot Lecturing, lấy phần lập kế hoạch MAS và biên dịch thành Python
+  bytecode. ASTRA đóng gói runtime này cùng adapter vào wheel CPython 3.11.
+- Đưa prompt lập kế hoạch và 61 tệp dữ liệu vào wheel, gồm bản đồ chương trình,
+  thang mức độ và exam profile. Manifest đi kèm ghi SHA-256 theo từng tệp.
+- ASTRA gọi `prepare_plan()` ở backend, tự cấp callback LLM và cấu hình
+  `MasLimits`. Kết quả là toàn bộ kế hoạch MAS và các vướng mắc theo địa chỉ.
+- ZIP bàn giao chứa wheel, ràng buộc phụ thuộc Python, hợp đồng I/O, manifest
+  và flowchart ingest gốc đã render. Việc kết nối giao diện thuộc ASTRA.
+
 ## Cài và tích hợp
 
 Giải nén ZIP nội bộ. Dùng CPython 3.11 trong môi trường ASTRA và chạy từ thư mục
@@ -57,6 +68,68 @@ hợp còn thiếu bằng chứng. Khi ô còn thiếu chủ đề hoặc yêu c
 là `blocked` và `gaps` ghi từng địa chỉ. Envelope MAS và revision vẫn được
 giữ nguyên. Các lỗi đầu vào, callback và giới hạn kích thước có
 `MasError.code`; vượt giới hạn đầu ra trả mã lỗi thay vì cắt JSON.
+
+
+## Toolchain cần cài
+
+Cài các chương trình trên **máy chạy backend ASTRA**. Cấu hình `PATH` của
+chính terminal hoặc tiến trình khởi chạy ASTRA phải nhìn thấy các executable.
+
+| Thành phần | Khi cần | MAS dùng để làm gì |
+| --- | --- | --- |
+| **CPython 3.11 và pip** | Mọi lượt chạy | Cài wheel `cp311` và phụ thuộc Python theo `requirements-tested.txt`. |
+| **Poppler** | Đầu vào PDF | `pdfinfo` đếm trang, `pdftotext` trích văn bản, `pdftoppm` tạo ảnh trang, `pdffonts` và `pdfimages` hỗ trợ đánh giá nội dung PDF. |
+| **Pandoc** | DOCX có công thức Word | Chuyển nội dung và công thức OMML. Khi máy thiếu Pandoc, trình đọc dùng văn bản gốc và báo phần công thức bị mất. Với tệp `.doc` cũ, lưu lại thành `.docx` trước khi đưa vào. |
+| **LLM hỗ trợ ảnh** | Ảnh, hình nhúng hoặc trang quét cần đọc | Callback ASTRA nhận ảnh PNG và gửi chúng sang model có khả năng đọc ảnh. |
+| **Tesseract với `vie` và `eng`** | Tùy chọn | OCR cục bộ trên đường đọc ảnh có hỗ trợ dự phòng, với kết quả vẫn được đánh dấu đọc một phần. |
+| **XeLaTeX** | Khi biên dịch lại sơ đồ | Tạo lại PDF từ tệp LaTeX và bản vẽ vector đi kèm. |
+
+Với yêu cầu bằng chữ, TXT, CSV hoặc XLSX, cài wheel và các phụ thuộc Python
+là đủ cho phần đọc nguồn của các định dạng này. Khi dùng PDF hoặc DOCX có
+công thức, cài thêm các công cụ trong bảng.
+
+### macOS
+
+```sh
+brew install pandoc poppler
+# Tùy chọn OCR cục bộ
+brew install tesseract tesseract-lang
+```
+
+Nguồn cài đặt. [Pandoc](https://pandoc.org/installing.html#macos) ·
+[Poppler](https://formulae.brew.sh/formula/poppler) ·
+[Ngôn ngữ OCR](https://formulae.brew.sh/formula/tesseract-lang)
+
+### Windows
+
+1. Cài Pandoc bằng MSI chính thức hoặc lệnh PowerShell
+   `winget install --source winget --exact --id JohnMacFarlane.Pandoc`.
+   [Hướng dẫn Pandoc](https://pandoc.org/installing.html#windows)
+2. Giải nén Poppler cho Windows và thêm thư mục chứa `pdfinfo.exe` cùng các
+   công cụ Poppler khác vào `PATH`. [Bản Poppler cho Windows](https://github.com/oschwartz10612/poppler-windows)
+3. Nếu dùng OCR cục bộ, cài Tesseract cùng dữ liệu `vie` và `eng` vào
+   `tessdata` của bản cài, rồi thêm thư mục chứa `tesseract.exe` vào `PATH`.
+   [Hướng dẫn Tesseract](https://tesseract-ocr.github.io/tessdoc/Installation.html#windows)
+
+Mở lại terminal hoặc tiến trình ASTRA sau khi đổi `PATH`.
+
+### Kiểm tra trong môi trường chạy ASTRA
+
+Chạy các lệnh tương ứng với loại tệp sẽ dùng, trên terminal chạy backend.
+
+```text
+python --version
+pandoc --version
+pdfinfo -v
+pdftotext -v
+pdftoppm -v
+pdffonts -v
+pdfimages -v
+tesseract --list-langs
+```
+
+Python phải trả về phiên bản 3.11. Khi bật OCR, danh sách ngôn ngữ cần có
+`vie` và `eng`.
 
 ## Hợp đồng I/O
 
@@ -129,8 +202,7 @@ quả với đúng phiên bản. Khi cần lưu dạng chuỗi, dùng
 | `max_run_seconds` | 600 | Giây |
 
 Các giới hạn nguồn chỉnh được trong phạm vi bộ đọc MAS hiện hành, với giá trị
-mặc định ở mức trần của bộ đọc. PDF dùng Poppler trên PATH. Đọc công thức Word
-và phục hồi định dạng cũ có thể dùng Pandoc.
+mặc định ở mức trần của bộ đọc.
 
 ## Build nội bộ từ hai repo
 
