@@ -118,7 +118,7 @@ async def prepare_plan(
     """Return the complete MAS plan envelope and findings using the supplied LLM callback."""
     limits = limits if limits is not None else MasLimits()
     payload = _input(value, limits)
-    bundle = files("astra_mas").joinpath("lecturing_mas.zip")
+    bundle = files("astra_mas").joinpath("mas_core.zip")
     if not bundle.is_file():
         raise MasError("mas_bundle_missing")
     # Only the OS settings needed by the parser and subprocesses cross this
@@ -151,16 +151,16 @@ async def prepare_plan(
             raise MasError("mas_bundle_invalid") from exc
         workspace = Path(work) / "workspace"
         workspace.mkdir()
-        env["LECTURING_BASE_DIR"] = str(workspace)
+        env["ASTRA_MAS_WORKSPACE"] = str(workspace)
         env["HOME"] = env["USERPROFILE"] = str(workspace)
-        worker = Path(work) / "astra_worker.pyc"
+        planner = Path(work) / "planner_process.pyc"
         try:
             process = await asyncio.create_subprocess_exec(
                 sys.executable,
                 "-I",
                 "-X",
                 "utf8",
-                str(worker),
+                str(planner),
                 work,
                 cwd=work,
                 env=env,

@@ -7,6 +7,7 @@ import io
 import json
 import shutil
 import subprocess
+import sys
 from importlib.resources import files
 from zipfile import ZipFile
 
@@ -17,7 +18,7 @@ from pypdf import PdfWriter
 
 from astra_mas import MasError, MasFile, MasInput, MasLimits, MasPrompt, prepare_plan
 
-BUNDLE = files("astra_mas").joinpath("lecturing_mas.zip")
+BUNDLE = files("astra_mas").joinpath("mas_core.zip")
 STAGED = pytest.mark.skipif(not BUNDLE.is_file(), reason="run after staging the MAS bundle")
 MATRIX = (
     "Phần,Câu,Chủ đề,Mức độ,Dạng,Yêu cầu cần đạt\n"
@@ -250,7 +251,26 @@ def test_bundle_contains_planning_data_and_excludes_chatbot():
         "exam_generator/level_schemes/default.json",
         "exam_profiles/toan.json",
     } <= names
-    assert "astra_worker.pyc" in names
+    assert "planner_process.pyc" in names
     excluded = {"drm.pyc", "omr_sheet.pyc", "exam_generator/generation_runner.pyc"}
     assert not excluded & names
     assert not any("/assistant/" in name or name.endswith(".py") for name in names)
+
+
+@STAGED
+def test_planner_process_refuses_network_access(tmp_path):
+    with BUNDLE.open("rb") as source, ZipFile(source) as bundle:
+        planner = bundle.extract("planner_process.pyc", tmp_path)
+    probe = """
+import runpy
+import socket
+import sys
+sys.addaudithook(runpy.run_path(sys.argv[1])["deny_network"])
+try:
+    socket.getaddrinfo("localhost", 80)
+except PermissionError as exc:
+    assert str(exc) == "astra_mas_network_disabled"
+else:
+    raise AssertionError("the standalone process allowed network name resolution")
+"""
+    subprocess.run([sys.executable, "-I", "-c", probe, planner], check=True)

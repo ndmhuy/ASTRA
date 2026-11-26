@@ -1,4 +1,4 @@
-"""Child-process adapter for the bundled Lecturing planning runtime."""
+"""Child-process adapter for the bundled planning runtime."""
 
 import base64
 import json
@@ -42,14 +42,27 @@ class AstraAgent:
         return reply["text"]
 
 
+def deny_network(event, _args):
+    if event in {
+        "socket.connect",
+        "socket.getaddrinfo",
+        "socket.gethostbyname",
+        "socket.gethostbyname_ex",
+        "socket.gethostbyaddr",
+        "socket.sendto",
+    }:
+        raise PermissionError("astra_mas_network_disabled")
+
+
 def main():
     sys.stdout = sys.stderr
+    sys.addaudithook(deny_network)
     root = Path(sys.argv[1])
-    workspace = Path(os.environ["LECTURING_BASE_DIR"])
+    workspace = Path(os.environ["ASTRA_MAS_WORKSPACE"])
     sys.path.insert(0, str(root))
 
     # Install the provider and telemetry adapters in this one-shot interpreter
-    # before loading the shared planning code. No Lecturing provider is loaded.
+    # before loading the shared planning code.
     def usage(agent, step, _model):
         return {
             "step": step,
@@ -90,7 +103,6 @@ def main():
     from exam_formats import ExamFormatRegistry
     from exam_generator import (
         matrix_chat_ingestion,
-        passage_source,
         plan_auto_preparation,
         plan_intake,
         plan_v2,
@@ -98,14 +110,6 @@ def main():
     )
     from fastapi import HTTPException
 
-    # The submission's sources are the supplied materials. Preserve MAS's
-    # missing-passage findings without launching Lecturing web discovery.
-    prepare_passage = passage_source.prepare_for_plan
-
-    def local_passage(session, resolution, *, guard=None, offline=False):
-        return prepare_passage(session, resolution, guard=guard, offline=True)
-
-    passage_source.prepare_for_plan = local_passage
     request = json.loads(sys.stdin.readline())
     limits = request["limits"]
     for upper, lower in (

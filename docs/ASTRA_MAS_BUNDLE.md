@@ -1,25 +1,27 @@
 # Backend lập kế hoạch MAS cho ASTRA
 
-**Confidential · Self-developed.** The MAS component was developed privately
-for Lecturing. The ASTRA handoff contains obfuscated bytecode, bundled
-planning data and the integration contract. The MAS implementation source
-remains private. Distribution is limited to ASTRA.
+**Confidential · Self-developed.** The MAS component was developed privately.
+The ASTRA handoff contains obfuscated bytecode, bundled planning data and the
+integration contract. The implementation source remains private. Distribution
+of the runtime is limited to ASTRA.
 
 Gói nội bộ dành cho ASTRA. Backend đọc yêu cầu, ma trận và tài liệu tham khảo,
 gửi prompt qua callback do ASTRA cấp, rồi trả toàn bộ kế hoạch MAS dưới dạng
 dữ liệu tuần tự hóa được thành JSON. ASTRA tự chọn model và giữ thông tin xác
-thực trong callback. Module chạy qua Python trên macOS và Windows.
+thực trong callback. Tiến trình lập kế hoạch chặn kết nối mạng và phân giải
+tên miền ở tầng Python. Hai tiến trình trao đổi qua stdin/stdout. Gói dùng
+wheel CPython 3.11 cho macOS và Windows.
 
 ## Tóm tắt cách đóng gói
 
-- Lấy phần đọc input và lập kế hoạch từ snapshot Lecturing. Chạy **BLA 3.3.2**
+- Lấy phần đọc input và lập kế hoạch từ snapshot nguồn nội bộ. Chạy **BLA 3.3.2**
   ở chế độ `bankrupt` trên cả lõi và adapter ASTRA, rồi biên dịch sang bytecode
   CPython 3.11. Bản giao có 0 tệp nguồn Python.
 - Wheel `astra-mas` tách riêng khỏi ứng dụng ASTRA. Cài cùng app hiện tại và
   import `astra_mas`. Gói chứa bộ đọc, planner, prompt và 61 tệp dữ liệu lập
   kế hoạch. Các bước sau khi trả plan nằm ngoài phạm vi gói.
 - ASTRA gọi `prepare_plan()`, cấp callback LLM và có thể điều chỉnh
-  `MasLimits`. API trả toàn bộ kế hoạch cùng `state` và các vướng mắc.
+  `MasLimits`. Hàm trả toàn bộ kế hoạch cùng `state` và các vướng mắc.
 - ZIP bàn giao chứa wheel, bảng phiên bản phụ thuộc, hợp đồng I/O, manifest
   dữ liệu và flowchart ingest gốc dưới dạng Mermaid, LaTeX và PDF đã render.
 
@@ -29,7 +31,7 @@ Giải nén ZIP nội bộ. Dùng CPython 3.11 trong môi trường ASTRA và ch
 vừa giải nén.
 
 ```sh
-python -m pip install ./astra_mas-0.1.0-cp311-none-any.whl -c requirements-mas-tested.txt
+python -m pip install --upgrade ./astra_mas-0.1.1-cp311-none-any.whl -c requirements-mas-tested.txt
 ```
 
 Tích hợp tại điểm backend chọn, truyền một hàm async nhận `MasPrompt` và trả
@@ -206,38 +208,36 @@ quả với đúng phiên bản. Khi cần lưu dạng chuỗi, dùng
 Các giới hạn nguồn chỉnh được trong phạm vi bộ đọc MAS hiện hành, với giá trị
 mặc định ở mức trần của bộ đọc.
 
-## Tạo wheel nội bộ
+## Minh chứng công việc ngoài repo ASTRA
 
-Khâu build dùng CPython 3.11, gói Python `wheel`, Node.js và bản nội bộ
-BLA 3.3.2. Máy tích hợp chỉ cần toolchain runtime trong bảng trên. Builder
-ghi báo cáo đầy đủ vào `build/mas-bla-report.json` để đối chiếu nội bộ.
+| Phạm vi đo | Số liệu |
+| --- | --- |
+| Lõi lập kế hoạch và các phụ thuộc thực sự đóng gói | Khoảng **25.700 dòng nguồn** trước BLA |
+| Adapter nhận input, trao đổi prompt và trả plan | Khoảng **400 dòng nguồn** trước BLA |
+| Lịch sử phát triển lõi trong repo riêng | **100 commit** chạm 16 mô-đun trung tâm về đọc tệp, ma trận, xác định phạm vi và lập kế hoạch |
+| Tích hợp riêng cho ASTRA | **5 commit** về adapter, build, tài liệu, kiểm thử và làm cứng gói nội bộ |
 
-```sh
-python -m pip install wheel
-PYTHONNODEBUGRANGES=1 python tools/build_mas_bundle.py /path/to/Lecturing_Source \
-  --bla-package /path/to/node_modules/bla-agents
-python -m pytest -q tests/test_mas_bundle.py
-```
+Số dòng đếm các dòng nguồn không trống, gồm chú thích, trước khi BLA chèn mã
+làm rối. Số commit loại merge và đếm mỗi commit một lần trong từng phạm vi.
+Con số của lõi phản ánh lịch sử phát triển đã có. PR này ghi lại phần tích hợp
+dùng cho bài nộp.
 
-Snapshot Lecturing `4cd3a7dc59329aa9f640bbd213b26859506de1bf` gồm các pack
-bản app main đã tích hợp từ các phiên dữ liệu 25/11. Pack Toán trùng bản
-được đối chiếu trong handoff 26/11. `DATA-MANIFEST.json` ghi SHA-256 của
-36 tệp bản đồ chương trình, 6 tệp thang mức độ và 19 exam profile.
+## Phạm vi bàn giao
 
-BLA làm rối luồng phân tích. Bytecode vẫn có thể dịch ngược, prompt có thể đọc
-qua callback và dữ liệu JSON có thể trích xuất. Chia sẻ nội bộ ASTRA.
+Wheel được chuyển nội bộ cho nhóm ASTRA. Repo công khai lưu hợp đồng tích hợp
+và sơ đồ. Wheel chứa bytecode làm rối bằng BLA và 61 tệp dữ liệu phiên bản hóa.
+`DATA-MANIFEST.json` ghi SHA-256 cho từng tệp. Bytecode có thể dịch ngược, prompt
+có thể đọc từ callback và dữ liệu JSON có thể trích xuất.
 
 ## Đặc tả luồng ingest
 
-Dùng nguyên **Sơ đồ quyết định cho input và ma trận** ở mục 6 của
-`docs/plans/LANES-2026-11-21-what-and-why.md` trong Lecturing, pin tại commit
-`4cd3a7dc59329aa9f640bbd213b26859506de1bf`. Sơ đồ là đặc tả để trình bày cách
-phân nhánh đề mẫu, ma trận, tài liệu hoặc yêu cầu chỉ có lời, rồi xử lý phạm vi,
-cấu trúc và nguồn của từng ô. Hợp đồng I/O ở trên mô tả điểm nối ASTRA dùng
-thực tế.
+**Sơ đồ quyết định cho input và ma trận** ngày 21/11/2026 mô tả các nhánh
+đề mẫu, ma trận, tài liệu hoặc yêu cầu chỉ có lời. Sơ đồ cũng mô tả cách
+xác định phạm vi, cấu trúc và nguồn của từng ô.
 
-Bản gốc vẽ cả các thao tác trong Lecturing. Với ASTRA, bên gọi truyền vai tệp
-qua `matrix` và `materials`, cấp callback LLM và nhận kế hoạch JSON. Các nút
+Sơ đồ gốc bao gồm các thao tác của quy trình soạn đề. Với ASTRA, bên gọi
+truyền vai tệp qua `matrix` và `materials`, cấp callback LLM và nhận kế hoạch
+JSON. Các nút
 chọn, xác nhận hoặc ghi paper nằm trong sơ đồ để giữ ngữ cảnh của luồng gốc.
 
 - `ASTRA_MAS_INGEST_FLOW.mmd` giữ nguyên sơ đồ Mermaid gốc.
