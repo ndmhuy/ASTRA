@@ -1,18 +1,24 @@
 """ASTRA MAS input, prompt callback, validated plan and adjustable limits."""
 
 import asyncio
+import csv
 import hashlib
 import io
 import json
+import shutil
+import subprocess
 from importlib.resources import files
 from zipfile import ZipFile
 
 import pytest
+from docx import Document
+from openpyxl import Workbook
 from PIL import Image
+from pypdf import PdfWriter
 
-from exam_baseline.mas import MasError, MasFile, MasInput, MasLimits, MasPrompt, prepare_plan
+from astra_mas import MasError, MasFile, MasInput, MasLimits, MasPrompt, prepare_plan
 
-BUNDLE = files("exam_baseline.mas").joinpath("lecturing_mas.zip")
+BUNDLE = files("astra_mas").joinpath("lecturing_mas.zip")
 STAGED = pytest.mark.skipif(not BUNDLE.is_file(), reason="run after staging the MAS bundle")
 MATRIX = (
     "Phần,Câu,Chủ đề,Mức độ,Dạng,Yêu cầu cần đạt\n"
@@ -91,9 +97,28 @@ def test_input_limits_reject_before_llm(limits, code):
 
 
 @STAGED
-def test_backend_returns_plan_and_preserves_addressed_matrix():
+@pytest.mark.parametrize("extension", ["csv", "xlsx", "docx"])
+def test_backend_returns_plan_and_preserves_addressed_matrix(extension):
     model = FixtureModel()
-    result = asyncio.run(prepare_plan(with_matrix(), model.complete))
+    raw = MATRIX
+    rows = list(csv.reader(MATRIX.decode().splitlines()))
+    if extension != "csv":
+        file = io.BytesIO()
+        if extension == "xlsx":
+            book = Workbook()
+            for row in rows:
+                book.active.append(row)
+            book.save(file)
+        else:
+            doc = Document()
+            table = doc.add_table(rows=0, cols=len(rows[0]))
+            for row in rows:
+                for cell, text in zip(table.add_row().cells, row, strict=True):
+                    cell.text = text
+            doc.save(file)
+        raw = file.getvalue()
+    value = sample(matrix=MasFile(filename=f"ma-tran.{extension}", data=raw))
+    result = asyncio.run(prepare_plan(value, model.complete))
     assert result["schema_version"] == "astra-mas-plan-v1"
     assert result["state"] == "ready"
     assert {"inputs", "scope", "cells", "plan_revision"} <= result["plan"].keys()
@@ -104,6 +129,42 @@ def test_backend_returns_plan_and_preserves_addressed_matrix():
     first = next(c for c in result["plan"]["cells"] if c["part_id"] == "P1" and c["idx"] == 1)
     assert first["topic"] == "Đạo hàm"
     assert first["source"] == "file"
+
+
+@STAGED
+def test_text_only_input_returns_complete_json():
+    model = FixtureModel()
+    result = asyncio.run(prepare_plan(sample(), model.complete))
+    assert result["state"] == "ready"
+    assert json.loads(json.dumps(result, ensure_ascii=False)) == result
+    assert len(result["plan"]["cells"]) == 34
+    assert model.calls[0].recipe == "PLAN_INPUT_RESOLUTION"
+
+
+@STAGED
+@pytest.mark.skipif(shutil.which("pandoc") is None, reason="Pandoc is unavailable")
+def test_docx_equation_reaches_the_summary_callback(tmp_path):
+    doc = tmp_path / "noi-dung.docx"
+    subprocess.run(
+        ["pandoc", "--from=markdown", "--to=docx", "--output", str(doc)],
+        input=r"Bài 1. Đạo hàm của hàm số có hệ số $\frac{13}{17}$.",
+        text=True,
+        encoding="utf-8",
+        check=True,
+    )
+    seen = []
+
+    async def reject(prompt: MasPrompt) -> str:
+        seen.append(prompt.recipe)
+        text = json.loads(prompt.user.splitlines()[1])["text"]
+        assert "Đạo hàm" in text and r"\frac{13}{17}" in text.replace(" ", "")
+        raise RuntimeError("fixture provider stopped after verifying the converted input")
+
+    value = sample(materials=(MasFile(filename=doc.name, data=doc.read_bytes()),))
+    with pytest.raises(MasError, match="mas_llm_failed") as error:
+        asyncio.run(prepare_plan(value, reject))
+    assert isinstance(error.value.__cause__, RuntimeError)
+    assert seen == ["PLAN_REFERENCE_SUMMARY"]
 
 
 @STAGED
@@ -144,9 +205,17 @@ def test_adjusted_native_limit_is_applied_before_model():
 
 
 @STAGED
-def test_image_bytes_reach_only_the_callback_and_callback_failure_propagates():
-    image = io.BytesIO()
-    Image.new("RGB", (32, 32), "white").save(image, format="PNG")
+@pytest.mark.parametrize("extension", ["png", "pdf"])
+def test_image_bytes_reach_only_the_callback_and_callback_failure_propagates(extension):
+    file = io.BytesIO()
+    if extension == "pdf":
+        if not all(shutil.which(tool) for tool in ("pdfinfo", "pdftotext", "pdftoppm")):
+            pytest.skip("Poppler tools are unavailable")
+        writer = PdfWriter()
+        writer.add_blank_page(width=200, height=200)
+        writer.write(file)
+    else:
+        Image.new("RGB", (32, 32), "white").save(file, format="PNG")
     calls = []
 
     async def reject(prompt: MasPrompt) -> str:
@@ -156,7 +225,7 @@ def test_image_bytes_reach_only_the_callback_and_callback_failure_propagates():
         assert prompt.images[0].startswith(b"\x89PNG")
         raise RuntimeError("fixture provider failed")
 
-    value = sample(materials=(MasFile(filename="example.png", data=image.getvalue()),))
+    value = sample(materials=(MasFile(filename=f"example.{extension}", data=file.getvalue()),))
     with pytest.raises(MasError, match="mas_llm_failed"):
         asyncio.run(prepare_plan(value, reject))
     assert len(calls) == 1
@@ -180,4 +249,7 @@ def test_bundle_contains_planning_data_and_excludes_chatbot():
         "exam_generator/level_schemes/default.json",
         "exam_profiles/toan.json",
     } <= names
+    assert "astra_worker.pyc" in names
+    excluded = {"drm.pyc", "omr_sheet.pyc", "exam_generator/generation_runner.pyc"}
+    assert not excluded & names
     assert not any("/assistant/" in name or name.endswith(".py") for name in names)

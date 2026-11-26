@@ -2,7 +2,10 @@
 
 import base64
 import json
+import logging
+import os
 import sys
+from pathlib import Path
 from threading import Lock
 from types import ModuleType
 from uuid import uuid4
@@ -41,7 +44,9 @@ class AstraAgent:
 
 def main():
     sys.stdout = sys.stderr
-    sys.path.insert(0, sys.argv[1])
+    root = Path(sys.argv[1])
+    workspace = Path(os.environ["LECTURING_BASE_DIR"])
+    sys.path.insert(0, str(root))
 
     # Install the provider and telemetry adapters in this one-shot interpreter
     # before loading the shared planning code. No Lecturing provider is loaded.
@@ -53,13 +58,31 @@ def main():
             "call_usage": [call["usage"] for call in agent.generations],
         }
 
+    class InMemoryStorage:
+        @staticmethod
+        def read_matrix(_exam_type, _de_name, _subject):
+            # Each API call starts a new session with an optional uploaded matrix.
+            return None
+
     adapters = {
+        "config": {
+            "GRADING_TOOLS_DIR": str(root),
+            "BASE_DIR": str(workspace),
+            "is_frozen_build": lambda: False,
+            "app_state_path": lambda *parts: str(workspace.joinpath(*parts)),
+            "documents_dir": lambda: str(workspace / "documents"),
+            "setup_logging": lambda: logging.getLogger("astra_mas"),
+        },
+        "model_catalog": {"default_for": lambda _role: "astra"},
+        "storage": {"StorageManager": InMemoryStorage},
         "mas_inputs": {"new_agent": lambda _cls: AstraAgent()},
         "agents.base": {"BaseAgent": AstraAgent},
         "pipelined_parts": {"usage": usage},
     }
     for name, exports in adapters.items():
-        qualified = "exam_generator." + name
+        qualified = (
+            name if name in {"config", "model_catalog", "storage"} else "exam_generator." + name
+        )
         module = ModuleType(qualified)
         module.__dict__.update(exports)
         sys.modules[qualified] = module

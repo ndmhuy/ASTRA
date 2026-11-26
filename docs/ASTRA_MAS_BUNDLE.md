@@ -1,7 +1,7 @@
 # Backend lập kế hoạch MAS cho ASTRA
 
 **Confidential · Self-developed.** The MAS component was developed privately
-for Lecturing. The ASTRA handoff contains the compiled implementation, bundled
+for Lecturing. The ASTRA handoff contains obfuscated bytecode, bundled
 planning data and the integration contract. The MAS implementation source
 remains private. Distribution is limited to ASTRA.
 
@@ -12,14 +12,16 @@ thực trong callback. Module chạy qua Python trên macOS và Windows.
 
 ## Tóm tắt cách đóng gói
 
-- Chốt snapshot Lecturing, lấy phần lập kế hoạch MAS và biên dịch thành Python
-  bytecode. ASTRA đóng gói runtime này cùng adapter vào wheel CPython 3.11.
-- Đưa prompt lập kế hoạch và 61 tệp dữ liệu vào wheel, gồm bản đồ chương trình,
-  thang mức độ và exam profile. Manifest đi kèm ghi SHA-256 theo từng tệp.
-- ASTRA gọi `prepare_plan()` ở backend, tự cấp callback LLM và cấu hình
-  `MasLimits`. Kết quả là toàn bộ kế hoạch MAS và các vướng mắc theo địa chỉ.
-- ZIP bàn giao chứa wheel, ràng buộc phụ thuộc Python, hợp đồng I/O, manifest
-  và flowchart ingest gốc đã render. Việc kết nối giao diện thuộc ASTRA.
+- Lấy phần đọc input và lập kế hoạch từ snapshot Lecturing. Chạy **BLA 3.3.2**
+  ở chế độ `bankrupt` trên cả lõi và adapter ASTRA, rồi biên dịch sang bytecode
+  CPython 3.11. Bản giao có 0 tệp nguồn Python.
+- Wheel `astra-mas` tách riêng khỏi ứng dụng ASTRA. Cài cùng app hiện tại và
+  import `astra_mas`. Gói chứa bộ đọc, planner, prompt và 61 tệp dữ liệu lập
+  kế hoạch. Các bước sau khi trả plan nằm ngoài phạm vi gói.
+- ASTRA gọi `prepare_plan()`, cấp callback LLM và có thể điều chỉnh
+  `MasLimits`. API trả toàn bộ kế hoạch cùng `state` và các vướng mắc.
+- ZIP bàn giao chứa wheel, bảng phiên bản phụ thuộc, hợp đồng I/O, manifest
+  dữ liệu và flowchart ingest gốc dưới dạng Mermaid, LaTeX và PDF đã render.
 
 ## Cài và tích hợp
 
@@ -27,7 +29,7 @@ Giải nén ZIP nội bộ. Dùng CPython 3.11 trong môi trường ASTRA và ch
 vừa giải nén.
 
 ```sh
-python -m pip install ./exam_baseline-0.1.0-cp311-none-any.whl -c requirements-tested.txt
+python -m pip install ./astra_mas-0.1.0-cp311-none-any.whl -c requirements-mas-tested.txt
 ```
 
 Tích hợp tại điểm backend chọn, truyền một hàm async nhận `MasPrompt` và trả
@@ -37,7 +39,7 @@ văn bản JSON từ model. `MasPrompt` có `recipe`, `system`, `user` và `imag
 ```python
 from pathlib import Path
 
-from exam_baseline.mas import MasFile, MasInput, MasLimits, MasPrompt, prepare_plan
+from astra_mas import MasFile, MasInput, MasLimits, MasPrompt, prepare_plan
 
 
 async def complete(prompt: MasPrompt) -> str:
@@ -77,7 +79,7 @@ chính terminal hoặc tiến trình khởi chạy ASTRA phải nhìn thấy cá
 
 | Thành phần | Khi cần | MAS dùng để làm gì |
 | --- | --- | --- |
-| **CPython 3.11 và pip** | Mọi lượt chạy | Cài wheel `cp311` và phụ thuộc Python theo `requirements-tested.txt`. |
+| **CPython 3.11 và pip** | Mọi lượt chạy | Cài wheel `cp311` và phụ thuộc Python theo `requirements-mas-tested.txt`. |
 | **Poppler** | Đầu vào PDF | `pdfinfo` đếm trang, `pdftotext` trích văn bản, `pdftoppm` tạo ảnh trang, `pdffonts` và `pdfimages` hỗ trợ đánh giá nội dung PDF. |
 | **Pandoc** | DOCX có công thức Word | Chuyển nội dung và công thức OMML. Khi máy thiếu Pandoc, trình đọc dùng văn bản gốc và báo phần công thức bị mất. Với tệp `.doc` cũ, lưu lại thành `.docx` trước khi đưa vào. |
 | **LLM hỗ trợ ảnh** | Ảnh, hình nhúng hoặc trang quét cần đọc | Callback ASTRA nhận ảnh PNG và gửi chúng sang model có khả năng đọc ảnh. |
@@ -204,24 +206,26 @@ quả với đúng phiên bản. Khi cần lưu dạng chuỗi, dùng
 Các giới hạn nguồn chỉnh được trong phạm vi bộ đọc MAS hiện hành, với giá trị
 mặc định ở mức trần của bộ đọc.
 
-## Build nội bộ từ hai repo
+## Tạo wheel nội bộ
 
-Trong checkout ASTRA có thư mục build sạch, dùng Python 3.11 với gói `build`.
+Khâu build dùng CPython 3.11, gói Python `wheel`, Node.js và bản nội bộ
+BLA 3.3.2. Máy tích hợp chỉ cần toolchain runtime trong bảng trên. Builder
+ghi báo cáo đầy đủ vào `build/mas-bla-report.json` để đối chiếu nội bộ.
 
 ```sh
-python tools/build_mas_bundle.py /path/to/Lecturing_Source
+python -m pip install wheel
+PYTHONNODEBUGRANGES=1 python tools/build_mas_bundle.py /path/to/Lecturing_Source \
+  --bla-package /path/to/node_modules/bla-agents
 python -m pytest -q tests/test_mas_bundle.py
-python -m build --wheel -C--build-option=--python-tag=cp311
 ```
 
-Wheel chứa bytecode MAS, prompt lập kế hoạch, bản đồ chương trình, thang mức
-độ và các exam profile từ commit Lecturing
-`4cd3a7dc59329aa9f640bbd213b26859506de1bf`. Gói cài dùng artifact tại runtime.
-Snapshot dùng bản app main đã fetch, gồm các pack gần nhất đã tích hợp từ các
-phiên dữ liệu 25/11 và pack Toán trùng bản được đối chiếu trong handoff 26/11.
-Dữ liệu đóng gói gồm 36 tệp bản đồ chương trình, 6 tệp thang mức độ và 19 exam
-profile. Tệp `DATA-MANIFEST.json` ghi SHA-256 từng tệp để nhận diện bản dữ liệu. Bytecode và
-dữ liệu có thể được trích xuất. Phạm vi chia sẻ là ASTRA nội bộ.
+Snapshot Lecturing `4cd3a7dc59329aa9f640bbd213b26859506de1bf` gồm các pack
+bản app main đã tích hợp từ các phiên dữ liệu 25/11. Pack Toán trùng bản
+được đối chiếu trong handoff 26/11. `DATA-MANIFEST.json` ghi SHA-256 của
+36 tệp bản đồ chương trình, 6 tệp thang mức độ và 19 exam profile.
+
+BLA làm rối luồng phân tích. Bytecode vẫn có thể dịch ngược, prompt có thể đọc
+qua callback và dữ liệu JSON có thể trích xuất. Chia sẻ nội bộ ASTRA.
 
 ## Đặc tả luồng ingest
 

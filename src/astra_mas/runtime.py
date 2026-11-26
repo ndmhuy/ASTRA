@@ -11,7 +11,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from zipfile import BadZipFile, ZipFile
 
-from exam_baseline.mas.contracts import (
+from astra_mas.contracts import (
     MIB,
     MasCompletion,
     MasError,
@@ -118,7 +118,7 @@ async def prepare_plan(
     """Return the complete MAS plan envelope and findings using the supplied LLM callback."""
     limits = limits if limits is not None else MasLimits()
     payload = _input(value, limits)
-    bundle = files("exam_baseline.mas").joinpath("lecturing_mas.zip")
+    bundle = files("astra_mas").joinpath("lecturing_mas.zip")
     if not bundle.is_file():
         raise MasError("mas_bundle_missing")
     # Only the OS settings needed by the parser and subprocesses cross this
@@ -153,36 +153,36 @@ async def prepare_plan(
         workspace.mkdir()
         env["LECTURING_BASE_DIR"] = str(workspace)
         env["HOME"] = env["USERPROFILE"] = str(workspace)
-        with as_file(files("exam_baseline.mas").joinpath("worker.py")) as worker:
-            try:
-                process = await asyncio.create_subprocess_exec(
-                    sys.executable,
-                    "-I",
-                    "-X",
-                    "utf8",
-                    str(worker),
-                    work,
-                    cwd=work,
-                    env=env,
-                    limit=max(32 * MIB, limits.max_plan_bytes + MIB),
-                    stdin=asyncio.subprocess.PIPE,
-                    stdout=asyncio.subprocess.PIPE,
-                    stderr=asyncio.subprocess.DEVNULL,
-                )
-            except OSError as exc:
-                raise MasError("mas_runtime_failed") from exc
-            try:
-                return await asyncio.wait_for(
-                    _exchange(process, payload, complete, limits), limits.max_run_seconds
-                )
-            except asyncio.TimeoutError as exc:
-                raise MasError("mas_timeout") from exc
-            except (ValueError, KeyError, OSError) as exc:
-                raise MasError("mas_protocol_error") from exc
-            finally:
-                if process.returncode is None:
-                    try:
-                        process.kill()
-                    except ProcessLookupError:
-                        pass
-                await process.wait()
+        worker = Path(work) / "astra_worker.pyc"
+        try:
+            process = await asyncio.create_subprocess_exec(
+                sys.executable,
+                "-I",
+                "-X",
+                "utf8",
+                str(worker),
+                work,
+                cwd=work,
+                env=env,
+                limit=max(32 * MIB, limits.max_plan_bytes + MIB),
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.DEVNULL,
+            )
+        except OSError as exc:
+            raise MasError("mas_runtime_failed") from exc
+        try:
+            return await asyncio.wait_for(
+                _exchange(process, payload, complete, limits), limits.max_run_seconds
+            )
+        except asyncio.TimeoutError as exc:
+            raise MasError("mas_timeout") from exc
+        except (ValueError, KeyError, OSError) as exc:
+            raise MasError("mas_protocol_error") from exc
+        finally:
+            if process.returncode is None:
+                try:
+                    process.kill()
+                except ProcessLookupError:
+                    pass
+            await process.wait()

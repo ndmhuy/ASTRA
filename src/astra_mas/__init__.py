@@ -1,6 +1,6 @@
 """ASTRA-only MAS input-to-plan backend."""
 
-from exam_baseline.mas.contracts import (
+from astra_mas.contracts import (
     MasCompletion,
     MasError,
     MasFile,
@@ -9,7 +9,7 @@ from exam_baseline.mas.contracts import (
     MasPrompt,
     MasResult,
 )
-from exam_baseline.mas.runtime import prepare_plan
+from astra_mas.runtime import prepare_plan
 
 __all__ = [
     "MasCompletion",
