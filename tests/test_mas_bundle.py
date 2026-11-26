@@ -12,7 +12,6 @@ from zipfile import ZipFile
 
 import pytest
 from docx import Document
-from openpyxl import Workbook
 from PIL import Image
 from pypdf import PdfWriter
 
@@ -105,6 +104,8 @@ def test_backend_returns_plan_and_preserves_addressed_matrix(extension):
     if extension != "csv":
         file = io.BytesIO()
         if extension == "xlsx":
+            from openpyxl import Workbook
+
             book = Workbook()
             for row in rows:
                 book.active.append(row)
