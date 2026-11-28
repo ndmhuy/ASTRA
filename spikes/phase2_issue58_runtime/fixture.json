@@ -1,0 +1,23 @@
+{
+  "schema_version": "issue58-fixture-v1",
+  "limits": {
+    "lease_ticks": 10,
+    "global_inflight": 2,
+    "job_inflight": 2,
+    "task_attempts": 2,
+    "job_attempts": 4
+  },
+  "budgets": {"mas-alpha": 12, "mas-beta": 12, "chat": 2},
+  "reserve_units": {"model": 2, "tool": 1},
+  "identity": {
+    "request": "synthetic-request-v1",
+    "engine": "fake-task-runner-v1",
+    "format": "synthetic-thpt-p3-no-image",
+    "roles": ["solver"],
+    "model": "fake-model-v1",
+    "prompt": "fake-prompt-v1",
+    "tools": "fake-tools-v1",
+    "template": "fake-template-v1",
+    "output_schema": "fake-result-v1"
+  }
+}
