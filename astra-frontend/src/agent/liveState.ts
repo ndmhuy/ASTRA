@@ -24,9 +24,10 @@ export function parseLiveState(value: unknown): LiveState {
       (value.current!==undefined&&!workspace(value.current)))throw new Error('live_state_contract');
   return value as unknown as LiveState;
 }
-export async function readLiveState(workspaceId: string): Promise<LiveState> {
+export async function readLiveState(workspaceId: string, cancel?: AbortSignal): Promise<LiveState> {
   const response=await fetch(`/agent/workspace-state?workspace_id=${encodeURIComponent(workspaceId)}`,{
-    cache:'no-store',credentials:'same-origin',signal:AbortSignal.timeout(6000),
+    cache:'no-store',credentials:'same-origin',
+    signal: cancel ? AbortSignal.any([cancel, AbortSignal.timeout(6000)]) : AbortSignal.timeout(6000),
   });
   if(!response.ok)throw new Error('live_state_unavailable');
   return parseLiveState(await response.json());

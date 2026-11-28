@@ -265,6 +265,13 @@ def observe(base):
         send(CONDITIONAL, "có điều kiện hoặc mâu thuẫn")
         send("khi nào xong", "Chưa có ước lượng thời gian hoàn tất")
         send("cái app này làm được gì", "ASTRA giúp bạn soạn đề theo mẫu")
+        started = send("Bấm tạo rồi chưa chạy", "Yêu cầu đã vào lượt soạn.")
+        assert "Đã lưu 3/28 câu" in started
+        send("Đề báo đã hoàn tất", "Bạn chờ bảng tiến độ báo hoàn tất")
+        send("Tui nhập xong key, có tự tạo đề không?", "App đã lưu kết nối AI.")
+        send("Nút tải đề đang mờ, còn bước nào trước khi xuất?", "Mở bản đề hoàn chỉnh")
+        send("Câu đó ấy", "Xem đáp án câu 2 phần II")
+        send("30 câu", "Bạn muốn đề có 30 câu, hay đang hỏi về đề hiện tại?")
         recall = send(RECALL, "50 phút")
         assert "Vật Lý" in recall and "50 phút" in recall
         send("đề này đã soạn xong rồi", "Đã lưu 3/28 câu")
@@ -276,6 +283,8 @@ def observe(base):
         )
         page.request.post(base + "/fixture/complete")
         send(STATE, "Đã soạn xong 28 câu")
+        completed = send("Đề báo đã hoàn tất", "Mở Đề thi và Xem đáp án")
+        assert "Đã soạn xong 28 câu" in completed
         send(DISCUSS, "Bạn cứ xem lại nội dung")
         send(BAD, "Mình chưa xác định được thao tác từ câu này")
         expect(
@@ -313,11 +322,12 @@ def observe(base):
         json.dumps(
             {
                 "evidence": "MOUNTED_CHAT_LIVE_STATE_SYNTHETIC_FIXTURES",
-                "cases": 18,
+                "cases": 25,
                 "syntheticInterpretations": len(calls),
                 "realInference": 0,
                 "generatedExams": 0,
                 "chatUsedBackendDespiteStaleUI": True,
+                "supportReadWithoutInference": True,
                 "schemaFailureDidNotBlockNextTurn": True,
             }
         )
