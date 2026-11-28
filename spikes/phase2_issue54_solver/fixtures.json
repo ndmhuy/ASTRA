@@ -1,0 +1,67 @@
+{
+  "schema_version": "issue54-fixtures-v1",
+  "policy": {
+    "schema_version": "issue54-policy-v1",
+    "max_steps": 3,
+    "max_tool_calls": 1,
+    "max_integer_bits": 32
+  },
+  "cases": [
+    {
+      "id": "valid_easy", "difficulty": "easy",
+      "stem": "Compute the unitless value $2+3$. Ghi kết quả chính xác, không làm tròn.",
+      "composer_key": "5",
+      "script": [{"kind": "finish", "solution": {"question_id": "P3-1", "reasoning": "Synthetic replay: addition gives five.", "answer": "5", "status": "solved"}}],
+      "expected": {"terminal": "finish", "status": "solved", "check": "matched"}
+    },
+    {
+      "id": "valid_decimal", "difficulty": "easy",
+      "stem": "Compute the unitless value $-5/4$. Ghi kết quả chính xác, không làm tròn.",
+      "composer_key": "-1,25",
+      "script": [{"kind": "finish", "solution": {"question_id": "P3-1", "reasoning": "Synthetic replay: negative five quarters.", "answer": "-1,25", "status": "solved"}}],
+      "expected": {"terminal": "finish", "status": "solved", "check": "matched"}
+    },
+    {
+      "id": "valid_hard", "difficulty": "hard",
+      "stem": "Compute the unitless value $(1+2+\\cdots+20)/8$. Ghi kết quả chính xác, không làm tròn.",
+      "composer_key": "26,25",
+      "script": [{"kind": "calculate_rational", "numerator": 210, "denominator": 8}, {"kind": "finish_observation"}],
+      "expected": {"terminal": "finish", "status": "solved", "check": "matched"}
+    },
+    {
+      "id": "ambiguous", "difficulty": "easy",
+      "stem": "Give the unitless real root of $x^2=4$. Ghi kết quả chính xác, không làm tròn.",
+      "composer_key": "2",
+      "script": [{"kind": "finish", "solution": {"question_id": "P3-1", "reasoning": "Both -2 and 2 satisfy the equation; no unique root was requested.", "answer": "unresolved", "status": "ambiguous"}}],
+      "expected": {"terminal": "finish", "status": "ambiguous", "check": "needs_recheck"}
+    },
+    {
+      "id": "intentionally_unsatisfiable", "difficulty": "easy",
+      "stem": "Give the unitless real root of $x^2+1=0$. Ghi kết quả chính xác, không làm tròn.",
+      "composer_key": "0",
+      "script": [{"kind": "finish", "solution": {"question_id": "P3-1", "reasoning": "A real square is nonnegative, so no real root exists.", "answer": "unresolved", "status": "unsolvable"}}],
+      "expected": {"terminal": "finish", "status": "unsolvable", "check": "needs_recheck"}
+    },
+    {
+      "id": "model_error", "difficulty": "easy",
+      "stem": "Compute the unitless value $7-2$. Ghi kết quả chính xác, không làm tròn.",
+      "composer_key": "5",
+      "script": [{"kind": "model_error"}],
+      "expected": {"terminal": "defer", "status": null, "check": "needs_recheck"}
+    },
+    {
+      "id": "explicit_defer", "difficulty": "hard",
+      "stem": "Give the unitless value of the unspecified constant $c$. Ghi kết quả chính xác, không làm tròn.",
+      "composer_key": "0",
+      "script": [{"kind": "defer", "reason": "insufficient_information", "detail": "No value or constraint for c was supplied."}],
+      "expected": {"terminal": "defer", "status": null, "check": "needs_recheck"}
+    },
+    {
+      "id": "wrong_answer_control", "difficulty": "easy",
+      "stem": "Compute the unitless value $2+3$. Ghi kết quả chính xác, không làm tròn.",
+      "composer_key": "5",
+      "script": [{"kind": "finish", "solution": {"question_id": "P3-1", "reasoning": "Deliberately wrong synthetic output for a negative control.", "answer": "6", "status": "solved"}}],
+      "expected": {"terminal": "finish", "status": "solved", "check": "mismatched"}
+    }
+  ]
+}
