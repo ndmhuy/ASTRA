@@ -9,7 +9,7 @@ import { activeGeneration, generationTarget, generationReceipt, generationJob, r
 import { workspaceDescription, workspaceContextFacts } from './agent/workspaceFacts';
 import { readLiveState, liveStatusText } from './agent/liveState';
 import { continueGuide, guideContext, startGuide, type GuideProgress } from './agent/guide';
-import { GOALS, PRACTICE_LIMITS, understandLocal, decisionMeaning, planMeaning } from './agent/intelligence';
+import { GOALS, PRACTICE_LIMITS, understandLocal, decisionMeaning, guardInferredMeaning, planMeaning } from './agent/intelligence';
 import { reduceSpec, specDraft, patchSpec, specSummary, paramsForSpec } from './agent/examSpec';
 import { familyFor, formatOverview, matchAdjacentTopic, mentionedFamilies, resolveIntake } from './agent/knowledge';
 import { AlertCircle, AlertTriangle, LoaderCircle, PanelLeftClose, PanelLeftOpen, RefreshCw, Settings2 } from 'lucide-react';
@@ -340,7 +340,8 @@ export const App: React.FC = () => {
           guide: currentGuide ? guideContext(currentGuide, formats) : undefined},
       },controller.signal):local.frame;
       if(!alive())return;
-      const frame='dialogueAct' in interpreted?interpreted:decisionMeaning(interpreted,formats,origin?.intake);
+      const meaning='dialogueAct' in interpreted?interpreted:decisionMeaning(interpreted,formats,origin?.intake);
+      const frame=meaning&&local.kind==='defer'?guardInferredMeaning(content,meaning):meaning;
       if(!frame){
         setPendingConfirmation(null);
         const explanation='reasonCode' in interpreted?interpretationUnavailable(interpreted.reasonCode):'Mình chưa xác định được thao tác bạn muốn thực hiện.';
@@ -426,8 +427,13 @@ export const App: React.FC = () => {
         `Còn ${intents.length-receipts.length} bước trong yêu cầu này chưa thực hiện. ${pending.current?'Các bước phụ thuộc đang chờ xác nhận.':'Hãy kiểm tra kết quả bước hiện tại trước khi yêu cầu tiếp tục.'}`]:[])].join('\n') || 'Chưa thực hiện thao tác.');
     } catch(error) {
       setPendingConfirmation(null);
-      if(!controller.signal.aborted)answer(error instanceof ApiError?error.message:error instanceof Error&&error.message.startsWith('agent_')?
-        'Mình chưa rõ bạn muốn làm gì. Bạn muốn xem đề, kiểm tra tiến độ hay cần hướng dẫn soạn đề?':'Mình chưa kiểm tra được kết quả. Bạn có thể mở đề để xem lại trước khi thử tiếp.');
+      if (!controller.signal.aborted) {
+        const reason = error instanceof Error ? error.message : '';
+        answer(error instanceof ApiError ? reason : reason === 'agent_rate' ?
+          'Bạn gửi vài tin sát nhau quá. Đợi một chút rồi gửi lại nhé.' :
+          reason.startsWith('agent_') ? 'Bạn muốn mình xem đề, kiểm tra tiến độ hay hướng dẫn soạn đề?' :
+          'Mình chưa kiểm tra được kết quả. Bạn có thể mở đề để xem lại trước khi thử tiếp.');
+      }
     } finally {if(turn.current===controller){turn.current=null;setChatPending(false);}}
   };
   const handleLandingSend = (content: string, options: { searchWeb: boolean; attachedFiles: InputDocument[] }) => {

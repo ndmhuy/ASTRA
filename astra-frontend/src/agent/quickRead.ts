@@ -9,9 +9,13 @@ const known = new Map(utterances.routes.flatMap(({examples, ...reading}) =>
 
 /** Match a whole request, so the quick path cannot consume part of a compound instruction. */
 export function quickRead(text: string): Reading | undefined {
-  const phrase = text.replace(/^(?:bay gio |hien tai )/, '');
-  const matched = known.get(phrase) ?? known.get(phrase.replace(/[, ]+(?:nhi|vay|the|a)$/, ''));
+  const phrase = requestText(text)
+    .replace(/^(?:bay gio |hien tai |ngay luc nay |luc nay |toi gio |tu nay gio )/, '');
+  const matched = known.get(phrase) ?? known.get(phrase.replace(/^coi lai /, 'coi ')) ?? known.get(phrase.replace(/[, ]+(?:nhi|vay|the|a|ha)$/, ''));
   if (matched) return matched;
+  const politeView = /^(?:co the )?(.+?) (?:duoc (?:khong|ko|k|hong|hem)|dc (?:khong|ko|k|hong))$/.exec(phrase);
+  const screen = politeView && known.get(politeView[1]);
+  if (screen && ['VIEW_EXAM', 'OPEN_HISTORY', 'OPEN_CONFIGURATION'].includes(screen.goal)) return screen;
   const question = (goal: GoalId, parameters: Intent['args'] = {}): Reading =>
     ({ goal, parameters, act: 'QUESTION' });
 

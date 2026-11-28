@@ -29,6 +29,10 @@ STATE = "Có vẻ đề đã xong, mình nên làm gì tiếp?"
 GUIDE_FOLLOWUP = "Trong hộp vừa mở thì tôi nhìn tên môn ở phần nào ấy"
 
 
+CONDITIONAL = "Nếu phần này ổn thì tạo một đề thi Toán THPT khác"
+SPAM = "xem đề, xem đề, xem đề, xem đề!"
+
+
 def serve(port, directory):
     import uvicorn
     from fastapi.responses import JSONResponse
@@ -67,6 +71,17 @@ def serve(port, directory):
                 "dialogueAct": "QUESTION",
                 "goals": [
                     {"goal": "READ_PROGRESS", "parameters": {"subject": "invalid-cross-goal-slot"}}
+                ],
+            }
+        elif message == CONDITIONAL:
+            # Simulate a provider silently dropping the condition.
+            frame = {
+                "dialogueAct": "REQUEST",
+                "goals": [
+                    {
+                        "goal": "REQUEST_GENERATION",
+                        "parameters": {"family": "thpt", "subject": "Toán Học", "fresh": True},
+                    }
                 ],
             }
         elif message == DISCUSS:
@@ -241,6 +256,13 @@ def observe(base):
 
         send("mày đang tạo đề gì", "Đề Vật Lý THPT")
         send("mày tạo đề tới đâu rồi", "Đã lưu 3/28 câu")
+        composer.fill(SPAM)
+        composer.press("Enter")
+        expect(page.get_by_text("Tin nhắn đang lặp nhiều lần.", exact=False).last).to_be_visible()
+        expect(page.locator(".chat-history").get_by_text(SPAM, exact=True)).to_have_count(0)
+        compound = send("Đề ni răng rồi;đang có file nào?", "Chưa có tài liệu")
+        assert "Đã lưu 3/28 câu" in compound
+        send(CONDITIONAL, "có điều kiện hoặc mâu thuẫn")
         send("khi nào xong", "Chưa có ước lượng thời gian hoàn tất")
         send("cái app này làm được gì", "ASTRA giúp bạn soạn đề theo mẫu")
         recall = send(RECALL, "50 phút")
@@ -266,7 +288,15 @@ def observe(base):
         send("đã chọn mẫu", "Điền chủ đề hoặc yêu cầu thêm")
         send("dùng mẫu mặc định", "bấm Tạo đề thi")
         calls = page.request.get(base + "/fixture/calls").json()["calls"]
-        assert [c["message"] for c in calls] == [RECALL, STATE, DISCUSS, BAD, GOOD, GUIDE_FOLLOWUP]
+        assert [c["message"] for c in calls] == [
+            CONDITIONAL,
+            RECALL,
+            STATE,
+            DISCUSS,
+            BAD,
+            GOOD,
+            GUIDE_FOLLOWUP,
+        ]
         assert (
             page.request.get(
                 base + "/agent/workspace-state?workspace_id=" + ids["workspace"]
@@ -283,7 +313,7 @@ def observe(base):
         json.dumps(
             {
                 "evidence": "MOUNTED_CHAT_LIVE_STATE_SYNTHETIC_FIXTURES",
-                "cases": 15,
+                "cases": 18,
                 "syntheticInterpretations": len(calls),
                 "realInference": 0,
                 "generatedExams": 0,

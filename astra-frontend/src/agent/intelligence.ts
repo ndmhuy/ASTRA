@@ -101,6 +101,17 @@ function classifyLocal(message: string, context: {formats:ExamFormat[];intake?:I
   if(/["“”«»`]/.test(message) || /\b(?:neu|gia su|sau do|dong thoi)\b/.test(text)) return {kind:'defer'};
   const quick = quickRead(text);
   if (quick) return done(meaning(quick.goal, quick.parameters, quick.act));
+  const reads = compoundRead(text);
+  if (reads) return done(reads);
+  const item = questionRead(text);
+  if (item) return done(meaning('INSPECT_QUESTION', item, 'QUESTION'));
+  const recent = /^(?:coi |xem |doc )?(dap an|loi giai|noi dung)(?: cua)? cau (?:vua xem|luc nay|hoi nay|truoc do)(?: la gi)?$/.exec(text);
+  if (recent) {
+    const parameters = recent[1] === 'noi dung' ? {view: 'paper'} :
+      {aspect: recent[1] === 'dap an' ? 'answer' : 'explanation'};
+    return done(parseCanonical({schemaVersion: SEMANTIC_VERSION, dialogueAct: 'QUESTION',
+      goals: [{goal: 'INSPECT_QUESTION', reference: 'recent', parameters}]}));
+  }
   const help = guideQuestion(text, context.formats);
   if (help) return done(meaning('CAPABILITY_INQUIRY', help, 'GUIDANCE'));
   if (/\bnhung\b/.test(text)) return {kind:'defer'};
@@ -109,10 +120,10 @@ function classifyLocal(message: string, context: {formats:ExamFormat[];intake?:I
     return done(meaning('READ_PROGRESS',{scope:'active'},'QUESTION'));
   if(/^(?:cai )?de (?:nay )?(?:(?:da )?(?:soan |tao |lam )?xong (?:roi|chua)|dang (?:soan|tao|lam) (?:gi|toi dau))$/.test(statusText))
     return done(meaning('READ_PROGRESS',{},/roi$/.test(statusText)?'INFORM':'QUESTION'));
-  if(/^(?:dong y|xac nhan|ok)$/.test(text)) return done(parseCanonical({schemaVersion:SEMANTIC_VERSION,dialogueAct:'CONFIRM'}));
+  if (!/[?？]\s*$/.test(message) && /^(?:dong y|xac nhan(?: lam)?|ok(?: lam)?|uh lam|roi lam)$/.test(text)) return done(parseCanonical({schemaVersion:SEMANTIC_VERSION,dialogueAct:'CONFIRM'}));
   if(/^(?:huy tac vu|huy yeu cau|thoi dung lai)$/.test(text)) return done(parseCanonical({schemaVersion:SEMANTIC_VERSION,dialogueAct:'CANCEL'}));
-  const noGeneration = /^(?:dung|khong|chua) (?:tao|sinh) de[,;]? (?:co |toi |minh )?chi (?:muon )?/.test(text);
-  const reading = noGeneration ? text.replace(/^(?:dung|khong|chua) (?:tao|sinh) de[,;]? (?:co |toi |minh )?chi (?:muon )?/,'') : text;
+  const noGeneration = /^(?:dung|khong(?: can)?|chua(?: can)?) (?:tao|sinh|soan) de[,;]? (?:co |toi |minh )?chi (?:muon )?/.test(text);
+  const reading = noGeneration ? text.replace(/^(?:dung|khong(?: can)?|chua(?: can)?) (?:tao|sinh|soan) de[,;]? (?:co |toi |minh )?chi (?:muon )?/,'') : text;
   if (!noGeneration && (/đừng/iu.test(message) || /\b(?:khong|ko|chua)\b/.test(text))) {
     if(/^dung han (?:tao|sinh) de,? khong can tiep tuc$/.test(text)) return done(meaning('CANCEL_GENERATION'));
     return {kind:'defer'};
@@ -121,7 +132,8 @@ function classifyLocal(message: string, context: {formats:ExamFormat[];intake?:I
   if(subject && context.intake?.missing==='subject') return done(meaning('PREPARE_EXAM',{subject:subject.subject!}));
   if(subject) return {kind:'defer'};
   const structure = /^(?:xem cau truc|cau truc|de .* (?:co )?bao nhieu cau|thpt .*bao nhieu cau)/.test(reading);
-  const request = reading.match(/^(tao|soan|ra|gen|chuan bi|chon|doi sang)(?: (?:mot|1))? (?:de(?: thi)? ?)?(.*)$/);
+  const request = reading.match(/^(tao|soan|ra|gen|chuan bi|chon|doi sang)(?: (?:mot|1))? (?:de(?: thi)? ?)?(.*)$/)
+    ?? reading.match(/^(lam cho) (?:co|thay|toi|minh|tao|tui|to|em|t) (?:mot|1) de(?: thi)?(?: |$)(.*)$/);
   const practice=matchAdjacentTopic(message);
   const practiceRequest=reading.match(/^(tim(?: kiem)?|tao|soan|chuan bi|luyen)(?: (?:de|bai|tap))*\s+(.+)$/);
   if(practice && practiceRequest && !structure){
@@ -166,12 +178,10 @@ function classifyLocal(message: string, context: {formats:ExamFormat[];intake?:I
     const selected=shortSubjectIntake(tail,context.formats)?.subject;
     if(tail && !selected) return {kind:'defer'};
     if(selected) parameters.subject=selected;
-    const frame=meaning(structure?'READ_EXAM_STRUCTURE':request?.[1] && ['tao','soan','ra','gen'].includes(request[1])?'REQUEST_GENERATION':'PREPARE_EXAM',parameters,structure?'QUESTION':request?.[1]==='doi sang'?'CORRECT':'REQUEST');
+    const frame=meaning(structure?'READ_EXAM_STRUCTURE':request?.[1] && ['tao','soan','ra','gen','lam cho'].includes(request[1])?'REQUEST_GENERATION':'PREPARE_EXAM',parameters,structure||/[?？]\s*$/.test(message)?'QUESTION':request?.[1]==='doi sang'?'CORRECT':'REQUEST');
     if(noGeneration) frame.constraints.push('NO_GENERATION');
     return done(frame);
   }
-  const item = text.match(/^(?:dap an|loi giai|giai thich)(?: y ([abcd]))? cau (\d+)(?: phan ([\w -]+?))?(?: la gi)?\??$/);
-  if(item) return done(meaning('INSPECT_QUESTION',{number:Number(item[2]),...(item[1]?{subItem:item[1]}:{}),...(item[3]?{part:sectionId(item[3])}:{}),aspect:/^(?:loi giai|giai thich)/.test(text)?'explanation':'answer'},'QUESTION'));
   const version=text.match(/^(xem|khoi phuc) phien ban (dau tien|truoc|\d+)$/);
   if(version) return done(meaning(version[1]==='xem'?'INSPECT_VERSION':'RESTORE_VERSION',/^\d+$/.test(version[2])?{version:Number(version[2])}:{relative:version[2]==='dau tien'?'initial':'previous'}));
   const exportArtifact=text.match(/^(?:tai|xuat) (?:dap an giao vien|ma tran)(?: dang)? (json|tex|pdf|docx|md)$/);
@@ -179,19 +189,97 @@ function classifyLocal(message: string, context: {formats:ExamFormat[];intake?:I
   if(/^(?:chi )?dung (?:luot )?tao lai cau hoi$/.test(text)) return done(meaning('STOP_ITEM_REGENERATION'));
   if(/^(?:xem )?(?:trang thai|tien do) tao lai cau hoi$/.test(text)) return done(meaning('READ_ITEM_REGENERATION',{},'QUESTION'));
   if(/^(?:luu chinh sua|luu cau hoi)$/.test(text)) return done(meaning('SAVE_EDITOR'));
+  if (/^(?:xin chao|chao(?: em| ban| astra)?|hello|hi|helo|cam on(?: em| ban| astra)?|thanks|thank you|thank kiu)$/.test(text)) {
+    return done(parseCanonical({schemaVersion: SEMANTIC_VERSION, dialogueAct: 'CONVERSATION',
+      reply: /^(?:cam on|thank)/.test(text) ? 'Rất vui được giúp bạn!' : 'Chào bạn! Bạn muốn bắt đầu soạn đề hay xem lại đề đang làm?'}));
+  }
+  if (/^(?:ok ?ok|okie|oke|uk|u|uh|hic|alo|roi|hieu roi|tot qua|duoc roi)$/.test(text)) {
+    return done(parseCanonical({schemaVersion: SEMANTIC_VERSION, dialogueAct: 'CONVERSATION',
+      reply: 'Mình ở đây nếu bạn muốn xem lại đề, theo dõi tiến độ hoặc hỏi bước tiếp theo.'}));
+  }
+  if (/^(?:(?:lam|thuc hien) (?:cai |viec )?(?:nay|do|kia)|mo (?:cai )?(?:do|nay)|lam tiep cai do|sua (?:no|cai do|cau nay)|giup voi|khong hieu|nhu cu)$/.test(text)) {
+    return done(parseCanonical({schemaVersion: SEMANTIC_VERSION, dialogueAct: 'AMBIGUOUS',
+      reply: 'Bạn muốn mình xem đề, sửa một câu hay soạn đề mới? Nếu đang nói tới một câu cụ thể, hãy gửi số câu và phần thi nhé.'}));
+  }
   const local=fastRoute(message);
   if(!local) return {kind:'defer'};
   if('text' in local) {
-    if(/^(?:xin chao|chao(?: em| astra)?|hello|hi|cam on(?: em)?|thanks)$/.test(text)) return done(parseCanonical({schemaVersion:SEMANTIC_VERSION,dialogueAct:'CONVERSATION',reply:/cam on|thanks/.test(text)?'Rất vui được hỗ trợ bạn. Bạn có thể tiếp tục xem lại đề hoặc nêu phần muốn chỉnh sửa.':'Chào bạn! Mình có thể cùng bạn cấu hình đề, theo dõi công việc đang chạy và xem lại đề đã soạn.'}));
     if(/^(?:upload|dinh kem file|them tai lieu tham khao)$/.test(text)) return done(meaning('UPLOAD_GUIDANCE',{},'QUESTION'));
     return {kind:'defer'};
   }
   const candidate=decisionMeaning('intents' in local?{kind:'task',intents:local.intents}:'intake' in local?{kind:'answer',intents:[],intake:local.intake}:{kind:'clarify',intents:[]},context.formats,context.intake);
   if(!candidate) return {kind:'defer'};
   // A question about an operation must not be promoted to its execution.
-  if(/\b(?:co the|duoc khong|tai sao|vi sao|lam sao|the nao)\b/.test(text) || message.trim().endsWith('?')) candidate.dialogueAct='QUESTION';
+  if(/\b(?:co the|duoc khong|tai sao|vi sao|lam sao|the nao)\b/.test(text) || /[?？]\s*$/.test(message)) candidate.dialogueAct='QUESTION';
   if(candidate.goals[0]?.goal==='INSPECT_QUESTION' && /xem dap an/.test(text)) candidate.dialogueAct='QUESTION';
   return done(candidate);
+}
+
+// Parse only the full question reference. Extra targets, new work and ambiguous text go to interpretation.
+function questionRead(text: string): Slots | undefined {
+  const request = text.match(/^(?:cho )?(?:coi |xem |doc |hoi )?(dap an|loi giai|giai thich|noi dung)(?: cua)?(?: y ([abcd]))? cau(?: so)? (\d{1,3})(?: (?:o )?phan ([\w -]+?))?(?: y ([abcd]))?(?: (?:la gi|sao vay|the nao|sao lai vay))?$/);
+  if (!request || (request[2] && request[5])) return;
+  const [, kind, before, number, part, after] = request;
+  const subItem = before ?? after;
+  const section = part && sectionId(part);
+  if (section && !/^(?:P[123]|TV|TA|TO|LOGIC|SCIENCE)$/.test(section)) return;
+  return {
+    number: Number(number),
+    ...(section ? {part: section} : {}),
+    ...(subItem ? {subItem} : {}),
+    ...(kind === 'noi dung' ? {view: 'paper'} :
+      {aspect: kind === 'dap an' ? 'answer' : 'explanation'}),
+  };
+}
+
+function compoundRead(text: string): Frame | undefined {
+  const clauses = text.split(/\s*;\s*|,?\s+(?:roi|va)\s+/);
+  if (clauses.length < 2 || clauses.length > registry.limits.goalsPerTurn) return;
+  const goals: Goal[] = [];
+  for (const clause of clauses) {
+    const phrase = requestText(clause);
+    const reading = quickRead(phrase);
+    if (reading && GOALS[reading.goal].effect === 'read' && reading.goal !== 'CAPABILITY_INQUIRY') {
+      goals.push({goal: reading.goal, parameters: reading.parameters});
+      continue;
+    }
+    const reference = questionRead(phrase);
+    if (!reference) return;
+    goals.push({goal: 'INSPECT_QUESTION', parameters: reference});
+  }
+  const itemCount = goals.filter(goal => goal.goal === 'INSPECT_QUESTION').length;
+  if (itemCount && itemCount !== goals.length) return;
+  const unique = [...new Map(goals.map(goal => [JSON.stringify(goal), goal])).values()];
+  return parseCanonical({schemaVersion: SEMANTIC_VERSION, dialogueAct: 'REQUEST', goals: unique});
+}
+
+/** Guard explicit input boundaries independently of how a provider classified the message. */
+export function guardInferredMeaning(message: string, frame: Frame): Frame {
+  // A model may explain a pending action. Only a local, explicit confirmation can execute it.
+  if (frame.dialogueAct === 'CONFIRM') {
+    return parseCanonical({schemaVersion: SEMANTIC_VERSION, dialogueAct: 'AMBIGUOUS',
+      reply: 'Nếu muốn thực hiện bước đang chờ, hãy bấm Xác nhận hoặc nhắn “Xác nhận”.'});
+  }
+  if (frame.goals.every(goal => goal.prohibited || GOALS[goal.goal].effect === 'read') &&
+      frame.dialogueAct !== 'CANCEL') return frame;
+
+  const text = requestText(message);
+  const oneClause = !/[,;\n]|\b(?:roi|va|nhung)\b/.test(text);
+  // Keep the accented imperative "dừng" distinct from the negative "đừng".
+  const stopping = /\bdừng\b/iu.test(message) && frame.goals.every(goal =>
+    goal.prohibited || GOALS[goal.goal].effect === 'read' || ['PAUSE_GENERATION', 'CANCEL_GENERATION'].includes(goal.goal));
+  const negative = !stopping && /^(?:dung(?: co)?|khong(?: muon| can| duoc)?|ko|k|chua(?: can)?)\s+(?:mo|tao|sinh|duyet|xuat|tai|sua|xoa|gui|kiem tra|tiep tuc|chon|tam dung)\b/.test(text);
+  const example = /^(?:neu|gia su|vi du|thuong thi|toi dang trich)\b/.test(text) ||
+    /^["“«\x60].*["”»\x60]$/su.test(message.trim());
+  const asksHow = /^(?:cach|huong dan|lam the nao|lam sao|tai sao|vi sao)\b/.test(text);
+  const asksPermission = /\b(?:duoc (?:khong|ko|k|hong|hem)|dc (?:khong|ko|k|hong))$/.test(text) ||
+    (/[?？]\s*$/.test(message) && frame.goals.some(goal => GOALS[goal.goal].effect === 'inference'));
+  if (example || asksHow || (negative && oneClause)) {
+    const constraints = [...new Set([...frame.constraints, 'NO_EXECUTION' as const])];
+    return {...frame, constraints};
+  }
+  if (asksPermission && frame.dialogueAct !== 'QUESTION') return {...frame, dialogueAct: 'QUESTION'};
+  return frame;
 }
 
 export type Plan = {kind:'text';text:string} | {kind:'confirm'} | {kind:'cancel'} |

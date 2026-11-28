@@ -28,7 +28,7 @@ export function guideQuestion(text: string, formats: ExamFormat[]): { helpTopic:
 
 function findFormat(raw: string, formats: ExamFormat[], family?: string) {
   const text = requestText(raw)
-    .replace(/^(?:(?:minh|toi|tao|tui|em) )?chon /, '')
+    .replace(/^(?:(?:minh|toi|tao|tui|to|em) )?(?:da )?(?:chon|lay|dung) /, '')
     .replace(/^(?:mon |mau )/, '');
   const exact = formats.find(format => fold(format.displayName) === text);
   if (exact) return exact;
@@ -66,19 +66,19 @@ export function continueGuide(progress: GuideProgress, message: string, formats:
     if (format) return startGuide('create', formats, format.displayName);
   }
   if (!selected) return;
-  if (progress.stage === 'select' && /^(?:minh |toi |tao )?(?:da )?chon (?:mau|de)(?: xong| roi)?$/.test(text)) {
+  if (progress.stage === 'select' && /^(?:minh |toi |tao |tui |to |em )?(?:da )?(?:chon (?:mau|de)(?: xong| roi)?|chon xong roi|xong buoc chon mau)$/.test(text)) {
     return {
       text: `Giữ mẫu ${selected.displayName} và xem lại số câu, thời gian. ${guide.topics.create.steps[2]}\nKhi sẵn sàng, nhắn “đã nhập yêu cầu” hoặc “dùng mẫu mặc định”.`,
       progress: { ...progress, stage: 'details' },
     };
   }
-  if (progress.stage === 'details' && /^(?:da nhap yeu cau|nhap xong roi|dung mau mac dinh|giu nguyen mau|khong them gi)$/.test(text)) {
+  if (progress.stage === 'details' && /^(?:da nhap yeu cau|nhap xong roi|(?:da )?dien xong yeu cau|dung mau mac dinh|de mac dinh|giu nguyen mau|khong them gi)$/.test(text)) {
     return {
       text: `${guide.topics.create.steps[3]}\nKhi đã bấm, bạn có thể hỏi “tới đâu rồi?” để xem tiến độ.`,
       progress: { ...progress, stage: 'start' },
     };
   }
-  if (progress.stage === 'start' && /^(?:da )?bam tao de(?: thi)?(?: roi)?$/.test(text)) {
+  if (progress.stage === 'start' && /^(?:minh |toi |tui |to |em )?(?:da )?(?:bam|nhan) tao de(?: thi)?(?: roi)?$/.test(text)) {
     return {
       text: 'Bạn có thể theo dõi từng bước ngay trong đề. Khi app báo đã soạn xong, hãy mở Xem đáp án để kiểm tra. Bạn muốn mình chỉ cách xem lại đề hay cách tải về?',
       progress: { ...progress, stage: 'review' },
