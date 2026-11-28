@@ -1,0 +1,64 @@
+{
+  "schema_version": "composer-fixture-v1",
+  "slot": {
+    "id": "P1-1",
+    "part": "P1",
+    "topic": "Synthetic constant-rate modelling",
+    "objective": "From a verbal description of a synthetic tank with simultaneous inflow and outflow, the student must independently identify the initial volume, the two rates and the target volume, define elapsed time with its nonnegative domain, derive the net rate with the correct sign, construct a linear volume model, solve the target-volume equation and interpret the unique feasible time in minutes. The question must retain both flows and their units and must not supply the net rate, the volume equation, a worked substitution or the answer in its student-facing stem. The distractors should distinguish ignoring the drain, confusing rate with time and using an unadjusted volume. Retain this entire objective, including this final requirement: modelling must remain student work rather than become substitution into a supplied equation.",
+    "level": "VD",
+    "statement_levels": [],
+    "curriculum_unit_ids": ["synthetic-linear-model-v1"]
+  },
+  "evidence": {
+    "text": "Invented fixture only. A constant inflow adds volume; a simultaneous constant drain removes volume. For this toy scenario the tank begins with 20 litres, receives 5 litres per minute, loses 2 litres per minute and has capacity 60 litres. The requested target is 50 litres. No exam or student source was used.",
+    "source_ids": ["synthetic-tank-v1"],
+    "source_locator": "issue55-fixture/constant-rates",
+    "source_version": "1",
+    "curriculum_unit_ids": ["synthetic-linear-model-v1"],
+    "warnings": []
+  },
+  "required_student_work": ["derive_net_rate", "construct_volume_model", "solve_time", "check_domain_and_units"],
+  "policy": {
+    "schema_version": "composer-policy-v1",
+    "max_actions": 6,
+    "max_candidates": 3,
+    "duplicate_policy": "reject_normalized_question_replays_and_outside_stem_matches"
+  },
+  "arithmetic": {
+    "initial": "20",
+    "inflow": "5",
+    "outflow": "2",
+    "target": "50",
+    "capacity": "60"
+  },
+  "stems": {
+    "missing_condition": "A synthetic tank initially contains 20 litres and has capacity 60 litres. Water enters at 5 litres per minute. How many minutes until it first contains 50 litres?",
+    "gives_model": "A synthetic tank initially contains 20 litres and has capacity 60 litres. Water enters at 5 litres per minute while a drain removes 2 litres per minute. Its volume after $t$ minutes is $V(t)=20+3t$. How many minutes until it first contains 50 litres?",
+    "valid": "A synthetic tank initially contains 20 litres and has capacity 60 litres. Water enters at 5 litres per minute while a drain removes 2 litres per minute. How many minutes until it first contains 50 litres?"
+  },
+  "scripted_findings": {
+    "missing_condition": "missing_condition",
+    "gives_model": "work_given",
+    "valid": "valid"
+  },
+  "questions": [
+    {
+      "id": "P1-1",
+      "stem": "A synthetic tank initially contains 20 litres and has capacity 60 litres. Water enters at 5 litres per minute. How many minutes until it first contains 50 litres?",
+      "choices": {"A": "$6$", "B": "$10$", "C": "$15$", "D": "$30$"},
+      "statements": [],
+      "solution": "The student derives $5-2=3$ litres per minute, then $V(t)=20+3t$. Solving $20+3t=50$ gives $t=10$ minutes, within the capacity and nonnegative domain.",
+      "answer": "B",
+      "illustration_request": null
+    },
+    {
+      "id": "P1-2",
+      "stem": "Synthetic control: what is $2+2$?",
+      "choices": {"A": "$4$", "B": "$5$", "C": "$6$", "D": "$7$"},
+      "statements": [],
+      "solution": "Adding gives $4$.",
+      "answer": "A",
+      "illustration_request": null
+    }
+  ]
+}
