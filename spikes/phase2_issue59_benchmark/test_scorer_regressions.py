@@ -182,7 +182,7 @@ class ScorerRegressions(unittest.TestCase):
         config = self.configuration((2, 2))
         for case in config["cases"]:
             case.update(source_id="shared-source", family_id="shared-family")
-        with self.assertRaisesRegex(Invalid, "source-family group crosses matrix clusters"):
+        with self.assertRaisesRegex(Invalid, "source/family component crosses matrix clusters"):
             self.prepare(config)
         config["cases"][1]["matrix_id"] = config["cases"][0]["matrix_id"]
         paired = self.evaluate(self.prepare(config))["cohorts"]["short"]["paired"]["strict_yield"]

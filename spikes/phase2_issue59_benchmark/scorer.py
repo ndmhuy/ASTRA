@@ -98,6 +98,30 @@ def planned_ids(case):
     }
 
 
+def source_family_components(cases):
+    """Transitive same-source OR same-family components, scoped within cohorts."""
+    parents = {case_id: case_id for case_id in cases}
+
+    def root(case_id):
+        while parents[case_id] != case_id:
+            parents[case_id] = parents[parents[case_id]]
+            case_id = parents[case_id]
+        return case_id
+
+    seen = {}
+    for case_id, case in cases.items():
+        for dimension in ("source_id", "family_id"):
+            key = (case["cohort"], dimension, case[dimension])
+            if key in seen:
+                parents[root(case_id)] = root(seen[key])
+            else:
+                seen[key] = case_id
+    components = defaultdict(list)
+    for case_id in sorted(cases):
+        components[root(case_id)].append(case_id)
+    return sorted(components.values())
+
+
 def load_protocol(path):
     path = Path(path)
     raw = path.read_bytes()
@@ -154,7 +178,8 @@ def load_protocol(path):
     )
     require(analysis["weighting"] == "equal_case_after_equal_repeat", "unsupported weighting")
     require(
-        analysis["cluster_policy"] == "source_family_within_matrix", "unsupported cluster policy"
+        analysis["cluster_policy"] == "source_or_family_components_within_matrix",
+        "unsupported cluster policy",
     )
     integer(analysis["bootstrap_seed"])
     integer(analysis["bootstrap_resamples"], 100)
@@ -164,7 +189,7 @@ def load_protocol(path):
         "expected 95% percentile intervals",
     )
     require(type(protocol["cases"]) is list and bool(protocol["cases"]), "missing cases")
-    cases, matrices, source_families = {}, {}, {}
+    cases, matrix_cohorts = {}, {}
     for case in protocol["cases"]:
         fields(
             case,
@@ -187,18 +212,18 @@ def load_protocol(path):
                 [len(item["unit_ids"]) for item in case["items"]] == [1] * 12 + [4] * 4 + [1] * 6,
                 "THPT requires 22 items / 34 units",
             )
-        group = (case["cohort"], case["family_id"], case["source_id"])
         require(
-            case["matrix_id"] not in matrices or matrices[case["matrix_id"]] == group,
-            "matrix cluster crosses cohort/family/source",
+            case["matrix_id"] not in matrix_cohorts
+            or matrix_cohorts[case["matrix_id"]] == case["cohort"],
+            "matrix cluster crosses cohort",
         )
-        require(
-            group not in source_families or source_families[group] == case["matrix_id"],
-            "source-family group crosses matrix clusters",
-        )
-        source_families[group] = case["matrix_id"]
-        matrices[case["matrix_id"]] = group
+        matrix_cohorts[case["matrix_id"]] = case["cohort"]
         cases[case["case_id"]] = case
+    for component in source_family_components(cases):
+        require(
+            len({cases[case_id]["matrix_id"] for case_id in component}) == 1,
+            f"source/family component crosses matrix clusters: {', '.join(component)}",
+        )
     return protocol, hashlib.sha256(raw).hexdigest()
 
 
@@ -409,7 +434,7 @@ def summarize(rows):
 
 
 def clustered(values, cases, analysis):
-    """Equal case weights; resample matrices with all nested cases/repeats together."""
+    """Resample validated manifest blocks; retain nested case/repeat weights."""
     groups = defaultdict(list)
     for case_id, value in values.items():
         groups[cases[case_id]["matrix_id"]].append(value)
@@ -516,7 +541,15 @@ def score(protocol_path, ledger_path):
                     for case_id in case_ids
                 ]
                 arms[arm][name] = complete_mean(case_rates)
+        matrix_clusters = defaultdict(list)
+        for case_id in case_ids:
+            matrix_clusters[cases[case_id]["matrix_id"]].append(case_id)
         cohorts[cohort] = {
+            "cluster_policy": protocol["analysis"]["cluster_policy"],
+            "dependency_components": source_family_components(
+                {key: cases[key] for key in case_ids}
+            ),
+            "matrix_clusters": {key: matrix_clusters[key] for key in sorted(matrix_clusters)},
             "arms": arms,
             "pairs": pairs,
             "paired": paired,

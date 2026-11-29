@@ -237,7 +237,7 @@ class ScorerTests(unittest.TestCase):
             lambda p: p["cases"][0].update(split="holdout"),
             lambda p: p["cases"][0]["items"].pop(),
             lambda p: p["cases"][0]["items"][1].update(unit_ids=["mc1"]),
-            lambda p: p["cases"][1].update(source_id="different-source"),
+            lambda p: p["cases"][1].update(cohort="different-cohort"),
         ]
         for index, change in enumerate(changes):
             with self.subTest(index=index), self.assertRaises(Invalid):

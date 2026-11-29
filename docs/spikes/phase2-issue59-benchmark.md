@@ -132,13 +132,28 @@ paired metric observations; otherwise null with counts. Unknown values make the
 corresponding primary mean/delta/interval null, rather than silently selecting
 complete cases. Coverage is reported explicitly. Tiny synthetic intervals exercise
 the algorithm only; they do not establish precision, significance or performance.
-The registered `source_family_within_matrix` policy rejects a declared
-`(cohort, family_id, source_id)` group split across matrix IDs, and retains the
-existing rule against one matrix crossing those groups. Corrected related cases
-share one matrix; a single matrix suppresses intervals. Different labels still
-cannot prove independence: shared sources across different family labels or other
-undeclared dependence need an owner-audited dependency manifest before official
-inference. This synthetic guard does not attest independence or CI coverage.
+The registered `source_or_family_components_within_matrix` policy constructs a
+graph of cases **within each cohort**: an edge means equal `source_id` **or** equal
+`family_id`. Source and family identifiers use separate namespaces. All cases in
+each transitive connected component must declare the same `matrix_id`; splitting
+a component fails closed before ledger scoring. Matrix IDs are the explicit
+resampling manifest, globally unique across cohorts. One matrix may contain
+several components to declare additional dependence. This coarsening prevents
+known dependencies being resampled separately; it does not guarantee wider
+intervals or nominal coverage. The scorer validates the manifest instead of
+silently repairing it after outcomes are observed.
+
+Each schema-2 cohort now also reports `cluster_policy`, sorted
+`dependency_components` (case-ID lists), and `matrix_clusters` (matrix to case-ID
+lists). Both arms and every repeat stay together in the declared block. A single
+block suppresses the interval even with many case/repeat pairs. Shared labels
+across cohorts never pool observations or imply a joint cross-cohort analysis.
+The supported inventory has one nonempty canonical source and family ID per
+case. Multiple-source ancestry, aliases or other dependence must be resolved in
+the pre-output manifest, with additional linked cases put in one matrix, before
+using this draft for inference. Ambiguous or unaudited ancestry is outside the
+supported scope; labels alone cannot establish independence. Future official
+inference still requires an owner-audited dependency manifest.
 
 ## Running and evidence
 
@@ -259,6 +274,76 @@ the new protocol hash; regenerate only invented demo ledgers with the amended
 protocol. Git commit `9238223` retains the original evidence. Report consumers
 must handle schema 2: migrate pooled arm rates to `pooled_rates`, use primary arm
 rates with paired deltas, and distinguish full rubric coverage from key coverage.
+
+### Transitive clustering amendment, 2026-11-29
+
+Independent follow-up review of `f57b342` identified an incomplete dependency
+rule. A fresh protected-worktree preflight fetched all remotes, confirmed branch
+`feat/ndmhuy/phase2-benchmark` at `c753c82`, and observed local
+`main...origin/main = 0 10`. The Microsoft module cache was already untracked.
+The earlier coverage, weighting and integer-count repairs remain valid.
+
+The adversarial chain is `(s1,f1) -> (s1,f2) -> (s2,f2)`: the endpoints share
+neither ID but are transitively dependent. With invented paired teacher-time
+deltas 1, 4 and 7, each repeated twice, the old code accepts three matrix IDs,
+reports mean 4 and CI `[1, 7]`, and rejects putting all three cases in one matrix.
+The amended policy rejects the split manifest, accepts the shared matrix, keeps
+mean 4 and all six pairs, and reports one cluster with a null interval. This
+demonstrates unjustified independent resampling, not measured CI undercoverage.
+
+Nine new [clustering tests](../../spikes/phase2_issue59_benchmark/test_scorer_clustering.py)
+cover source-only/family-only links, alternating transitivity, a bridge processed
+last, separate identifier namespaces, manifest coarsening, cohort separation,
+unequal cluster sizes with repeat averaging, null propagation, schedule failures,
+legacy-policy rejection and CLI failure without a partial report. Two existing
+assertions change deliberately: a matrix may now span sources/families, so the
+old invalid-protocol mutation now crosses cohorts; the old same-source-and-family
+split test expects the new component error. No assessment or weighting assertions
+were relaxed. In the two-block example, case means 1, 4, 7, 11 retain primary mean
+23/4 and CI `[4, 11]`, with all three linked cases sampled together.
+
+Evidence is retained under ignored
+`spikes/phase2_issue59_benchmark/artifacts/clustering-20261129-04/`. Its `baseline/`
+contains the original bound files from `c753c82` (identical to `f57b342`), plus a
+copy of the new tests. `run_check.py <new-log-name> <command...>` retains exclusive
+command/stdout/stderr/exit logs. Commands below run from the repository root;
+paths prefixed by that evidence directory are abbreviated as `<run>`.
+
+| Exact command | Observed result |
+| --- | --- |
+| `python -B -m unittest discover -s <run>/baseline -p 'test_scorer*.py' -v` (before adding the new tests to the snapshot) | 20 original tests passed; `baseline-old-tests.log` |
+| `python -B -m unittest discover -s <run>/baseline -p test_scorer_clustering.py -v` | Nine tests, six failures and four errors, exit 1 as the negative control; no expected-failure markers; `baseline-final-overlap-tests.log` |
+| `python -B <run>/overlap_probe.py <run>/baseline <run>/probe-baseline` | Split manifest accepted, 3 clusters, mean 4, CI `[1, 7]`; merged manifest rejected |
+| `python -B <run>/overlap_probe.py spikes/phase2_issue59_benchmark <run>/probe-corrected` | Split rejected; merged accepted, 1 cluster, mean 4, CI null |
+| `python -B -m unittest discover -s spikes/phase2_issue59_benchmark -p 'test_scorer*.py' -v` | 29 passed, exit 0; `corrected-tests.log` |
+| `C:/ASTRA-Phase2/venv/Scripts/python.exe -B -m pytest -q spikes/phase2_issue59_benchmark/test_scorer.py spikes/phase2_issue59_benchmark/test_scorer_regressions.py spikes/phase2_issue59_benchmark/test_scorer_clustering.py tests/benchmarks` | 39 passed, 69 subtests passed, exit 0; `focused-pytest-venv.log` |
+| `python -m ruff check spikes/phase2_issue59_benchmark` | Passed |
+| `python -m ruff format --check spikes/phase2_issue59_benchmark` | Six files already formatted |
+| `python -B scripts/check_repository.py` | Passed; `repository-check.log` |
+| `python -B spikes/phase2_issue59_benchmark/demo.py --output <run>/demo.jsonl` | 16 invented rows, all five statuses retained; `demo.log` |
+| `python -B spikes/phase2_issue59_benchmark/scorer.py <run>/demo.jsonl --output <run>/report.json` | Exit 0; `scorer-cli.log` |
+| `python -B <run>/verify_evidence.py` | 31 pre-existing files unchanged; six baseline files match `f57b342`; exact LF hash bindings valid; all original demo report fields equal after removing changed hash bindings; old ledger rejected with exit 2, empty stdout and no report |
+| `git diff --check` | Passed |
+
+The first pytest attempt through the local logger used an unqualified child
+`python`, which Windows resolved to the base interpreter without pytest; it
+exited 1 (`No module named pytest`). The explicit existing virtual-environment
+interpreter above passed. No packages were installed. Initial formatting checks
+found two long lines; formatting was applied before refreshing the scorer hash
+and running the passing checks. Both environments use Python 3.12.10; Ruff is
+0.17.6 and pytest is 9.2.0. Cross-version execution, the full application suite
+and `scripts/verify.py` were not run for this amendment.
+
+The amended protocol SHA-256 is
+`973f8287440aa9db3539c91818c0d37b6ba65a53a3d51c7cf88f380e312f8acf`;
+`scorer_sha256` is refreshed and the rubric bytes/digest are unchanged. Input
+schemas stay at 1; schema-2 output adds the manifest fields described above.
+Old ledgers remain bound to their old protocol and must not be rewritten to pass
+the new scorer. Historical protocols, reports and test evidence remain preserved.
+The 31-file preservation inventory includes `DO_NOT_DELETE.txt`, the pre-existing
+Microsoft cache and all files previously under this spike's `artifacts/`.
+This is a synthetic draft analysis amendment, not a team decision, owner approval,
+or validation of real-data independence or interval coverage.
 
 ## Limits, dependencies and rollback
 
