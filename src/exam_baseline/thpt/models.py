@@ -241,7 +241,7 @@ class Review(Model):
 
     @model_validator(mode="after")
     def consistent(self):
-        if (self.decision == "needs_revision") != bool(self.issues):
+        if (self.decision == "needs_revision") != bool(self.issues or self.question_issues):
             raise ValueError("needs_revision requires actionable issues; approved requires none")
         if self.question_issues and self.decision != "needs_revision":
             raise ValueError("Question issues require needs_revision")

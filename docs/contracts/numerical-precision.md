@@ -76,3 +76,8 @@ Schema Solver P1/P3 không quảng bá các trường/định nghĩa P2. Trườ
 `method` chỉ thuộc từng ý trong `statement_solutions` của P2. Biểu thức nguyên hàm
 còn biến nằm trong lời giải; chứng cứ số phải thay các cận số chính xác. Biến chưa
 được gán bị báo tên cụ thể và bị từ chối, không tự thay giá trị giả để vượt kiểm tra.
+
+Reviewer có thể báo lỗi tổng trong `issues` hoặc lỗi gắn ID trong `question_issues`.
+`needs_revision` cần ít nhất một lỗi ở một trong hai nơi; không bắt buộc lặp lại lỗi.
+`approved` vẫn phải không có lỗi, và mọi ID phải thuộc các câu đã kiểm tra.
+Thay đổi validator không làm Reviewer chạy thêm lần nào.

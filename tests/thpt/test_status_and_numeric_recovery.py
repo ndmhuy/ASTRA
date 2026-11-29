@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from exam_baseline.core.contracts import Completion
 from exam_baseline.core.numerics import Calculation
 from exam_baseline.thpt.agents import ComposerAgent, SectionSolverAgent
-from exam_baseline.thpt.models import SingleAnswerSolution
+from exam_baseline.thpt.models import Review, SingleAnswerSolution
 from exam_baseline.thpt.rendering import student_view
 from exam_baseline.thpt.runtime import ContractError
 from tests.thpt.test_generation import question, request
@@ -177,3 +177,35 @@ def test_symbolic_numeric_step_names_are_reported_without_arbitrary_substitution
         expression="distance",
     )
     assert correct.exact() == 39
+
+
+def test_reviewer_bound_issues_are_actionable_without_a_duplicate_summary():
+    raw = dict(
+        decision="needs_revision",
+        checked_ids=[slot.id for slot in request().slots],
+        question_issues=[
+            dict(
+                question_id="P2-1",
+                kind="solution",
+                target="solver",
+                message="Check the independent conclusion against its evidence.",
+            )
+        ],
+    )
+    review = Review.model_validate(raw)
+    assert review.issues == [] and review.question_issues[0].target == "solver"
+    with pytest.raises(ValidationError):
+        Review.model_validate({**raw, "decision": "approved"})
+    with pytest.raises(ValidationError):
+        Review.model_validate({**raw, "question_issues": []})
+    with pytest.raises(ValidationError):
+        Review.model_validate(
+            {
+                **raw,
+                "question_issues": [
+                    dict(
+                        question_id="P2-99", kind="solution", message="Unbound ID remains invalid."
+                    )
+                ],
+            }
+        )
