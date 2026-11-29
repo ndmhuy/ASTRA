@@ -28,7 +28,7 @@ const approvalGoals = new Set<GoalId>(['APPROVE_EXAM', 'EXPORT_EXAM', 'EXPORT_DO
 
 export function examConsent(message: string): 'generate' | 'preset' | 'general' | undefined {
   if (/[?？]\s*$/.test(message)) return;
-  const text = requestText(message);
+  const text = requestText(message).replace(/^(?:toi|minh|tao|tui|em|co|thay) (?:da )?(?=xac nhan|dong y|bat dau)/, '');
   if (/^(?:dung mau chuan va (?:tao|soan) de|dong y tao theo mau chuan)$/.test(text)) return 'preset';
   if (/^(?:(?:xac nhan|dong y|bat dau) (?:tao|soan|sinh) de(?: thi)?|dong y bat dau|(?:(?:khong|khong them gi)[,;]? )?(?:tao|soan) (?:de )?luon)$/.test(text)) return 'generate';
   if (/^(?:xac nhan|dong y)$/.test(text)) return 'general';
@@ -101,7 +101,7 @@ export function decisionMeaning(decision: Decision, formats:ExamFormat[]=[], cur
 export type LocalResult = {kind:'resolved'|'information'|'ambiguity';frame:Frame} | {kind:'defer'};
 export function understandLocal(message: string, context: LocalContext): LocalResult {
   try {
-    return classifyLocal(message, context);
+    return classifyLocal(unwrapPresetName(message, context.formats), context);
   } catch (error) {
     // A recognized phrase can still contain an out-of-range slot such as "câu 0".
     if (error instanceof Error && error.message.startsWith('agent_semantic_')) {
@@ -109,6 +109,14 @@ export function understandLocal(message: string, context: LocalContext): LocalRe
     }
     throw error;
   }
+}
+
+function unwrapPresetName(message: string, formats: ExamFormat[]) {
+  const quoted = /^(.*?)\s+(?:"([^"\r\n]*)"|“([^”\r\n]*)”|'([^'\r\n]*)'|‘([^’\r\n]*)’)\s*([.!?？]?)$/u.exec(message.trim());
+  if (!quoted || !/^(?:tao|soan|ra|gen|chuan bi|chon)(?: (?:mot|1))? de(?: thi)?(?: (?:theo |tu )?mau)?$/.test(requestText(quoted[1]))) return message;
+  const label = (quoted[2] ?? quoted[3] ?? quoted[4] ?? quoted[5]).trim();
+  const choice = namedTemplate(label, formats);
+  return !label || (choice && choice.family !== 'custom') ? (quoted[1] + ' ' + label).trim() + quoted[6] : message;
 }
 
 type LocalContext = {formats: ExamFormat[]; intake?: Intake; practiceDraft?: Intake};

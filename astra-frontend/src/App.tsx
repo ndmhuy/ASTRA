@@ -36,7 +36,7 @@ import { prepareParams, type Intake } from './agent/intake';
 import { noteLabel, type Note } from './agent/notes';
 import { ExamVersionHistory } from './components/ExamVersionHistory';
 import { MathRenderer } from './components/MathRenderer';
-import { ExamSessions } from './state/examSessions';
+import { ExamSessions, type ExamSession } from './state/examSessions';
 import { formatProgressStatus, formatVisualWarning } from './utils/userMessages.ts';
 import './styles/workspace.css';
 import './styles/classroom.css';
@@ -103,7 +103,8 @@ export const App: React.FC = () => {
   const [chatPending, setChatPending] = useState(false);
   const [catalogFormats, setCatalogFormats] = useState<ExamFormat[]>([]);
   const chatDrafts = useMemo(() => Object.fromEntries(sessions.map(session => [session.id,
-    session.status==='draft' && !session.generationStopped ? specDraft(session.intake,catalogFormats) : undefined])), [sessions,catalogFormats]);
+    session.status === 'draft' && !session.generationStopped && !session.intake?.requestGeneration
+      ? specDraft(session.intake, catalogFormats) : undefined])), [sessions, catalogFormats]);
   const [pendingActionMeta, setPendingActionMeta] = useState<{ workspaceId: string; label: string; confirmLabel?: string } | null>(null);
   const [configureFormatId, setConfigureFormatId] = useState<string | undefined>(undefined);
   const setPendingConfirmation = useCallback(
@@ -297,9 +298,51 @@ export const App: React.FC = () => {
     setConfigureId(null);
     revealSession(id);
   };
+  const generationRunning = (session?: ExamSession) => Boolean(session &&
+    !restingGeneration(session.progress?.status) && (session.status === 'generating' || session.generationId));
+  const alreadyGenerating = () => success('Đề đang được soạn. Bạn có thể hỏi “đang soạn tới đâu?” để xem tiến độ.');
+
+  const submitExam = async (id: string, params: ExamRequestParams): Promise<Effect> => {
+    const jobId = await store.generate(id, params);
+    const session = store.getSnapshot().find(item => item.id === id);
+    if (!jobId) return generationRunning(session) ? alreadyGenerating() :
+      failure(session?.error ?? 'Mình chưa bắt đầu được lượt soạn đề.');
+    const intake = session?.intake;
+    if (intake?.requestGeneration) {
+      store.setIntake(id, {...intake, phase: 'confirmed', requestGeneration: false, visible: false});
+    }
+    if (intake?.afterGeneration?.length) {
+      followUps.current.set(id, {jobId, views: intake.afterGeneration});
+      bumpFollowUp(value => value + 1);
+    }
+    return {status: 'accepted', text: 'Yêu cầu đã được nhận. Bạn có thể hỏi “đang soạn tới đâu?” để xem tiến độ.'};
+  };
+
+  const runManualStart = (id: string, start: () => Promise<Effect>) => {
+    cancelTurn();
+    const controller = new AbortController();
+    turn.current = controller;
+    setChatPending(true);
+    void start().then(
+      effect => store.appendMessage(id, 'assistant', effect.text),
+      () => store.appendMessage(id, 'assistant', 'Mình chưa xác nhận được yêu cầu tạo đề. Bạn có thể kiểm tra tiến độ trong đề.'),
+    ).finally(() => {
+      if (turn.current === controller) {
+        turn.current = null;
+        setChatPending(false);
+      }
+    });
+  };
+
   const confirmPending = async (sourceId?: string, message?: string): Promise<Effect> => {
-    const prepared=pending.current;
-    if(!prepared || prepared.workspaceId!==activeRef.current) return failure(message && examConsent(message) === 'generate'
+    const prepared = pending.current?.workspaceId === activeRef.current ? pending.current : null;
+    const consent = message === undefined ? undefined : examConsent(message);
+    const session = store.getSnapshot().find(item => item.id === activeRef.current);
+    if (generationRunning(session) && (!prepared || prepared.generation || consent === 'generate' || consent === 'preset')) {
+      if (prepared?.generation) setPendingConfirmation(null);
+      return alreadyGenerating();
+    }
+    if (!prepared) return failure(consent === 'generate'
       ? 'Chưa có cấu hình đang chờ xác nhận. Nhắn “Soạn đề” để mình kiểm tra lại yêu cầu.'
       : 'Hiện chưa có thao tác nào đang chờ xác nhận ở đề này.');
     const actual = prepared.bindingNow?.() ?? runtimeRef.current!.binding();
@@ -307,7 +350,6 @@ export const App: React.FC = () => {
       setPendingConfirmation(null);
       return failure('Xác nhận đã hết hiệu lực hoặc cấu hình đã đổi. Nhắn “Soạn đề” để mình kiểm tra lại thông số.');
     }
-    const consent = message === undefined ? undefined : examConsent(message);
     if (prepared.generation && message !== undefined) {
       if (prepared.generation.requiresPresetConsent && consent !== 'preset') {
         return failure('Mẫu chuẩn có thông số khác yêu cầu ban đầu. Nếu đồng ý dùng thông số đã nêu, nhắn “Dùng mẫu chuẩn và tạo đề”.');
@@ -344,9 +386,11 @@ export const App: React.FC = () => {
     const messageId=crypto.randomUUID();
     const answer=(text:string)=>store.appendMessage(id,'assistant',text);
     let origin=store.getSnapshot().find(session=>session.id===id);
-    const practiceDraft = origin?.status === 'draft' && origin.intake?.requestGeneration && origin.intake.adjacentTopicId
+    const draftIntake = origin && ['draft', 'error'].includes(origin.status) && !generationJob(origin)
       ? origin.intake : undefined;
-    const immediate=understandLocal(content,{formats:catalogFormats,intake:origin?.intake,practiceDraft});
+    const practiceDraft = origin?.status === 'draft' && draftIntake?.requestGeneration && draftIntake.adjacentTopicId
+      ? draftIntake : undefined;
+    const immediate=understandLocal(content,{formats:catalogFormats,intake:draftIntake,practiceDraft});
     const support = immediate.kind === 'defer' ? chatSupport(content) : undefined;
     const currentGuide = guide.current?.workspaceId === id ? guide.current.progress : undefined;
     const guideFollowup = currentGuide && pending.current?.workspaceId !== id
@@ -395,7 +439,7 @@ export const App: React.FC = () => {
       if(!alive())return;
       if (!catalogFormats.length && formats.length) setCatalogFormats(formats);
       const local = immediate.kind === 'defer' && formats !== catalogFormats
-        ? understandLocal(content, { formats, intake: origin?.intake, practiceDraft }) : immediate;
+        ? understandLocal(content, { formats, intake: draftIntake, practiceDraft }) : immediate;
       origin=store.getSnapshot().find(session=>session.id===id);
       const nextGuide = guideFollowup ?? (!moved && currentGuide && continueGuide(currentGuide, content, formats));
       if (nextGuide && pending.current?.workspaceId !== id) {
@@ -491,7 +535,7 @@ export const App: React.FC = () => {
         }
 
         store.suggestTitle(id, 'Đề ' + chosen.displayName, messageId, 3);
-        const selected = 'Mình sẽ dùng mẫu ' + chosen.displayName + '.';
+        const selected = formatOverview(chosen);
         const details = [
           next.topic && 'Chủ đề ' + next.topic,
           next.difficulty && 'Độ khó ' + next.difficulty,
@@ -501,9 +545,7 @@ export const App: React.FC = () => {
           next.afterGeneration?.length && 'Khi đề hoàn tất, mình sẽ mở ' + next.afterGeneration.map(view => examViewLabel[view]).join(', ') + ' theo yêu cầu.',
           next.reviewLater && 'Bạn sẽ duyệt hoặc tải đề ở bước riêng sau khi có bản hoàn chỉnh.',
         ].filter(Boolean).join('\n');
-        const structure = frame.goals.some(goal => goal.goal === 'READ_EXAM_STRUCTURE' && !goal.prohibited)
-          ? formatOverview(chosen) : '';
-        const summary = [selected, redact(details), structure, ...draft.limitations, followupText].filter(Boolean).join('\n');
+        const summary = [selected, redact(details), ...draft.limitations, followupText].filter(Boolean).join('\n');
         const optionalNote = details ? '' : '\nBạn có thể gửi yêu cầu bổ sung trước khi chốt.';
         if (!next.requestGeneration) {
           answer(summary + optionalNote + '\nKhi muốn soạn, nhắn “Soạn đề”.');
@@ -526,13 +568,7 @@ export const App: React.FC = () => {
             if (!request || !current || !['draft', 'error'].includes(current.status) || current.generationStopped || generationJob(current)) {
               return failure(issue ?? 'Cấu hình này chưa sẵn sàng để tạo đề.');
             }
-            const jobId = await store.generate(id, request);
-            if (!jobId) return failure(latest()?.error ?? 'Mình chưa bắt đầu được lượt soạn đề.');
-            if (next.afterGeneration?.length) {
-              followUps.current.set(id, {jobId, views: next.afterGeneration});
-              bumpFollowUp(value => value + 1);
-            }
-            return {status: 'accepted', text: 'Yêu cầu đã được nhận. Mình sẽ cập nhật khi đề hoàn tất. Bạn có thể hỏi “đang soạn tới đâu?” ngay trong chat.'};
+            return submitExam(id, request);
           },
         });
         answer(summary + (draft.hasMismatch
@@ -585,17 +621,16 @@ export const App: React.FC = () => {
   const handleQuickStart = (params: ExamRequestParams) => {
     if (agentSelection?.summary) {
       const prepared = pending.current;
-      pending.current = null;
+      setPendingConfirmation(null);
       if (prepared?.workspaceId && prepared.workspaceId === configureId &&
           prepared.expires >= Date.now() && prepared.binding === runtimeRef.current?.binding() &&
           params.formatId === agentSelection.id) {
-        void Promise.resolve(prepared.run(undefined, params.uploadedFiles)).then(effect => store.appendMessage(prepared.workspaceId, 'assistant', effect.text));
+        runManualStart(prepared.workspaceId, async () => prepared.run(undefined, params.uploadedFiles));
       } else {
         setAdmissionError('Xác nhận đã hết hiệu lực. Thầy cô hãy đóng cấu hình và gửi lại yêu cầu.');
       }
       return;
     }
-    pending.current = null;
     const fromLanding = !configureId;
     const id = configureId || store.create('template');
     const session = store.getSnapshot().find(item => item.id === id);
@@ -609,7 +644,7 @@ export const App: React.FC = () => {
       setLandingDraft('');
       setLandingDocuments([]);
     }
-    void store.generate(id, { ...params, prompt: instructions ? `${params.prompt}\n${instructions}` : params.prompt });
+    runManualStart(id, () => submitExam(id, { ...params, prompt: instructions ? `${params.prompt}\n${instructions}` : params.prompt }));
   };
   const handleSendMessage = (content: string, options: { searchWeb: boolean; attachedFiles: InputDocument[] }) => {
     if (activeId) void sendTurn(activeId, content, options);
@@ -1544,7 +1579,7 @@ export const App: React.FC = () => {
                 <div className="studio-chat-heading"><div><span className="studio-kicker">KHÔNG GIAN SOẠN ĐỀ</span><h2>Cùng soạn đề</h2></div></div>
                 <div className="session-context"><strong>{active.mode === 'template' ? active.meta?.title ?? active.title : active.title}</strong></div>
                 {(!active.generationId && !active.generationStopped && active.status === 'draft' && !chatDrafts[active.id]) && <div className="session-create-action">
-                  <button type="button" className="button-primary" onClick={() => { cancelTurn(); setAgentSelection(undefined); setConfigureFormatId(active.intake?.formatId); setConfigureId(active.id); setShowQuickModal(true); }}>Tạo đề từ yêu cầu</button>
+                  <button type="button" className="button-primary" disabled={chatPending} onClick={() => { cancelTurn(); setAgentSelection(undefined); setConfigureFormatId(active.intake?.formatId); setConfigureId(active.id); setShowQuickModal(true); }}>{active.intake?.requestGeneration ? 'Mở cấu hình' : 'Tạo đề từ yêu cầu'}</button>
                 </div>}
                 {undoConflict?.id === active.id && <div className="editor-error-box" role="alert">
                   <strong>Có xung đột khi hoàn tác. Hãy kiểm tra câu hỏi và ngữ liệu chung.</strong>
@@ -1587,8 +1622,7 @@ export const App: React.FC = () => {
                       }
                       const {params,error:problem} = paramsForSpec(active.intake,catalogFormats,active.inputDocuments??[]);
                       if (!params) {store.appendMessage(active.id,'assistant',problem??'Cấu hình chưa hợp lệ.');return;}
-                      setPendingConfirmation(null);
-                      void store.generate(active.id, params);
+                      runManualStart(active.id, () => submitExam(active.id, params));
                     }}
                     onOpenModal={() => {
                       const fmtId = chatDrafts[active.id]?.formatId;

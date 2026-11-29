@@ -71,7 +71,13 @@ def observe(base):
                 False,
                 "no-web-practice",
             ),
-            ("draft", "Luyện SAT theo file đính kèm fixture", None, False, "attached-practice"),
+            (
+                "draft",
+                "Luyện SAT 15 câu, 25 phút theo file đính kèm fixture",
+                None,
+                False,
+                "attached-practice",
+            ),
             (
                 "completed",
                 "Luyện SAT Math 15 câu 25 phút không dùng web fixture",
@@ -212,6 +218,8 @@ def observe(base):
                                 "goal": "PREPARE_PRACTICE",
                                 "parameters": {
                                     "topic": "SAT Math",
+                                    "count": 15,
+                                    "minutes": 25,
                                     "sourcePreference": "attachments",
                                 },
                             }
@@ -322,7 +330,20 @@ def observe(base):
                 page.get_by_role("checkbox", name="Tìm kiếm trên mạng", exact=False).check()
             composer.fill(message)
             composer.press("Enter")
-            if subject:
+            if subject and model != "evolving":
+                expected = (
+                    "Tiếng Anh THPT có 40 câu, 50 phút"
+                    if subject == "Tiếng Anh"
+                    else ("Toán THPT có 22 câu, 90 phút")
+                )
+                expect(page.locator(".chat-message-row.is-assistant").last).to_contain_text(
+                    expected
+                )
+                expect(page.get_by_role("region", name="Cấu hình đề thi từ yêu cầu")).to_have_count(
+                    0
+                )
+                expect(page.get_by_role("dialog")).to_have_count(0)
+            elif subject:
                 card = page.get_by_role("region", name="Cấu hình đề thi từ yêu cầu")
                 expect(card).to_be_visible()
                 selected = "thpt-english" if subject == "Tiếng Anh" else "thpt-math"
@@ -350,7 +371,7 @@ def observe(base):
                 expect(
                     page.get_by_role("region", name="Cấu hình đề thi từ yêu cầu")
                 ).to_contain_text("15 câu")
-                expect(page.get_by_text("Không tìm mạng", exact=False).last).to_be_visible()
+                expect(page.get_by_text("Nhắn “Xác nhận tạo đề”", exact=False).last).to_be_visible()
             else:
                 expected = (
                     "chưa thống nhất"
