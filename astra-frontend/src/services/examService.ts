@@ -10,6 +10,8 @@
  */
 
 import type {
+  ChatMessage,
+  ExamHistory,
   ExamPackage,
   ExamPreviewState,
   ExamRequestParams,
@@ -18,14 +20,73 @@ import type {
 } from '../types/exam';
 import type { ExamFormat, ExportFormat } from '../types/exam';
 import { humanizeErrorMessage } from '../utils/userMessages.ts';
+import type { InputDocument } from './inputDocuments';
+import { adaptStudentPaper } from './contractPaper.ts';
+
+export interface WorkspaceDraft {
+  schema_version: 1;
+  mode: 'template' | 'custom';
+  title: string;
+  draft: string;
+  messages: ChatMessage[];
+  inputDocuments?: InputDocument[];
+}
+
+export interface SavedWorkspace extends WorkspaceDraft {
+  generationState?: GenerationProgress | null;
+  id: string;
+  createdAt: string;
+  revision: number;
+  jobId: string | null;
+  jobStatus: GenerationProgress['status'] | null;
+  jobMeta: { subject: string; durationMinutes: number; itemCount: number } | null;
+  jobError: GenerationProgress['error'] | null;
+  generationId?: string | null;
+  generationStatus?: GenerationProgress['status'] | null;
+  generationError?: GenerationProgress['error'] | null;
+}
+
+interface WorkspaceLibrary {
+  list(): Promise<{ workspaces: SavedWorkspace[] }>;
+  search?(query: string, signal: AbortSignal): Promise<{ workspaceIds: string[] }>;
+  changes(id: string): Promise<{ messages: ChatMessage[]; milestones: ChatMessage[] }>;
+  branch(id: string, destinationId: string, messageId: string, copyCurrent: boolean): Promise<{ workspaceId: string }>;
+  undoChange(id: string, jobId: string, changeId: string, revision: number): Promise<ExamPackage>;
+  save(id: string, draft: WorkspaceDraft, revision: number): Promise<{ revision: number }>;
+  archive(id: string): Promise<unknown>;
+  importLegacy(id: string, workspace: WorkspaceDraft & Pick<SavedWorkspace, 'createdAt' | 'jobId'>):
+    Promise<{ status: 'imported' | 'existing' }>;
+}
+
+export interface QuestionRegeneration {
+  id: string;
+  status: 'pending' | 'completed' | 'failed' | 'cancelled';
+  stage: 'queued' | 'composer' | 'illustrator' | 'solver' | 'saving';
+  afterRevision: number | null;
+  error: { code: string; message: string } | null;
+}
 
 export interface IExamService {
-  startGeneration(params: ExamRequestParams): Promise<{ jobId: string }>;
+  questionRegeneration?: {
+    start(jobId: string, changeId: string, question: QuestionItem, instruction: string, workspaceId?: string): Promise<QuestionRegeneration>;
+    status(jobId: string, changeId: string): Promise<QuestionRegeneration>;
+    stop(jobId: string, changeId: string): Promise<QuestionRegeneration>;
+  };
+  workspaceLibrary?: WorkspaceLibrary;
+  history?: ExamHistory;
+  startGeneration(params: ExamRequestParams, workspaceId?: string): Promise<{ jobId: string; executionVersion?: number; status?: GenerationProgress['status'] }>;
   onProgress(jobId: string, callback: (progress: GenerationProgress) => void): () => void;
+  generationState?(jobId: string): Promise<GenerationProgress>;
+  pauseGeneration?(jobId: string, executionVersion: number): Promise<GenerationProgress>;
+  stopGeneration?(jobId: string, executionVersion: number): Promise<GenerationProgress>;
+  resumeGeneration?(jobId: string, executionVersion: number): Promise<GenerationProgress & { jobId: string }>;
+  retryGeneration?(jobId: string, executionVersion: number): Promise<GenerationProgress & { jobId: string }>;
   getExamPackage(jobId: string): Promise<ExamPackage>;
-  regenerateQuestion(jobId: string, questionId: number, instruction?: string, revision?: number): Promise<QuestionItem>;
-  updateQuestion(jobId: string, updatedQuestion: QuestionItem): Promise<void>;
-  downloadExport(jobId: string, type: 'STUDENT_EXAM' | 'TEACHER_KEY' | 'MATRIX', format: ExportFormat): Promise<void>;
+  regenerateQuestion(jobId: string, questionId: number, instruction?: string, revision?: number, workspaceId?: string, stableId?: string): Promise<QuestionItem>;
+  updateQuestion(jobId: string, updatedQuestion: QuestionItem, workspaceId?: string): Promise<void>;
+  verifyQuestion?(jobId: string, questionId: number, revision: number): Promise<void>;
+  approveQuestion?(jobId: string, questionId: number, revision: number, reason?: string, reviewer?: string): Promise<ExamPackage>;
+  downloadExport(jobId: string, type: 'STUDENT_EXAM' | 'TEACHER_KEY' | 'MATRIX', format: ExportFormat, title?: string): Promise<void>;
   approveExam?(jobId: string, pkg: ExamPackage): Promise<ExamPackage>;
   requestPreview?(jobId: string, binding: { revision: number; contentHash: string }): Promise<ExamPreviewState>;
   getPreviewStatus?(jobId: string, binding: { revision: number; contentHash: string }, statusUrl?: string): Promise<ExamPreviewState>;
@@ -277,7 +338,9 @@ export class MockExamService implements IExamService {
         },
         topics: ['Dao động cơ', 'Sóng cơ & Sóng âm', 'Dòng điện xoay chiều', 'Dao động & Sóng điện từ', 'Sóng ánh sáng']
       },
-      questions: structuredClone(INITIAL_MOCK_QUESTIONS).map(question => ({ ...question, examRevision: 1 }))
+      questions: structuredClone(INITIAL_MOCK_QUESTIONS).map(question => ({
+        ...question, examRevision: 1, status: 'PENDING', answerCheck: 'needs_recheck', solverKey: null,
+      }))
     };
 
     this.jobs.set(jobId, pkg);
@@ -373,11 +436,14 @@ export class MockExamService implements IExamService {
     const current = currentQuestions[index];
     const repaired: QuestionItem = {
       ...current,
-      status: 'VERIFIED',
+      status: 'PENDING',
+      answerCheck: 'needs_recheck',
       revisionCount: (current.revisionCount || 0) + 1,
-      auditNotes: `Đã tự động soạn lại theo yêu cầu: "${instruction || 'Sửa lại nội dung và đồng bộ đáp án'}". Đáp án đã được kiểm tra lại.`,
+      auditNotes: `Đã tạo lại bản mẫu theo yêu cầu: "${instruction || 'Sửa lại nội dung và đồng bộ đáp án'}".`,
       writerKey: current.key,
-      solverKey: current.key
+      solverKey: null,
+      mismatchedStatements: undefined,
+      questionApproval: null,
     };
 
     currentQuestions[index] = repaired;
@@ -390,9 +456,65 @@ export class MockExamService implements IExamService {
     const currentQuestions = pkg.questions;
     const index = currentQuestions.findIndex((q) => q.id === updatedQuestion.id);
     if (index !== -1) {
-      currentQuestions[index] = { ...updatedQuestion };
+      currentQuestions[index] = {
+        ...updatedQuestion,
+        status: 'PENDING',
+        answerCheck: 'needs_recheck',
+        writerKey: updatedQuestion.key,
+        solverKey: null,
+        auditNotes: 'Câu đã chỉnh sửa và cần giải lại trên nội dung mới.',
+        mismatchedStatements: undefined,
+        questionApproval: null,
+      };
       this.bumpRevision(pkg, jobId);
     }
+  }
+
+  async approveQuestion(
+    jobId: string,
+    questionId: number,
+    revision: number,
+    reason = '',
+    reviewer = 'local-teacher'
+  ): Promise<ExamPackage> {
+    const stored = this.getJob(jobId);
+    if ((stored.revision ?? 1) !== revision) {
+      throw new ApiError(
+        'Đề thi đã có bản cập nhật mới hơn. Vui lòng tải lại trước khi sửa hoặc duyệt.',
+        'stale_revision',
+        409
+      );
+    }
+    const index = stored.questions.findIndex((q) => q.id === questionId);
+    if (index === -1) {
+      throw new ApiError('Không tìm thấy câu hỏi cần thao tác.', 'question_not_found', 404);
+    }
+    const target = stored.questions[index];
+    const cleanReason = reason.trim();
+    if (target.answerCheck !== 'matched' && !cleanReason) {
+      throw new ApiError(
+        'Cần ghi lý do xác nhận khi đáp án dự kiến chưa khớp kết quả giải độc lập.',
+        'approval_reason_required',
+        422
+      );
+    }
+    stored.questions[index] = {
+      ...target,
+      questionApproval: {
+        questionId: target.stableId || String(target.id),
+        revision,
+        reviewer: reviewer.trim() || 'local-teacher',
+        approvedAt: new Date().toISOString(),
+        reason: cleanReason,
+        originalCheck: {
+          answerCheck: target.answerCheck ?? 'needs_recheck',
+          writerKey: target.writerKey ?? target.key,
+          solverKey: target.solverKey ?? null,
+          auditNotes: target.auditNotes,
+        },
+      },
+    };
+    return structuredClone(stored);
   }
 
   async approveExam(jobId: string, pkg: ExamPackage): Promise<ExamPackage> {
@@ -426,9 +548,11 @@ export class MockExamService implements IExamService {
   }
 
   async downloadExport(jobId: string, type: 'STUDENT_EXAM' | 'TEACHER_KEY' | 'MATRIX', format: ExportFormat): Promise<void> {
+    if (format === 'docx') throw new ApiError('Xuất Word cần kết nối với máy chủ ASTRA.', 'word_export_unavailable');
+    if (format === 'md') throw new ApiError('Xuất Markdown cần kết nối với máy chủ ASTRA.', 'markdown_export_unavailable');
     const pkg = this.getJob(jobId);
     const title = pkg.title;
-    const filename = `${title}_${type}.${format === 'docx' ? 'doc' : format}`;
+    const filename = `${title}_${type}.${format}`;
 
     let content = `==========================================================\n`;
     content += `${title.toUpperCase()}\n`;
@@ -478,6 +602,15 @@ export class ApiError extends Error {
     this.status = status;
     this.details = details;
   }
+}
+
+function exportFilename(title: string, format: ExportFormat | 'zip', date: Date) {
+  const name = [...title.replace(/[<>:"/\\|?*\p{Cc}]/gu, ' ').replace(/\s+/g, ' ').trim()]
+    .slice(0, 100).join('').replace(/[. ]+$/u, '') || 'Đề thi';
+  const pad = (value: number) => String(value).padStart(2, '0');
+  const day = [date.getFullYear(), pad(date.getMonth() + 1), pad(date.getDate())].join('-');
+  const time = [date.getHours(), date.getMinutes(), date.getSeconds()].map(pad).join('-');
+  return name + ' - ' + day + ' ' + time + '.' + format;
 }
 
 const apiBaseUrl = import.meta.env?.VITE_API_BASE_URL ?? '/api';
@@ -557,16 +690,81 @@ export async function getExamFormats(): Promise<ExamFormat[]> {
   return catalog.formats;
 }
 
+export async function evaluateExamFormat(params: ExamRequestParams): Promise<void> {
+  const result = await requestJson<{ status: string; formatId: string; formatVersion: string }>(`${apiBaseUrl}/exam-formats/evaluate`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  if (result.status !== 'validated' || result.formatId !== params.formatId ||
+      result.formatVersion !== params.formatVersion) throw new Error('Máy chủ trả về mẫu đề khác yêu cầu.');
+}
+
 export class ApiExamService implements IExamService {
+  readonly questionRegeneration: NonNullable<IExamService['questionRegeneration']> = {
+    start: (job, changeId, question, instruction, workspaceId) => {
+      const query = new URLSearchParams({ background: 'true' });
+      if (workspaceId) query.set('workspace_id', workspaceId);
+      return requestJson(`${this.baseUrl}/exams/${job}/questions/${question.id}/regenerate?${query}`, {
+        method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': changeId },
+        body: JSON.stringify({ instruction: instruction || 'Sửa câu hỏi và kiểm tra lại lời giải.',
+          revision: question.examRevision, stableId: question.stableId }),
+      });
+    },
+    status: (job, id) => requestJson(`${this.baseUrl}/exams/${job}/regenerations/${id}`),
+    stop: (job, id) => requestJson(`${this.baseUrl}/exams/${job}/regenerations/${id}/stop`, { method: 'POST' }),
+  };
   private baseUrl: string;
+  private pendingChanges = new Map<string, string>();
+  readonly history: ExamHistory = {
+    list: (jobId, workspaceId) => requestJson(workspaceId
+      ? `${this.baseUrl}/workspaces/${workspaceId}/versions` : `${this.baseUrl}/exams/${jobId}/versions`),
+    read: async (jobId, version) => adaptStudentPaper(
+      await requestJson<ExamPackage>(`${this.baseUrl}/exams/${jobId}/versions/${version}`), this.baseUrl,
+    ),
+    restore: async (jobId, version, revision, workspaceId, targetJobId) => {
+      const path = workspaceId ? `workspaces/${workspaceId}/versions/restore` : `exams/${jobId}/versions/${version}/restore`;
+      const pkg = await requestJson<ExamPackage>(`${this.baseUrl}/${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(workspaceId
+          ? { revision, jobId, targetJobId: targetJobId ?? jobId, targetRevision: version } : { revision }),
+      });
+      return { ...adaptStudentPaper(pkg, this.baseUrl), preview: normalizePreview(pkg.preview, this.baseUrl) };
+    },
+  };
+  readonly workspaceLibrary: WorkspaceLibrary = {
+    list: () => requestJson(`${this.baseUrl}/workspaces`),
+    search: (q, signal) => requestJson(`${this.baseUrl}/workspaces/search?${new URLSearchParams({ q })}`, { signal }),
+    changes: id => requestJson(`${this.baseUrl}/workspaces/${id}/changes`),
+    branch: (id, destinationId, messageId, copyCurrent) => requestJson(`${this.baseUrl}/workspaces/${id}/branch`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ destinationId, messageId, copyCurrent }),
+    }),
+    undoChange: (id, jobId, changeId, revision) => this.changeQuestion(
+      `workspaces/${id}/changes/${jobId}/${changeId}/undo`, 'POST', { revision },
+    ).then(pkg => ({ ...adaptStudentPaper(pkg, this.baseUrl), preview: normalizePreview(pkg.preview, this.baseUrl) })),
+    save: (id, draft, revision) => requestJson(`${this.baseUrl}/workspaces/${id}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...draft, revision }),
+    }),
+    archive: id => requestJson(`${this.baseUrl}/workspaces/${id}`, { method: 'DELETE' }),
+    importLegacy: (id, workspace) => requestJson(`${this.baseUrl}/workspaces/${encodeURIComponent(id)}/import`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(workspace),
+    }),
+  };
 
   constructor(baseUrl: string = '/api') {
     this.baseUrl = baseUrl;
   }
 
-  async startGeneration(params: ExamRequestParams): Promise<{ jobId: string }> {
+  async startGeneration(params: ExamRequestParams, workspaceId?: string): Promise<{ jobId: string }> {
     const { clientRequestId, ...payload } = params;
-    return requestJson(`${this.baseUrl}/exams/generate`, {
+    const query = workspaceId ? `?${new URLSearchParams({ workspace_id: workspaceId })}` : '';
+    return requestJson(`${this.baseUrl}/exams/generate${query}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Idempotency-Key': clientRequestId || crypto.randomUUID() },
       body: JSON.stringify(payload)
@@ -578,7 +776,8 @@ export class ApiExamService implements IExamService {
     let stopped = false;
     let polling = false;
     let failures = 0;
-    const deliver = (progress: GenerationProgress) => { if (!stopped) callback(progress); };
+    let last: GenerationProgress | undefined;
+    const deliver = (progress: GenerationProgress) => { if (!stopped) { last = progress; callback(progress); } };
     eventSource.onmessage = (event) => {
       try {
         const data = JSON.parse(event.data);
@@ -594,10 +793,10 @@ export class ApiExamService implements IExamService {
         const data = await requestJson<GenerationProgress>(`${this.baseUrl}/exams/${jobId}/status`);
         failures = 0;
         deliver(data);
-      } catch (error) {
-        if (++failures >= 3) deliver({ stage: 0, stageName: 'connection', percent: 0, estimatedSecondsLeft: 0,
-          completedItems: 0, totalItems: 22, statusMessage: 'Mất kết nối máy chủ', status: 'failed',
-          error: { code: 'network_error', message: humanizeErrorMessage(error instanceof Error ? error.message : 'Connection lost', 'network_error') } });
+      } catch {
+        if (++failures >= 3 && !stopped) callback({ stage: 0, stageName: 'connection', percent: 0, estimatedSecondsLeft: 0,
+          completedItems: 0, totalItems: 0, ...last, connectionLost: true,
+          statusMessage: 'Mất kết nối máy chủ; chưa xác định được trạng thái mới. Đang kết nối lại, kết quả đã lưu vẫn được giữ.' });
       } finally { polling = false; }
     };
     const timer = setInterval(() => { void poll(); }, 1500);
@@ -605,30 +804,92 @@ export class ApiExamService implements IExamService {
     return () => { stopped = true; clearInterval(timer); eventSource.close(); };
   }
 
+  generationState(jobId: string): Promise<GenerationProgress> {
+    return requestJson(`${this.baseUrl}/exams/${jobId}/status`);
+  }
+
+  private controlGeneration(jobId: string, executionVersion: number, operation: string) {
+    return requestJson<GenerationProgress & { jobId: string }>(`${this.baseUrl}/exams/${jobId}/${operation}`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ schemaVersion: 'astra-generation-control-v1', executionVersion }),
+    });
+  }
+
+  pauseGeneration(jobId: string, version: number) { return this.controlGeneration(jobId, version, 'pause'); }
+  stopGeneration(jobId: string, version: number) { return this.controlGeneration(jobId, version, 'stop'); }
+  resumeGeneration(jobId: string, version: number) { return this.controlGeneration(jobId, version, 'resume'); }
+  retryGeneration(jobId: string, version: number) { return this.controlGeneration(jobId, version, 'retry'); }
+
   async getExamPackage(jobId: string): Promise<ExamPackage> {
     const pkg = await requestJson<ExamPackage>(`${this.baseUrl}/exams/${jobId}`);
     return {
-      ...pkg,
+      ...adaptStudentPaper(pkg, this.baseUrl),
       preview: normalizePreview(pkg.preview, this.baseUrl),
     };
   }
 
-  async regenerateQuestion(jobId: string, questionId: number, instruction?: string, revision?: number): Promise<QuestionItem> {
-    const pkg = await this.getExamPackage(jobId);
-    const updated = await requestJson<ExamPackage>(`${this.baseUrl}/exams/${jobId}/questions/${questionId}/regenerate`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ instruction: instruction || 'Sửa câu hỏi và kiểm tra lại lời giải.', revision: revision ?? pkg.revision })
+  async regenerateQuestion(jobId: string, questionId: number, instruction?: string, revision?: number, workspaceId?: string, stableId?: string): Promise<QuestionItem> {
+    const targetRevision = revision ?? (await this.getExamPackage(jobId)).revision;
+    const query = workspaceId ? `?workspace_id=${encodeURIComponent(workspaceId)}` : '';
+    const updated = await this.changeQuestion(`exams/${jobId}/questions/${questionId}/regenerate${query}`, 'POST', {
+      instruction: instruction || 'Sửa câu hỏi và kiểm tra lại lời giải.', revision: targetRevision, stableId,
     });
-    return updated.questions.find(question => question.id === questionId)!;
+    return adaptStudentPaper(updated, this.baseUrl).questions.find(question => question.id === questionId)!;
   }
 
-  async updateQuestion(jobId: string, updatedQuestion: QuestionItem): Promise<void> {
-    await requestJson(`${this.baseUrl}/exams/${jobId}/questions/${updatedQuestion.id}`, {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ question: updatedQuestion, revision: updatedQuestion.examRevision })
+  async updateQuestion(jobId: string, updatedQuestion: QuestionItem, workspaceId?: string): Promise<void> {
+    const query = workspaceId ? `?workspace_id=${encodeURIComponent(workspaceId)}` : '';
+    await this.changeQuestion(`exams/${jobId}/questions/${updatedQuestion.id}${query}`, 'PUT', {
+      question: updatedQuestion, revision: updatedQuestion.examRevision,
     });
+  }
+
+  private async changeQuestion(path: string, method: string, payload: object): Promise<ExamPackage> {
+    const body = JSON.stringify(payload);
+    const signature = JSON.stringify([path, method, body]);
+    const key = this.pendingChanges.get(signature) ?? crypto.randomUUID();
+    this.pendingChanges.set(signature, key);
+    try {
+      const result = await requestJson<ExamPackage>(`${this.baseUrl}/${path}`, {
+        method, headers: { 'Content-Type': 'application/json', 'Idempotency-Key': key }, body,
+      });
+      this.pendingChanges.delete(signature);
+      return result;
+    } catch (error) {
+      if (!(error instanceof ApiError) || !['network_error', 'exam_change_pending'].includes(error.code)) {
+        this.pendingChanges.delete(signature);
+      }
+      throw error;
+    }
+  }
+
+  async verifyQuestion(jobId: string, questionId: number, revision: number): Promise<void> {
+    await requestJson(`${this.baseUrl}/exams/${jobId}/questions/${questionId}/verify`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ revision }),
+    });
+  }
+
+  async approveQuestion(
+    jobId: string,
+    questionId: number,
+    revision: number,
+    reason = '',
+    reviewer = 'local-teacher'
+  ): Promise<ExamPackage> {
+    const updated = await requestJson<ExamPackage>(
+      `${this.baseUrl}/exams/${jobId}/questions/${questionId}/approve`,
+      {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ revision, reviewer, reason }),
+      }
+    );
+    return {
+      ...adaptStudentPaper(updated, this.baseUrl),
+      preview: normalizePreview(updated.preview, this.baseUrl),
+    };
   }
 
   async approveExam(jobId: string, pkg: ExamPackage): Promise<ExamPackage> {
@@ -637,7 +898,7 @@ export class ApiExamService implements IExamService {
       body: JSON.stringify({ revision: pkg.revision, contentHash: pkg.contentHash, reviewer: 'local-teacher' })
     });
     return {
-      ...updated,
+      ...adaptStudentPaper(updated, this.baseUrl),
       preview: normalizePreview(updated.preview, this.baseUrl),
     };
   }
@@ -677,7 +938,8 @@ export class ApiExamService implements IExamService {
     return response.text();
   }
 
-  async downloadExport(jobId: string, type: 'STUDENT_EXAM' | 'TEACHER_KEY' | 'MATRIX', format: ExportFormat): Promise<void> {
+  async downloadExport(jobId: string, type: 'STUDENT_EXAM' | 'TEACHER_KEY' | 'MATRIX', format: ExportFormat, title?: string): Promise<void> {
+    const exportedAt = new Date();
     let response: Response;
     try {
       response = await fetch(`${this.baseUrl}/exams/${jobId}/export?type=${type}&format=${format}`);
@@ -696,7 +958,10 @@ export class ApiExamService implements IExamService {
     }
     const url = URL.createObjectURL(await response.blob());
     const link = document.createElement('a'); link.href = url;
-    link.download = type === 'STUDENT_EXAM' ? `de_thi.${format}` : `dap_an.${format}`;
+    const filename = response.headers.get('content-disposition')?.match(/filename="?([a-zA-Z0-9_.-]+)/)?.[1];
+    const extension = format === 'md' && response.headers.get('content-type') === 'application/zip' ? 'zip' : format;
+    link.download = title ? exportFilename(title, extension, exportedAt) :
+      filename || (type === 'STUDENT_EXAM' ? `de_thi.${format}` : `dap_an.${format}`);
     link.click(); URL.revokeObjectURL(url);
   }
 }
@@ -710,7 +975,7 @@ export class ApiExamService implements IExamService {
 //   3. Restart dev server (npm run dev)
 //
 // The integrated API also exposes /api/exam-formats, /status and /approve.
-// Current locked THPT export formats are student .tex and teacher .json.
+// Student export supports Word, LaTeX, Markdown and PDF. Teacher keys use JSON.
 // Core endpoints:
 //   POST   /api/exams/generate                         → { jobId: string }
 //   GET    /api/exams/{jobId}/events                   → SSE stream of GenerationProgress

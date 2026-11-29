@@ -1,31 +1,75 @@
-import React, { useState, useRef, useCallback, useEffect } from 'react';
-import { Paperclip, Globe, ArrowUp } from 'lucide-react';
+import { getActiveUploads, subscribeUploads } from '../../../services/inputDocuments';
+import React, { useSyncExternalStore, useState, useRef, useCallback, useEffect, useId } from 'react';
+import { Globe, ArrowUp, Paperclip, SlidersHorizontal, X } from 'lucide-react';
+
+import { DocumentAttachments } from '../../DocumentAttachments';
+import type { InputDocument, InputDocumentsUpdate } from '../../../services/inputDocuments';
 
 interface ModernChatBarProps {
-  onSend: (message: string, options: { searchWeb: boolean; attachedFiles: File[] }) => void;
+  documents?: InputDocument[];
+  onDocumentsChange?: (documents: InputDocumentsUpdate) => void;
+  onSend: (message: string, options: { searchWeb: boolean; attachedFiles: InputDocument[] }) => void;
   disabled?: boolean;
   draft?: string;
   onDraftChange?: (value: string) => void;
+  compact?: boolean;
 }
 
-export const ModernChatBar: React.FC<ModernChatBarProps> = ({ onSend, disabled = false, draft, onDraftChange }) => {
+export const ModernChatBar: React.FC<ModernChatBarProps> = ({
+  onSend,
+  disabled = false,
+  draft,
+  onDraftChange,
+  documents,
+  onDocumentsChange,
+  compact = false,
+}) => {
   const [localText, setLocalText] = useState('');
   const text = draft ?? localText;
   const setText = (value: string) => { setLocalText(value); onDraftChange?.(value); };
   const [searchWeb, setSearchWeb] = useState(false);
-  const [attachedFiles, setAttachedFiles] = useState<File[]>([]);
+  const [optionsOpen, setOptionsOpen] = useState(false);
+  const [attachmentsOpen, setAttachmentsOpen] = useState(false);
+  const [localDocuments, setLocalDocuments] = useState<InputDocument[]>([]);
+  const attachedFiles = documents ?? localDocuments;
+  const setAttachedFiles = (value: InputDocumentsUpdate) => { setLocalDocuments(value); onDocumentsChange?.(value); };
+  const [localUploading, setUploading] = useState(false);
+  const activeUploads = useSyncExternalStore(subscribeUploads, getActiveUploads);
+  const uploading = localUploading || activeUploads > 0;
   const textareaRef = useRef<HTMLTextAreaElement>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
+  const optionsId = useId();
+  const optionsTrigger = useRef<HTMLButtonElement>(null);
+  const optionsPopover = useRef<HTMLDivElement>(null);
 
   const adjustHeight = useCallback(() => {
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = 'auto';
-    // Max ~5 lines at 22px line-height + padding
-    el.style.height = Math.min(el.scrollHeight, 130) + 'px';
+    el.style.height = Math.min(el.scrollHeight, 128) + 'px';
   }, []);
 
   useEffect(adjustHeight, [text, adjustHeight]);
+
+  useEffect(() => {
+    if (!optionsOpen) return;
+    function handleOutside(event: PointerEvent) {
+      const target = event.target as Node;
+      if (!optionsTrigger.current?.contains(target) && !optionsPopover.current?.contains(target)) {
+        setOptionsOpen(false);
+      }
+    }
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key !== 'Escape') return;
+      setOptionsOpen(false);
+      optionsTrigger.current?.focus();
+    }
+    document.addEventListener('pointerdown', handleOutside);
+    document.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('pointerdown', handleOutside);
+      document.removeEventListener('keydown', handleEscape);
+    };
+  }, [optionsOpen]);
 
   const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     setText(e.target.value);
@@ -40,66 +84,39 @@ export const ModernChatBar: React.FC<ModernChatBarProps> = ({ onSend, disabled =
   };
 
   const handleSend = () => {
-    const trimmed = text.trim();
-    if (!trimmed || disabled) return;
+    const trimmed = text.trim() || (attachedFiles.length ? 'Soạn đề dựa trên tài liệu đính kèm.' : '');
+    if (!trimmed || disabled || uploading) return;
     onSend(trimmed, { searchWeb, attachedFiles });
     setText('');
-    setAttachedFiles([]);
+    setOptionsOpen(false);
+    if (compact) setAttachmentsOpen(false);
     if (textareaRef.current) {
       textareaRef.current.style.height = 'auto';
     }
   };
 
-  const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    if (e.target.files) {
-      setAttachedFiles((prev) => [...prev, ...Array.from(e.target.files!)]);
-    }
-    e.target.value = '';
-  };
+  const canSend = (Boolean(text.trim()) || attachedFiles.length > 0) && !disabled && !uploading;
+  const showAttachStrip = !compact || attachmentsOpen || attachedFiles.length > 0;
 
   return (
-    <div className="studio-composer"
-      style={{
-        padding: '10px 12px',
-        borderTop: '1px solid #e2e8f0',
-        background: '#ffffff',
-        flexShrink: 0,
-      }}
-    >
-      {/* Attached files indicator */}
-      {attachedFiles.length > 0 && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginBottom: 8 }}>
-          {attachedFiles.map((f, i) => (
-            <span
-              key={i}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 4,
-                fontSize: 12,
-                color: '#334155',
-                background: '#f1f5f9',
-                border: '1px solid #e2e8f0',
-                borderRadius: 4,
-                padding: '2px 8px',
-              }}
-            >
-              {f.name}
-              <button
-                onClick={() => setAttachedFiles((prev) => prev.filter((_, j) => j !== i))}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#94a3b8', padding: 0, lineHeight: 1 }}
-              >
-                ×
-              </button>
-            </span>
-          ))}
-        </div>
-      )}
-
-      {/* Main input container */}
+    <div className={`studio-composer ${compact ? 'is-compact' : ''}`}>
       <div className="composer-box">
+        {showAttachStrip && (
+          <div className="composer-attach-header">
+            <DocumentAttachments
+              documents={attachedFiles}
+              onChange={setAttachedFiles}
+              disabled={disabled}
+              onBusyChange={setUploading}
+              compact={compact}
+              toolsOpen={!compact || attachmentsOpen}
+            />
+          </div>
+        )}
+
         <textarea
           ref={textareaRef}
+          className="composer-textarea"
           aria-label="Yêu cầu soạn đề"
           value={text}
           onChange={handleChange}
@@ -107,108 +124,85 @@ export const ModernChatBar: React.FC<ModernChatBarProps> = ({ onSend, disabled =
           disabled={disabled}
           placeholder="Mô tả yêu cầu cho đề thi thầy cô muốn soạn..."
           rows={1}
-          style={{
-            width: '100%',
-            resize: 'none',
-            border: 'none',
-            outline: 'none',
-            padding: '10px 12px 6px',
-            fontSize: 16,
-            color: '#0f172a',
-            background: 'transparent',
-            lineHeight: '22px',
-            fontFamily: 'inherit',
-            boxSizing: 'border-box',
-            overflowY: 'auto',
-          }}
         />
 
-        {/* Toolbar */}
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            padding: '4px 8px 6px',
-            gap: 4,
-          }}
-        >
-          {/* Attach */}
-          <button
-            onClick={() => fileInputRef.current?.click()}
-            title="Đính kèm tài liệu"
-            aria-label="Đính kèm tài liệu"
-            style={{
-              background: 'none',
-              border: 'none',
-              cursor: 'pointer',
-              fontSize: 15,
-              color: '#64748b',
-              padding: '4px 6px',
-              borderRadius: 4,
-              lineHeight: 1,
-            }}
-          >
-            <Paperclip size={18} />
-          </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            multiple
-            style={{ display: 'none' }}
-            onChange={handleFileChange}
-          />
+        <div className="composer-toolbar">
+          {compact && (
+            <button
+              type="button"
+              className={`composer-tool-btn ${attachmentsOpen || attachedFiles.length > 0 ? 'is-active' : ''}`}
+              onClick={() => setAttachmentsOpen(value => !value)}
+              aria-expanded={attachmentsOpen}
+              title="Đính kèm tài liệu đầu vào"
+            >
+              <Paperclip size={14} aria-hidden="true" />
+              <span>Đính kèm{attachedFiles.length > 0 ? ` (${attachedFiles.length})` : ''}</span>
+            </button>
+          )}
 
-          {/* Search web toggle */}
-          <button
-            onClick={() => setSearchWeb((v) => !v)}
-            title="Tìm trên mạng"
-            aria-pressed={searchWeb}
-            style={{
-              background: searchWeb ? '#edf4ef' : 'none',
-              border: searchWeb ? '1px solid #059669' : '1px solid transparent',
-              cursor: 'pointer',
-              fontSize: 13,
-              color: searchWeb ? '#24634b' : '#64748b',
-              padding: '3px 8px',
-              borderRadius: 4,
-              lineHeight: 1.5,
-              fontWeight: searchWeb ? 600 : 400,
-              transition: 'all 150ms ease',
-              display: 'flex',
-              alignItems: 'center',
-              gap: 4,
-            }}
-          >
-            <Globe size={16} />
-            <span style={{ fontSize: 12 }}>Tìm mạng</span>
-          </button>
+          <div className="composer-options-wrap">
+            <button
+              ref={optionsTrigger}
+              type="button"
+              className={`composer-tool-btn ${optionsOpen || searchWeb ? 'is-active' : ''}`}
+              aria-expanded={optionsOpen}
+              aria-controls={optionsOpen ? optionsId : undefined}
+              onClick={() => setOptionsOpen(value => !value)}
+              title="Tuỳ chọn mở rộng"
+            >
+              <SlidersHorizontal size={14} aria-hidden="true" />
+              <span>Tuỳ chọn</span>
+            </button>
 
-          {/* Spacer */}
-          <div style={{ flex: 1 }} />
+            {optionsOpen && (
+              <div ref={optionsPopover} id={optionsId} className="composer-options-popover" role="region" aria-label="Tuỳ chọn mở rộng">
+                <label className="composer-option-toggle">
+                  <input
+                    type="checkbox"
+                    checked={searchWeb}
+                    onChange={e => setSearchWeb(e.target.checked)}
+                  />
+                  <span>
+                    <strong>
+                      <Globe size={13} aria-hidden="true" /> Tìm kiếm trên mạng
+                    </strong>
+                    <small>Tìm cấu trúc đề tham khảo cho các chủ đề lân cận: SAT, IELTS, TOEIC, TOEFL, ACT.</small>
+                  </span>
+                </label>
+              </div>
+            )}
+          </div>
 
-          {/* Send button */}
+          {searchWeb && (
+            <button
+              type="button"
+              className="composer-scope-chip"
+              onClick={() => setSearchWeb(false)}
+              title="Đang bật Tìm mạng cho SAT, IELTS, TOEIC, TOEFL, ACT — nhấn để tắt"
+            >
+              <Globe size={12} aria-hidden="true" />
+              <span>Tìm mạng: SAT, IELTS, TOEIC, TOEFL, ACT</span>
+              <X size={12} aria-hidden="true" />
+            </button>
+          )}
+
+          <div className="composer-toolbar-spacer" />
+
+          {disabled && (
+            <span className="composer-hint" role="status" aria-live="polite">
+              Đang đọc yêu cầu…
+            </span>
+          )}
+
           <button
+            type="button"
+            className={`composer-send-btn ${canSend ? 'is-ready' : ''}`}
             onClick={handleSend}
-            disabled={!text.trim() || disabled}
-            style={{
-              background: !text.trim() || disabled ? '#e2e8f0' : '#24634b',
-              color: !text.trim() || disabled ? '#94a3b8' : '#ffffff',
-              border: 'none',
-              borderRadius: 5,
-              width: 44,
-              height: 44,
-              cursor: !text.trim() || disabled ? 'not-allowed' : 'pointer',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: 18,
-              transition: 'background 150ms ease',
-              flexShrink: 0,
-            }}
+            disabled={!canSend}
             title="Gửi"
             aria-label="Gửi yêu cầu"
           >
-            <ArrowUp size={18} />
+            <ArrowUp size={17} aria-hidden="true" />
           </button>
         </div>
       </div>

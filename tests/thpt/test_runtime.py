@@ -87,7 +87,7 @@ def test_targeted_composer_retry_preserves_valid_questions_and_checks_id(wrong_i
     questions[1]["answer"] = "1178,1"
     replacement = {
         **questions[1],
-        "stem": "Tính $1{,}2+0{,}3$.",
+        "stem": "Tính $1{,}2+0{,}3$. Làm tròn đến hàng phần mười.",
         "solution": "$1{,}2+0{,}3=1{,}5$.",
         "answer": "1,5",
         "id": "P3-1" if wrong_id else "P3-2",
@@ -124,6 +124,38 @@ def test_targeted_composer_retry_preserves_valid_questions_and_checks_id(wrong_i
     assert "six numeric short answers" not in provider.instructions[1]
 
 
+@pytest.mark.parametrize(
+    ("instruction", "answer", "valid"),
+    [
+        ("Làm tròn kết quả đến hàng phần trăm.", "-1,25", True),
+        ("Làm tròn đến 2 chữ số thập phân.", "12,35", True),
+        ("Làm tròn đến chữ số thập phân thứ hai.", "2,65", True),
+        ("Làm tròn đến số nguyên gần nhất.", "13", True),
+        ("Ghi kết quả chính xác, không làm tròn.", "12345", True),
+        ("Làm tròn đến hàng phần trăm.", "-12,25", False),
+        ("Làm tròn đến hàng phần mười.", "1,25", False),
+        ("Làm tròn đến hàng phần mười.", "1,20", False),
+        ("Làm tròn kết quả.", "1,2", False),
+        ("", "1,25", False),
+        ("Không làm tròn. Làm tròn kết quả đến hàng đơn vị.", "1", False),
+    ],
+)
+def test_p3_checks_precision_and_answer_cells(instruction, answer, valid):
+    item = question(request().slots[-1]).model_dump()
+    item.update(stem=f"Tính giá trị của biểu thức. {instruction}", answer=answer)
+    packet = {"questions": [item]}
+    provider = Responses([json.dumps(packet)] * 2)
+    invocation = ComposerAgent().run(provider, {})
+    if valid:
+        section, _ = asyncio.run(invocation)
+        assert section.questions[0].answer == answer
+        assert len(provider.requests) == 1
+    else:
+        with pytest.raises(ContractError):
+            asyncio.run(invocation)
+        assert len(provider.requests) == 2
+
+
 def test_variation_arrows_are_valid_math():
     assert prose(r"$+\infty \searrow 0 \nearrow +\infty$") == (
         r"$+\infty \searrow 0 \nearrow +\infty$"
@@ -147,3 +179,36 @@ def test_transient_error_retries_once_and_records_both_attempts(tmp_path):
     traced = RecordingProvider(provider, "composer", 1, calls, tmp_path, retries=1)
     asyncio.run(ComposerAgent().run(traced, {}))
     assert [c["status"] for c in calls] == ["failed", "validated"]
+
+
+@pytest.mark.parametrize("quota_exhausted", [False, True])
+def test_retry_waits_for_provider_or_stops_for_exhausted_quota(
+    tmp_path, monkeypatch, quota_exhausted
+):
+    delays = []
+
+    async def record_delay(delay):
+        delays.append(delay)
+
+    monkeypatch.setattr(asyncio, "sleep", record_delay)
+    error = ProviderError(
+        "provider_quota_exhausted" if quota_exhausted else "provider_rate_limited",
+        "HTTP 429",
+        http_status=429,
+        retry_after_seconds=156,
+    )
+    provider = Responses(
+        [error, json.dumps({"questions": [question(request().slots[0]).model_dump()]})]
+    )
+    calls = []
+    traced = RecordingProvider(provider, "composer", 1, calls, tmp_path, retries=1)
+    if quota_exhausted:
+        with pytest.raises(ProviderError):
+            asyncio.run(ComposerAgent().run(traced, {}))
+        assert delays == []
+        assert len(calls) == 1
+    else:
+        asyncio.run(ComposerAgent().run(traced, {}))
+        assert delays == [156]
+        assert len(calls) == 2
+    assert calls[0]["retry_after_seconds"] == 156
