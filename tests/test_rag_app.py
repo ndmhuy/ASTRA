@@ -1,6 +1,8 @@
 import json
+import select
 import threading
 import unittest
+from http.client import HTTPConnection
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -86,6 +88,25 @@ class AppTests(unittest.TestCase):
         response = self.request("/api/search", {"query_text": "Physics"})
         self.assertEqual(response["status"], "gap")
         self.assertEqual(response["documents"], [])
+
+    def test_cross_origin_rejection_drains_a_fragmented_body(self):
+        connection = HTTPConnection("127.0.0.1", self.server.server_port, timeout=2)
+        try:
+            connection.putrequest("POST", "/api/search")
+            connection.putheader("Origin", "http://other.example")
+            connection.putheader("Content-Length", "2")
+            connection.endheaders()
+            # Deliver headers and body separately, as urllib can do on Windows.
+            readable, _, _ = select.select([connection.sock], [], [], 0.1)
+            self.assertEqual(readable, [], "The rejection must account for the queued request body")
+            connection.send(b"{}")
+            response = connection.getresponse()
+            self.assertEqual(response.status, 403)
+            self.assertEqual(
+                json.loads(response.read()), {"error": "Cross-origin requests are not allowed."}
+            )
+        finally:
+            connection.close()
 
     def test_unknown_source_is_404(self):
         with self.assertRaises(HTTPError) as error:
