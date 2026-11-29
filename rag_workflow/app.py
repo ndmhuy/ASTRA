@@ -27,6 +27,8 @@ from .results import collection_fingerprint, document_dict
 from .workflow import run_documents
 
 WEB = Path(__file__).with_name("web")
+MAX_BODY_BYTES = 2_000_000
+REJECT_BODY_TIMEOUT_SECONDS = 0.5
 
 
 def create_server(
@@ -149,13 +151,43 @@ def create_server(
             else:
                 self.send(404, {"error": "Not found."})
 
+        def reject_cross_origin(self):
+            # Closing with an unread request body can discard the 403 on Windows.
+            # Drain only bounded, framed data. Never parse or dispatch it.
+            length = self.headers.get("Content-Length", "").strip()
+            if (
+                length.isascii()
+                and length.isdecimal()
+                and len(length) <= len(str(MAX_BODY_BYTES))
+                and not self.headers.get("Transfer-Encoding")
+            ):
+                remaining = int(length)
+                if 0 < remaining <= MAX_BODY_BYTES:
+                    previous_timeout = self.connection.gettimeout()
+                    deadline = time.monotonic() + REJECT_BODY_TIMEOUT_SECONDS
+                    try:
+                        while remaining:
+                            budget = deadline - time.monotonic()
+                            if budget <= 0:
+                                break
+                            self.connection.settimeout(budget)
+                            chunk = self.rfile.read1(remaining)
+                            if not chunk:
+                                break
+                            remaining -= len(chunk)
+                    except TimeoutError:
+                        pass  # An incomplete body must not delay rejection indefinitely.
+                    finally:
+                        self.connection.settimeout(previous_timeout)
+            self.send(403, {"error": "Cross-origin requests are not allowed."})
+
         def do_POST(self):
             # Only the local page or local orchestrator client may submit requests.
             if self.headers.get("Origin") not in (None, f"http://{self.headers.get('Host')}"):
-                return self.send(403, {"error": "Cross-origin requests are not allowed."})
+                return self.reject_cross_origin()
             try:
                 length = int(self.headers.get("Content-Length", "0"))
-                if not 0 < length <= 2_000_000:
+                if not 0 < length <= MAX_BODY_BYTES:
                     return self.send(413, {"error": "Request must be at most 2 MB."})
                 payload = json.loads(self.rfile.read(length))
                 if not isinstance(payload, dict):

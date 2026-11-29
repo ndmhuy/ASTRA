@@ -177,7 +177,7 @@ export function recomputeDraftStatus(draft: ChatConfigDraft, formats: ExamFormat
     if (mismatches.length > 0) {
       hasMismatch = true;
       limitations.push(
-        `Chưa đổi được ${mismatches.join(' và ')}. Thầy cô có thể dùng cấu trúc ${format.displayName} bên dưới và tùy chỉnh chủ đề / mức độ.`
+        `Chưa đổi được ${mismatches.join(' và ')}. Bạn có thể giữ cấu trúc của mẫu và thêm yêu cầu riêng.`
       );
     }
   } else {
