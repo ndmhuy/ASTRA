@@ -65,4 +65,11 @@ The launcher installs frontend dependencies on first use, builds the UI and star
 
 Use Ctrl+C to stop. If port 8000 is busy, set `$env:ASTRA_PORT = '8001'` before starting and open port 8001. For an offline Math or V-ACT walkthrough, run `.\start-astra-demo.bat`.
 
+To retrieve the sample Math matrix separately, use another PowerShell terminal:
+
+```powershell
+git fetch origin staging/rag
+& $astraPython -m rag_workflow.cli --sample-matrix --out runs/quickstart/matrix-context.json | Out-Null
+```
+
 [Integration and troubleshooting](docs/integration/CONNECTED_THPT_UI.md) · [CLI guides](docs/guides/) · [Project report](docs/reports/ASTRA_Trial_and_Success_Report.md)
