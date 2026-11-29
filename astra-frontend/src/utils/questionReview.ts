@@ -36,6 +36,15 @@ const PART_ROMAN: Record<string, string> = {
   P3: 'III',
 };
 
+export function getQuestionRepairLabel(question: QuestionItem): string {
+  const repair = question.repair;
+  if (!repair) return '';
+  if (!repair.isCurrent) return 'Báo cáo lần sửa trước';
+  if (repair.status === 'changed_matched') return 'Đã sửa · Khớp đối chiếu lại';
+  if (repair.status === 'unchanged_matched') return 'Giữ nguyên · Khớp đối chiếu lại';
+  return repair.failed ? 'Chưa sửa được · Cần xem lại' : 'Sau sửa · Cần xem lại';
+}
+
 /** Format a stable question identifier (e.g. `P3-3` -> `Câu III.3`) for quick lookup. */
 export function formatQuestionLabel(
   question: Pick<QuestionItem, 'stableId' | 'id'>,

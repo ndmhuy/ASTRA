@@ -23,6 +23,19 @@ export interface QuestionApproval {
 }
 export interface QuestionChoices { A: string; B: string; C: string; D: string; }
 export interface QuestionStatement { text: string; answer: boolean; solution: string; }
+export interface QuestionRepairInfo {
+  status: 'changed_matched' | 'unchanged_matched' | 'needs_review';
+  before: { stem: string; choices: Partial<QuestionChoices>; statements: QuestionStatement[]; answer: string | null; solution: string };
+  after: QuestionRepairInfo['before'];
+  beforeCheck: AnswerCheck;
+  afterCheck: AnswerCheck;
+  beforeSolverKey?: string | null;
+  afterSolverKey?: string | null;
+  changedFields: string[];
+  reason: string;
+  failed: boolean;
+  isCurrent: boolean;
+}
 export interface QuestionItem {
   id: number;
   stableId?: string;
@@ -45,6 +58,7 @@ export interface QuestionItem {
   solverKey?: string | null;
   revisionCount?: number;
   auditNotes?: string;
+  repair?: QuestionRepairInfo;
   mismatchedStatements?: string[];
   questionApproval?: QuestionApproval | null;
   drawingLatex?: string;
