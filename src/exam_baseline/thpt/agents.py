@@ -418,7 +418,7 @@ requirements, or assesses a different topic or learning objective than its slot.
 Compare independent Solver results with Composer's private answers and detailed solutions.
 Any solver disagreement or unsolved/ambiguous result requires needs_revision with actionable issues.
 Also check template content fit and LaTeX content syntax. Do not rewrite the template.
-This review happens exactly once; actionable feedback goes to Composer at most once.
+This review happens exactly once; a bounded repair pass routes attributed defects to their stage.
 Human visual inspection is mandatory after any correction.
 Put actionable item defects in question_issues with a single question_id, kind and message.
 Set target=solver when the independent solve or its conclusion contradicts its own reasoning;
