@@ -1,0 +1,1157 @@
+{
+  "schemaVersion": "astra-chat-situations-v1",
+  "situations": {
+    "next_step": {
+      "examples": [
+        "giờ làm gì tiếp",
+        "rồi sao nữa",
+        "bước tiếp là gì",
+        "tới đây làm sao",
+        "tiếp theo sao bạn",
+        "tui mắc ở bước này",
+        "rứa làm chi tiếp",
+        "nên bấm gì giờ",
+        "đến đây rồi làm gì",
+        "gợi ý bước tiếp theo"
+      ],
+      "pattern": {
+        "stems": [
+          "mình đang ở bước này",
+          "tới đây rồi",
+          "tui đã làm tới đây",
+          "mình đang mở đề",
+          "tới màn hình này rồi",
+          "tui vừa làm xong bước trước"
+        ],
+        "followups": [
+          "giờ làm bước nào",
+          "nên bấm gì tiếp",
+          "còn phải làm gì",
+          "chỉ bước kế cho mình",
+          "tiếp theo ra sao",
+          "mình cần kiểm tra gì"
+        ]
+      }
+    },
+    "unclear": {
+      "examples": [
+        "làm giúp",
+        "giúp mình với",
+        "giúp cái này",
+        "chỗ này sao ta",
+        "tui chưa hiểu",
+        "mình bị kẹt",
+        "cái đó ấy",
+        "ý mình là vậy đó",
+        "xử lý cái này",
+        "làm như hồi nãy"
+      ],
+      "pattern": {
+        "stems": [
+          "tui đang vướng chỗ này",
+          "mình chưa hiểu đoạn này",
+          "ý tui là cái này",
+          "coi chỗ đó giúp",
+          "mình bị đứng ở đây",
+          "mình muốn làm cái đó"
+        ],
+        "followups": [
+          "bạn xem giúp được không",
+          "nói mình cần gửi gì",
+          "mình phải nói rõ chỗ nào",
+          "chỉ mình nói sao",
+          "tui không biết mô tả",
+          "bạn cần biết gì"
+        ]
+      }
+    },
+    "missing_subject": {
+      "examples": [
+        "chưa biết chọn môn",
+        "để trống môn được không",
+        "có cần nhập môn học",
+        "chỗ môn học điền gì",
+        "mục môn bắt buộc hả",
+        "thiếu môn nào",
+        "môn nào hợp với yêu cầu này",
+        "đề chưa có môn",
+        "không thấy chỗ chọn môn",
+        "đang hỏi tao môn chi"
+      ],
+      "pattern": {
+        "stems": [
+          "chưa điền môn học",
+          "mình bỏ trống tên môn",
+          "đang tới ô chọn môn",
+          "app đang hỏi môn",
+          "tới phần môn học rồi",
+          "tui chưa chọn môn nào"
+        ],
+        "followups": [
+          "giờ phải nhập gì",
+          "chỉ chỗ điền giúp",
+          "có bỏ qua được không",
+          "chọn theo đâu",
+          "hiện đang thiếu gì",
+          "mình xem danh sách ở đâu"
+        ]
+      }
+    },
+    "missing_format": {
+      "examples": [
+        "chưa có mẫu đề",
+        "thiếu dạng đề gì",
+        "có bắt buộc chọn mẫu không",
+        "tui chưa biết loại đề",
+        "mục mẫu điền sao",
+        "mình chưa biết chọn mẫu nào",
+        "không biết dạng thi nào hợp",
+        "mẫu đề nằm đâu",
+        "đang đứng ở chỗ loại đề",
+        "cần chọn mẫu trước không"
+      ],
+      "pattern": {
+        "stems": [
+          "mình chưa chọn mẫu",
+          "tới mục mẫu đề rồi",
+          "chưa biết bài này thuộc mẫu nào",
+          "app hỏi loại đề",
+          "đang thiếu mẫu thi",
+          "tui chưa chọn dạng thi"
+        ],
+        "followups": [
+          "chỗ đó chọn gì",
+          "có những lựa chọn nào",
+          "mình xem ở đâu",
+          "chỉ cách lựa giúp",
+          "cần ghi gì cho rõ",
+          "làm sao chọn đúng"
+        ]
+      }
+    },
+    "template_limits": {
+      "examples": [
+        "số câu bị khóa",
+        "không đổi được thời gian",
+        "mẫu không cho sửa số câu",
+        "sao thời lượng không đổi",
+        "đề ít câu hơn mình xin",
+        "tui nhập số câu khác mà vẫn như cũ",
+        "sao nó giữ nguyên 50 phút",
+        "đổi số câu của mẫu được không",
+        "không kéo được thời lượng",
+        "đổi khung của mẫu sao"
+      ],
+      "pattern": {
+        "stems": [
+          "số câu giữ nguyên",
+          "thời gian thi bị cố định",
+          "mẫu có sẵn ít câu hơn",
+          "số phút khác yêu cầu",
+          "mình chỉnh cấu hình mà số câu không đổi",
+          "mẫu sao vẫn giữ mức đó"
+        ],
+        "followups": [
+          "có chỉnh được chỗ nào",
+          "mình đang chọn nhầm hả",
+          "giải thích giúp tui",
+          "muốn đổi thì đi đâu",
+          "mình nên chọn mẫu khác à",
+          "có cách nào kiểm tra mẫu"
+        ]
+      }
+    },
+    "requirements": {
+      "examples": [
+        "yêu cầu thêm ghi gì",
+        "chủ đề điền sao",
+        "có cần ghi gì trong yêu cầu",
+        "để trống phần yêu cầu được không",
+        "ô yêu cầu khác ghi gì",
+        "muốn thêm độ khó thì ghi mô",
+        "yêu cầu của mình đã có chưa",
+        "còn thiếu nội dung nào",
+        "mình nhập yêu cầu ở đâu",
+        "cần nêu chủ đề rõ cỡ nào"
+      ],
+      "pattern": {
+        "stems": [
+          "mình chưa mô tả yêu cầu",
+          "đề có thêm chuyên đề",
+          "tui muốn ghi yêu cầu riêng",
+          "bài này cần giới hạn chương",
+          "tới phần nhập hướng dẫn",
+          "mình có ý về độ khó"
+        ],
+        "followups": [
+          "nên ghi vào ô nào",
+          "cần nhập chi tiết gì",
+          "ghi ngắn được không",
+          "cho mình một ví dụ",
+          "bỏ trống được hả",
+          "giờ nhập thế nào"
+        ]
+      }
+    },
+    "confirmation": {
+      "examples": [
+        "đang đợi mình xác nhận à",
+        "có việc nào đang chờ bấm không",
+        "tại sao phải xác nhận",
+        "hộp xác nhận này là gì",
+        "xác nhận thì có làm ngay không",
+        "mình lỡ tắt hộp xác nhận",
+        "sau khi xác nhận sẽ làm gì",
+        "xin nhắc mục đang chờ",
+        "đang đợi nút gì vậy",
+        "đồng ý ở đâu"
+      ],
+      "pattern": {
+        "stems": [
+          "có bước đang chờ xác nhận",
+          "app hiện yêu cầu kiểm tra lại",
+          "tới hộp xác nhận rồi",
+          "tui thấy thông báo chờ",
+          "mình chưa bấm xác nhận",
+          "màn hình đang hỏi có đồng ý"
+        ],
+        "followups": [
+          "cần kiểm tra gì trước",
+          "làm sao để xem lại nội dung",
+          "bây giờ còn chờ gì",
+          "có thực hiện rồi chưa",
+          "thao tác có tự chạy không",
+          "mình nên bấm ở đâu"
+        ]
+      }
+    },
+    "generation_start": {
+      "examples": [
+        "bấm tạo rồi chưa chạy",
+        "tao bấm tạo mà không thấy gì",
+        "nút tạo đề mờ rồi",
+        "tạo đề sao chưa khởi động",
+        "nhấp tạo mà đứng yên",
+        "gửi tạo xong chưa lên tiến độ",
+        "đã bấm tạo nhưng vẫn là nháp",
+        "không thấy lượt soạn mới",
+        "yêu cầu đã được nhận chưa",
+        "nhấn mà đề không chạy"
+      ],
+      "pattern": {
+        "stems": [
+          "mình đã nhấn nút tạo",
+          "bấm tạo đề mà chưa thấy gì",
+          "tui vừa gửi yêu cầu làm đề",
+          "bấm tạo rồi vẫn còn màn cũ",
+          "nút tạo đề không bấm được",
+          "chưa thấy thanh tiến độ"
+        ],
+        "followups": [
+          "giờ có phải chờ không",
+          "có nên bấm lại không",
+          "làm sao biết app đã nhận",
+          "đây là đang chạy chưa",
+          "mình kiểm tra chỗ nào",
+          "bước nào chưa xong"
+        ]
+      }
+    },
+    "paper_missing": {
+      "examples": [
+        "không mở được đề",
+        "đề trắng trơn",
+        "mở đề không thấy câu",
+        "xem đề mà toàn trống",
+        "nội dung đề đâu rồi",
+        "không thấy câu hỏi",
+        "bảng câu hỏi không lên",
+        "đề đã tạo mà không đọc được",
+        "mở đề thấy mỗi tiêu đề",
+        "phần câu hỏi chưa hiện"
+      ],
+      "pattern": {
+        "stems": [
+          "mình mở tab đề thi mà trống",
+          "đề này không hiện câu nào",
+          "đề nói xong mà không thấy nội dung",
+          "phần bài làm không hiện",
+          "tui nhìn thấy mỗi tên đề",
+          "bảng đề không tải lên"
+        ],
+        "followups": [
+          "có phải chưa tạo xong không",
+          "giờ xem ở đâu",
+          "nên kiểm tra bước nào",
+          "tui cần mở gì lại",
+          "có cách xem câu đã lưu không",
+          "mình đang thiếu gì"
+        ]
+      }
+    },
+    "answer_missing": {
+      "examples": [
+        "không thấy đáp án",
+        "phần đáp án trống",
+        "không có lời giải",
+        "sao đáp án chưa hiện",
+        "xem câu này không ra lời giải",
+        "bảng key đâu mất",
+        "không đọc được ý đúng sai",
+        "chưa thấy kết quả bộ giải",
+        "bản đề có câu mà thiếu đáp án",
+        "mở lời giải chỉ thấy dấu trống"
+      ],
+      "pattern": {
+        "stems": [
+          "mục lời giải chưa có nội dung",
+          "câu hỏi hiện mà đáp án không hiện",
+          "tui mở bảng đáp án mà trắng",
+          "bảng đáp án chưa tải lên",
+          "đề chưa có lời giải ở chỗ này",
+          "chỉ thấy đề bài thiếu đáp án"
+        ],
+        "followups": [
+          "mình xem ở mục nào",
+          "cần chờ quá trình nào",
+          "đề đã xong thật chưa",
+          "muốn tìm một câu thì nói sao",
+          "tui kiểm tra sao đây",
+          "bạn chỉ chỗ coi giúp"
+        ]
+      }
+    },
+    "question_target": {
+      "examples": [
+        "câu đó ấy",
+        "sửa câu kia",
+        "xem câu nào",
+        "câu đó phần nào",
+        "làm lại câu đó",
+        "chỗ câu số mấy",
+        "coi lời giải câu này",
+        "sửa nhầm câu rồi",
+        "có hai câu cùng số",
+        "câu đó bị sai á"
+      ],
+      "pattern": {
+        "stems": [
+          "mình nói câu ở trên",
+          "có mấy câu trùng số",
+          "câu tui nhắc nằm đoạn này",
+          "tui muốn chỉnh câu kia",
+          "không biết câu này thuộc phần nào",
+          "câu cần xem chưa rõ vị trí"
+        ],
+        "followups": [
+          "bạn cần tui ghi gì",
+          "tui phải chỉ rõ thế nào",
+          "xác định câu ra sao",
+          "có cần cả phần không",
+          "nhắn theo mẫu nào",
+          "làm sao để khỏi chọn nhầm"
+        ]
+      }
+    },
+    "question_saved": {
+      "examples": [
+        "sửa câu xong rồi",
+        "đã lưu câu chưa",
+        "lưu xong thấy chưa đổi",
+        "đổi đáp án có lưu chưa",
+        "câu vừa chỉnh biến mất",
+        "bấm lưu rồi cần làm gì",
+        "tại sao chỉnh xong phải duyệt lại",
+        "câu sửa có cập nhật vào đề không",
+        "lời giải mới lưu chưa",
+        "sao đóng chỉnh sửa vẫn thấy nội dung cũ"
+      ],
+      "pattern": {
+        "stems": [
+          "mình đã sửa xong một câu",
+          "vừa bấm lưu câu hỏi",
+          "thay đáp án rồi",
+          "đã điền lời giải mới",
+          "chỉnh nội dung câu xong",
+          "câu mới cập nhật rồi"
+        ],
+        "followups": [
+          "cần kiểm tra chỗ nào",
+          "xem lại ở đâu cho chắc",
+          "giờ duyệt hay lưu tiếp",
+          "có giữ câu cũ không",
+          "đề có đổi phiên bản không",
+          "tui có cần xem lại bản in không"
+        ]
+      }
+    },
+    "question_problem": {
+      "examples": [
+        "lưu câu bị lỗi",
+        "không bấm được lưu câu",
+        "sửa câu không được",
+        "nút lưu không sáng",
+        "đáp án sai mà sửa không xong",
+        "báo phiên bản đã thay đổi khi sửa",
+        "không lưu được ghi chú câu",
+        "chỉnh sửa mất nút xác nhận",
+        "bảng sửa câu bị đứng",
+        "lưu lời giải bị từ chối"
+      ],
+      "pattern": {
+        "stems": [
+          "thao tác lưu câu bị lỗi",
+          "tui không sửa được câu đó",
+          "trình sửa câu báo dữ liệu đổi",
+          "bấm lưu mà câu vẫn nguyên",
+          "không thấy nút lưu trong khung sửa",
+          "câu này chỉnh không được"
+        ],
+        "followups": [
+          "cần kiểm tra gì trước",
+          "làm sao khỏi mất nội dung",
+          "tui làm tiếp từ đâu",
+          "làm sao xem bản mới",
+          "chỉ mình cách ghi đúng câu",
+          "giờ nên đóng hay ở lại"
+        ]
+      }
+    },
+    "item_regeneration": {
+      "examples": [
+        "tại sao câu làm lại chưa xong",
+        "làm lại một câu vẫn quay",
+        "lượt tạo lại câu báo lỗi",
+        "chỉnh câu bằng ai đang chờ gì",
+        "câu tạo lại có thay câu cũ chưa",
+        "làm lại câu thất bại rồi",
+        "tạo lại câu có làm lại cả đề không",
+        "bản đang làm lại câu ở đâu",
+        "tui bấm sinh lại câu mà chưa ra",
+        "câu làm lại có tự thay không"
+      ],
+      "pattern": {
+        "stems": [
+          "vừa gửi làm lại một câu",
+          "có lượt sửa câu bằng ai",
+          "lượt tạo lại câu đứng",
+          "câu đang làm lại chưa hiện",
+          "câu làm lại báo không thành công",
+          "đề vừa xử lý lại một câu"
+        ],
+        "followups": [
+          "xem chỗ nào để biết kết quả",
+          "câu trước còn xem được không",
+          "nên kiểm tra vị trí nào",
+          "mình chờ gì nữa",
+          "có ảnh hưởng mấy câu còn lại không",
+          "nhắn số câu sao cho đúng"
+        ]
+      }
+    },
+    "pdf_problem": {
+      "examples": [
+        "pdf lỗi",
+        "pdf trắng",
+        "mở pdf không được",
+        "không mở được bản in",
+        "xuất hiện lỗi biên dịch pdf",
+        "bản in bị lỗi font",
+        "không có bản xem trước",
+        "pdf không hiện hình",
+        "bản in khác nội dung đề",
+        "trình xem pdf báo lỗi"
+      ],
+      "pattern": {
+        "stems": [
+          "bản xem trước pdf báo lỗi",
+          "tab bản in không hiển thị",
+          "khung pdf vẫn trống",
+          "mở bản in bị lỗi",
+          "không thấy bản in hiện tại",
+          "ứng dụng báo chưa mở được pdf"
+        ],
+        "followups": [
+          "có ảnh hưởng đề đã làm không",
+          "nên bấm chỗ nào",
+          "cần tải lại gì",
+          "xem đề ở đâu trong lúc đó",
+          "có phải tạo lại đề không",
+          "mình kiểm tra lỗi tại đâu"
+        ]
+      }
+    },
+    "pdf_wait": {
+      "examples": [
+        "pdf đang tải hoài",
+        "bản in còn chuẩn bị à",
+        "xem trước chưa sẵn sàng",
+        "đề xong mà vẫn đang tạo pdf",
+        "pdf chờ lâu quá",
+        "sao bản in chưa sẵn",
+        "bản pdf xong chưa",
+        "tại sao khung in đang quay",
+        "mới sửa xong sao pdf chưa đổi",
+        "đã có pdf phiên bản mới chưa"
+      ],
+      "pattern": {
+        "stems": [
+          "bản in còn đang chuẩn bị",
+          "khung xem pdf cứ tải",
+          "tui vừa sửa đề nên pdf chưa đổi",
+          "bản xem trước chưa sẵn",
+          "màn hình báo đang làm bản in",
+          "vừa xuất hiện thông báo chờ pdf"
+        ],
+        "followups": [
+          "còn phải chờ không",
+          "lúc nào kiểm tra lại",
+          "có cần bấm tạo đề lần nữa không",
+          "có mở câu hỏi trước được không",
+          "mình xem chỗ nào tiếp",
+          "làm sao biết bản in mới đã sẵn"
+        ]
+      }
+    },
+    "download": {
+      "examples": [
+        "không tải đề được",
+        "file tải không xuống",
+        "sao nút xuất bị khóa",
+        "tải xong file ở đâu",
+        "bấm xuất đề không thấy gì",
+        "xuất file bị lỗi",
+        "tải word không được",
+        "tải pdf không thấy file",
+        "đề có thể tải chưa",
+        "sao thiếu định dạng tải xuống"
+      ],
+      "pattern": {
+        "stems": [
+          "tui bấm tải mà không thấy file",
+          "nút tải đề đang mờ",
+          "đã chọn file mà tải không xuống",
+          "lượt xuất đề báo lỗi",
+          "tải về rồi mà không thấy tệp",
+          "ứng dụng chưa cho tải xuống"
+        ],
+        "followups": [
+          "cần kiểm tra gì",
+          "giờ tải bằng cách nào",
+          "còn bước nào trước khi xuất",
+          "tệp chạy đến đâu rồi",
+          "cần duyệt đề thêm không",
+          "tìm tệp đã tải như thế nào"
+        ]
+      }
+    },
+    "approval": {
+      "examples": [
+        "duyệt ở đâu",
+        "đề đã duyệt chưa",
+        "sao không duyệt được",
+        "đề xong cần duyệt gì",
+        "bấm duyệt rồi sao vẫn báo chưa",
+        "có cần duyệt lại sau sửa không",
+        "duyệt lại bản nào",
+        "cần xem pdf trước à",
+        "chưa xem bản in sao không duyệt",
+        "làm sao biết bản này đã duyệt"
+      ],
+      "pattern": {
+        "stems": [
+          "đề đang chờ duyệt",
+          "ứng dụng chưa cho duyệt",
+          "mình vừa chỉnh đề",
+          "đề báo duyệt thành công",
+          "nút duyệt chưa bấm được",
+          "vừa xem lại bản in của đề"
+        ],
+        "followups": [
+          "cần làm bước nào",
+          "phiên bản này đã được duyệt chưa",
+          "mình kiểm tra ở đâu",
+          "tại sao trạng thái đổi",
+          "khi nào tải được",
+          "mình phải xem lại gì"
+        ]
+      }
+    },
+    "upload": {
+      "examples": [
+        "file không tải lên được",
+        "sao không attach được",
+        "gửi tài liệu bị lỗi",
+        "nút đính kèm đâu",
+        "gắn file mà không hiện",
+        "đính kèm xong có dùng được chưa",
+        "tải tài liệu đang quay",
+        "có cần đính kèm lại không",
+        "upload sao chưa xong",
+        "file vừa tải đâu rồi"
+      ],
+      "pattern": {
+        "stems": [
+          "mình vừa đính kèm tệp",
+          "tải file lên mà không thấy",
+          "file đang đợi tải lên",
+          "bấm chọn tài liệu bị lỗi",
+          "chọn file rồi vẫn không có",
+          "đính kèm tài liệu báo lỗi"
+        ],
+        "followups": [
+          "làm sao biết đã nhận",
+          "mình kiểm tra chỗ nào",
+          "có phải tải lại tệp không",
+          "nên gửi gì để biết lỗi",
+          "mình làm gì tiếp với file",
+          "cần chờ gì trước khi tạo"
+        ]
+      }
+    },
+    "upload_policy": {
+      "examples": [
+        "file quá lớn là bao nhiêu",
+        "cho tải mấy file",
+        "dùng file loại gì",
+        "vì sao báo định dạng không hợp lệ",
+        "file pdf có giới hạn trang không",
+        "ảnh png đính kèm được không",
+        "có nhận txt không",
+        "tài liệu nhiều trang quá",
+        "làm sao biết file quá nặng",
+        "định dạng nào tải được"
+      ],
+      "pattern": {
+        "stems": [
+          "tệp bị báo không hợp lệ",
+          "mình có tài liệu nhiều trang",
+          "file báo vượt giới hạn",
+          "tệp tham khảo nặng quá",
+          "chọn file mà bị từ chối",
+          "tài liệu có định dạng lạ"
+        ],
+        "followups": [
+          "giới hạn hiện tại là gì",
+          "cho mình xem loại được hỗ trợ",
+          "nên đổi sang loại nào",
+          "mỗi đề kèm tối đa mấy tệp",
+          "mình kiểm tra dung lượng ở đâu",
+          "có cách nào gửi phần cần dùng không"
+        ]
+      }
+    },
+    "attachment_use": {
+      "examples": [
+        "đã dùng đúng file chưa",
+        "chỉ dùng tài liệu có sẵn được không",
+        "mình có nhiều file chọn sao",
+        "đề phải bám file nào",
+        "đề không giống tài liệu",
+        "đính kèm xong dùng vào đâu",
+        "muốn chỉ dựa trên file này",
+        "vì sao không lấy nội dung trong file",
+        "tài liệu nào sẽ làm nguồn",
+        "dùng riêng một file kiểu gì"
+      ],
+      "pattern": {
+        "stems": [
+          "đề có vài tệp tham khảo",
+          "mình vừa thêm tài liệu nguồn",
+          "tui muốn đề bám tài liệu đã gửi",
+          "có nhiều file cho cùng một đề",
+          "đề làm ra khác tài liệu",
+          "tệp đã hiện trong đề"
+        ],
+        "followups": [
+          "làm sao chỉ rõ tài liệu nguồn",
+          "tui phải ghi tên tệp nào",
+          "kiểm tra thư mục đính kèm ở đâu",
+          "giờ cần ghi yêu cầu gì",
+          "có cần nói chỉ dùng file không",
+          "nhắc cách chọn đúng tệp"
+        ]
+      }
+    },
+    "history": {
+      "examples": [
+        "xem bản cũ kiểu gì",
+        "bản trước nằm đâu",
+        "muốn so lại bản hôm trước",
+        "xem lần lưu trước ở đâu",
+        "đề có mất bản cũ khi sửa không",
+        "cần tìm lịch sử lần sửa",
+        "sao không thấy phiên bản trước",
+        "sửa nhầm rồi tìm bản gốc ở đâu",
+        "xem lại đề trước lần sửa sao",
+        "bản đầu tiên còn không"
+      ],
+      "pattern": {
+        "stems": [
+          "tui muốn xem bản trước",
+          "đề đã chỉnh vài lần",
+          "mình cần kiểm tra lần lưu cũ",
+          "cần mở lại lịch sử của đề",
+          "sau lần sửa mình muốn so bản",
+          "bản trước không hiện ở trang đề"
+        ],
+        "followups": [
+          "vào mục nào để xem",
+          "cần ghi số phiên bản không",
+          "có thể xem trước khi khôi phục không",
+          "làm sao chọn đúng bản",
+          "tui phải tìm ở đâu",
+          "bản hiện tại có đổi gì khi xem không"
+        ]
+      }
+    },
+    "revision": {
+      "examples": [
+        "báo đề đã thay đổi",
+        "lỗi phiên bản đề",
+        "phiên bản cũ không dùng được",
+        "vừa tải lại sao đổi đề",
+        "báo tệp không khớp bản đang xem",
+        "lỗi bản đề đã cũ",
+        "nội dung pdf không khớp phiên bản",
+        "trạng thái duyệt mất sau cập nhật",
+        "sau khi sửa thì file cũ khác",
+        "đang xem hai bản khác nhau"
+      ],
+      "pattern": {
+        "stems": [
+          "app báo phiên bản đã thay đổi",
+          "bản đang xem không giống tệp",
+          "vừa đổi câu hỏi trong đề",
+          "phiên bản cũ vẫn còn hiện",
+          "đề khác với bản pdf đã mở",
+          "lượt chỉnh sửa làm bản in cũ"
+        ],
+        "followups": [
+          "làm sao mở bản hiện tại",
+          "có cần xem lại pdf không",
+          "bước nào phải làm lại",
+          "tui kiểm tra sao cho đúng bản",
+          "đề đã duyệt có còn áp dụng không",
+          "bây giờ có tải được không"
+        ]
+      }
+    },
+    "connection": {
+      "examples": [
+        "sao không kết nối được ai",
+        "chat im luôn",
+        "nhập key ở đâu",
+        "ai báo chưa kết nối",
+        "dịch vụ không trả lời",
+        "key bị từ chối là sao",
+        "không vào được kết nối ai",
+        "cả chat và tạo đề không chạy",
+        "xem kết nối ai chỗ nào",
+        "thông báo không có quyền dùng là sao"
+      ],
+      "pattern": {
+        "stems": [
+          "app báo lỗi kết nối ai",
+          "không nhận được trả lời từ ai",
+          "cả chat lẫn tạo đề báo lỗi",
+          "dịch vụ ai đang bận",
+          "mã kết nối bị báo sai",
+          "tui gặp lỗi mạng lúc gọi ai"
+        ],
+        "followups": [
+          "cần xem cài đặt ở đâu",
+          "làm sao biết lỗi gì",
+          "tui phải kiểm tra gì",
+          "có gửi key vào chat không",
+          "cần chờ hay đổi cài đặt",
+          "chỉ mình cách xem thông báo"
+        ]
+      }
+    },
+    "key_saved": {
+      "examples": [
+        "nhập key rồi làm gì",
+        "lưu key thành công chưa",
+        "đã bấm lưu kết nối",
+        "có cần nhập key lại không",
+        "lưu xong có tự gọi ai không",
+        "đã lưu nhưng chưa xác thực",
+        "sao vừa lưu key vẫn thấy cảnh báo",
+        "lưu kết nối xong rồi sao nữa",
+        "nhập mã ở ô kết nối xong làm gì",
+        "đã thêm key có cần chạy lại app không"
+      ],
+      "pattern": {
+        "stems": [
+          "mình vừa lưu kết nối ai",
+          "tui nhập xong key",
+          "đã bấm lưu ở hộp kết nối",
+          "app báo đã lưu mã",
+          "vừa đổi mã kết nối",
+          "kết nối báo đã lưu cấu hình"
+        ],
+        "followups": [
+          "kiểm tra đã lưu ở đâu",
+          "có dùng chat được chưa",
+          "có tự tạo đề không",
+          "có cần lưu lần nữa không",
+          "làm sao xem trạng thái",
+          "giờ dùng chung cho đề được chưa"
+        ]
+      }
+    },
+    "practice": {
+      "examples": [
+        "muốn làm đề luyện thì chọn gì",
+        "có luyện sat được không",
+        "có hỗ trợ ielts không",
+        "đề luyện khác đề mẫu sao",
+        "muốn đề luyện riêng",
+        "thi thử ngoài mẫu thì sao",
+        "có làm bài luyện toeic không",
+        "đề luyện chọn chủ đề ở đâu",
+        "cho tôi hiểu đề luyện là gì",
+        "không tìm mạng thì luyện được không"
+      ],
+      "pattern": {
+        "stems": [
+          "mình muốn luyện theo chủ đề",
+          "đang chuẩn bị bài luyện",
+          "tui cần luyện riêng một phần",
+          "bài luyện cần số câu riêng",
+          "đề để ôn chứ không theo mẫu",
+          "tui muốn làm đề luyện nâng cao"
+        ],
+        "followups": [
+          "mình phải nêu rõ gì",
+          "chọn dạng được hỗ trợ ở đâu",
+          "cần điền chủ đề thế nào",
+          "có cần chọn số câu không",
+          "mình nói yêu cầu kiểu gì",
+          "khác gì với mẫu thi có sẵn"
+        ]
+      }
+    },
+    "unsupported": {
+      "examples": [
+        "tìm không thấy mẫu mình cần",
+        "môn của mình đâu",
+        "mẫu yêu cầu không có",
+        "sao môn mình không hỗ trợ",
+        "muốn môn khác mẫu hiện tại",
+        "mẫu thi này chưa thấy",
+        "báo không có mẫu khớp",
+        "tui muốn loại đề ngoài danh sách",
+        "thiếu một môn trong danh mục",
+        "không có đúng loại đề mình cần"
+      ],
+      "pattern": {
+        "stems": [
+          "mẫu đề mình cần không có",
+          "sao không tìm ra môn cần chọn",
+          "mình chọn môn ngoài danh mục",
+          "ứng dụng báo chưa có mẫu phù hợp",
+          "loại đề cần làm không nằm trong tủ",
+          "mình đang tìm mẫu khác"
+        ],
+        "followups": [
+          "làm sao biết có hỗ trợ không",
+          "mình xem những mẫu còn dùng ở đâu",
+          "cần ghi rõ gì khi hỏi",
+          "có thể giữ đúng tên môn không",
+          "tui nên xác định môn thế nào",
+          "chỉ cách tìm lại danh sách"
+        ]
+      }
+    },
+    "success": {
+      "examples": [
+        "okie hiểu rồi",
+        "ổn áp rồi",
+        "vậy là được",
+        "đúng ý mình rồi",
+        "vậy là rõ",
+        "cảm ơn nhé dễ hiểu rồi",
+        "làm được rồi",
+        "tui hiểu cách làm rồi",
+        "giải quyết được rồi",
+        "mình tự làm tiếp được"
+      ],
+      "pattern": {
+        "stems": [
+          "mình hiểu rồi",
+          "tui làm được rồi",
+          "đã thấy mục cần tìm",
+          "vậy là rõ rồi",
+          "tôi biết cách làm rồi",
+          "bước đó ổn rồi"
+        ],
+        "followups": [
+          "cảm ơn nhiều",
+          "để mình tự làm tiếp",
+          "cám ơn nha",
+          "vậy được rồi",
+          "mình thử được rồi",
+          "cảm ơn đã chỉ"
+        ]
+      }
+    },
+    "generation_slow": {
+      "examples": [
+        "sao lâu vậy",
+        "đứng tiến độ rồi",
+        "số câu đứng im",
+        "treo ở bước rà soát",
+        "đã đủ câu mà chưa xong",
+        "load hoài không xong",
+        "sao vẫn còn đang soạn",
+        "vòng tròn quay mãi",
+        "mấy phút rồi vẫn thế",
+        "tiến độ không nhúc nhích"
+      ],
+      "pattern": {
+        "stems": [
+          "thanh tiến độ không đổi",
+          "tới đoạn kiểm tra rồi đứng",
+          "số câu đủ mà đề chưa xong",
+          "lượt soạn chờ lâu",
+          "màn hình mãi đang soạn",
+          "khung tiến độ đứng yên"
+        ],
+        "followups": [
+          "giờ có nên chờ nữa",
+          "có xử lý tiếp không",
+          "cho tui biết còn bước nào",
+          "tại sao chưa thấy đề",
+          "làm sao xem đang tới đâu",
+          "tui nên kiểm tra gì"
+        ]
+      }
+    },
+    "generation_error": {
+      "examples": [
+        "tạo đề bị fail",
+        "lỗi khi sinh đề",
+        "lỗi rồi",
+        "vừa báo tạo đề thất bại",
+        "sao nó báo không tạo được",
+        "cần kiểm tra cấu hình là sao",
+        "không sinh được đề",
+        "nó báo yêu cầu bị từ chối",
+        "tạo đề lỗi giữa chừng",
+        "bị lỗi rồi làm sao"
+      ],
+      "pattern": {
+        "stems": [
+          "đề vừa báo lỗi",
+          "lượt soạn không thành công",
+          "app báo không tạo được đề",
+          "bước tạo đề bị lỗi",
+          "đề hiện thông báo đỏ",
+          "giữa chừng thì lỗi sinh đề"
+        ],
+        "followups": [
+          "giờ kiểm tra gì",
+          "tui xử lý sao tiếp",
+          "có mất phần đã làm không",
+          "tại sao báo vậy",
+          "nên sửa ở chỗ nào",
+          "lỗi này có biết do đâu không"
+        ]
+      }
+    },
+    "generation_done": {
+      "examples": [
+        "đề báo đã hoàn tất",
+        "đã làm xong hết chưa",
+        "đã có đề chưa",
+        "ra đề thành công rồi hả",
+        "xong rồi chừ làm chi",
+        "tưởng đã hoàn tất",
+        "làm xong rồi xem mô",
+        "tạo thành công thì làm gì tiếp",
+        "đã sinh đề xong chưa",
+        "đề có sẵn để xem chưa"
+      ],
+      "pattern": {
+        "stems": [
+          "lượt soạn báo xong",
+          "thanh tiến độ báo hoàn thành",
+          "đề này báo đã tạo xong",
+          "màn hình hiện soạn thành công",
+          "vừa thấy báo đề đã xong",
+          "phần tạo đề hình như xong"
+        ],
+        "followups": [
+          "bước tiếp theo là chi",
+          "mình xem ở đâu",
+          "mở kiểm tra gì trước",
+          "đề đã dùng được hả",
+          "làm sao biết đã hoàn tất",
+          "tui cần duyệt nữa không"
+        ]
+      }
+    },
+    "generation_paused": {
+      "examples": [
+        "tạm dừng xong chưa",
+        "đã lưu để nghỉ chưa",
+        "đang tạm dừng hay đã dừng",
+        "tạm dừng có lưu bài không",
+        "bấm nghỉ rồi có xong chưa",
+        "tạm dừng mà còn chạy",
+        "sao bấm tạm dừng vẫn quay",
+        "đang lưu phần nào",
+        "nghỉ giữa giờ có còn bài không",
+        "đề có thật sự tạm dừng chưa"
+      ],
+      "pattern": {
+        "stems": [
+          "mình vừa bấm tạm dừng",
+          "bảng báo đang tạm dừng",
+          "tui đã cho lượt soạn nghỉ",
+          "lượt soạn chuyển sang tạm dừng",
+          "tạm dừng rồi mà vẫn thấy tiến độ",
+          "đề đang chờ tạm dừng"
+        ],
+        "followups": [
+          "đã lưu được tới đâu",
+          "bây giờ đóng app được chưa",
+          "sao vẫn chưa đứng hẳn",
+          "phải chờ dấu hiệu gì",
+          "phần nào còn giữ được",
+          "khi nào thấy đã tạm dừng"
+        ]
+      }
+    },
+    "generation_resume": {
+      "examples": [
+        "tiếp tục thế nào",
+        "làm lại có từ đầu không",
+        "mở lại đề dở thế nào",
+        "bấm tiếp tục mà chưa chạy",
+        "mất điện giờ mở lại sao",
+        "mạng rớt đang tạo đề thì sao",
+        "có khôi phục phần đã làm không",
+        "tiếp tục sau khi tắt app được không",
+        "phần đang dở nằm đâu",
+        "làm nốt chỗ cũ kiểu gì"
+      ],
+      "pattern": {
+        "stems": [
+          "lượt soạn bị ngắt",
+          "app mở lại sau khi đang soạn",
+          "có đề đang làm dở",
+          "đề bị gián đoạn nửa chừng",
+          "mạng vừa mất khi đang làm",
+          "đã lưu còn nửa đề"
+        ],
+        "followups": [
+          "giờ vào đâu để làm tiếp",
+          "có nối từ chỗ cũ được không",
+          "mở lại đề nào",
+          "có cần tạo từ đầu không",
+          "chỗ nào hiện nút tiếp tục",
+          "cần kiểm tra gì trước khi thử"
+        ]
+      }
+    },
+    "generation_cancelled": {
+      "examples": [
+        "đã dừng hẳn chưa",
+        "hủy có mất đề không",
+        "hủy rồi còn lưu gì",
+        "bấm dừng có xóa đề cũ không",
+        "đề còn chạy sau khi hủy không",
+        "hủy một lượt có ảnh hưởng đề khác không",
+        "hủy lượt đó thành công chưa",
+        "dừng hẳn khác tạm dừng sao",
+        "đã hủy rồi còn giữ bản nháp không",
+        "lỡ hủy lượt soạn rồi"
+      ],
+      "pattern": {
+        "stems": [
+          "vừa bấm hủy lượt tạo",
+          "bảng tiến độ báo đã dừng",
+          "mình lỡ dừng hẳn",
+          "tui đã hủy lượt đang chạy",
+          "app nhận yêu cầu dừng lượt soạn",
+          "vừa thấy lượt tạo bị hủy"
+        ],
+        "followups": [
+          "cần kiểm tra gì lại",
+          "các câu đã làm còn không",
+          "đề cũ có bị ảnh hưởng không",
+          "có phải vẫn đang chạy không",
+          "mình còn gì để xem",
+          "có cần làm đề mới không"
+        ]
+      }
+    },
+    "draft_saved": {
+      "examples": [
+        "nháp được lưu chưa",
+        "có lưu phần nhập không",
+        "lưu bản nháp rồi sao",
+        "thoát thì còn nháp không",
+        "yêu cầu đã được ghi nhớ chưa",
+        "đang nhập dở rồi tắt có sao không",
+        "thu gọn rồi còn bản nháp không",
+        "tui đổi tên lưu chưa",
+        "bản đang làm được giữ không",
+        "giữ cấu hình vừa chọn được không"
+      ],
+      "pattern": {
+        "stems": [
+          "mình vừa nhập nháp",
+          "tui đã sửa bản nháp",
+          "cấu hình vừa chỉnh xong",
+          "chưa bấm tạo chỉ mới điền",
+          "vừa quay lại bản nháp",
+          "tui đang soạn dở"
+        ],
+        "followups": [
+          "làm sao kiểm tra đã lưu",
+          "vào đâu xem lại",
+          "có cần bấm gì thêm để lưu",
+          "tui mở lại sau được hả",
+          "bản nháp nằm ở đâu",
+          "giờ làm sao giữ phần đã nhập"
+        ]
+      }
+    },
+    "draft_missing": {
+      "examples": [
+        "nháp biến mất rồi",
+        "đề mới nãy đâu mất",
+        "không thấy đề của tui",
+        "vào lại không còn đề",
+        "lỡ đóng đề rồi tìm ở đâu",
+        "mở trang khác mất nội dung",
+        "đề vừa làm không thấy trong tủ",
+        "không thấy đoạn chat cũ",
+        "sao mở lại ra trang trống",
+        "tui bị lạc đề đang làm"
+      ],
+      "pattern": {
+        "stems": [
+          "không thấy bản đang làm",
+          "vừa đổi sang đề khác",
+          "tủ đề không có đề vừa dùng",
+          "tải lại rồi không thấy bản nháp",
+          "cửa sổ mở ra màn hình trống",
+          "không thấy tên đề cũ"
+        ],
+        "followups": [
+          "tìm lại kiểu gì",
+          "có chỗ nào xem danh sách không",
+          "nên mở mục nào",
+          "cần tìm bằng tên gì",
+          "chỉ mình cách quay lại",
+          "có cách kiểm tra có lưu không"
+        ]
+      }
+    }
+  }
+}
