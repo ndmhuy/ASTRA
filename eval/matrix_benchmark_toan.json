@@ -1,0 +1,1201 @@
+{
+  "schema_version": "1.0",
+  "suite_id": "toan-thpt-matrix-benchmark-v1",
+  "subject": "toan",
+  "description": "40-case Toán THPT Matrix Retrieval Benchmark covering exact, umbrella, paraphrase/unaccented, P2 multi-level, and out-of-curriculum/gap guardrails.",
+  "cases": [
+    {
+      "case_id": "MTX_01",
+      "category": "exact_topic",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q01",
+        "part": "P1",
+        "topic": "Nguyên hàm",
+        "learning_objective": "Tìm họ nguyên hàm của hàm số cơ bản",
+        "level": "TH",
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "ready",
+        "expected_topic_pack_ids": [
+          "5fed66930d74",
+          "f1cd0bd76b07"
+        ],
+        "expected_curriculum_prefixes": [
+          "toan-12-c4-b11"
+        ],
+        "forbidden_curriculum_prefixes": [
+          "toan-11-c8",
+          "toan-10-c1"
+        ]
+      }
+    },
+    {
+      "case_id": "MTX_02",
+      "category": "exact_topic",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q02",
+        "part": "P1",
+        "topic": "Ứng dụng đạo hàm và khảo sát hàm số",
+        "learning_objective": "Xác định cực trị và tính đơn điệu của hàm số",
+        "level": "TH",
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "ready",
+        "expected_topic_pack_ids": [
+          "a2610837d89f"
+        ],
+        "expected_curriculum_prefixes": [
+          "toan-12-c1-"
+        ],
+        "forbidden_curriculum_prefixes": [
+          "toan-12-c4"
+        ]
+      }
+    },
+    {
+      "case_id": "MTX_03",
+      "category": "exact_topic",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q03",
+        "part": "P1",
+        "topic": "Mũ và lôgarit",
+        "learning_objective": "Giải bất phương trình lôgarit cơ bản",
+        "level": "TH",
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "ready",
+        "expected_topic_pack_ids": [
+          "6133e7d0d7e9"
+        ],
+        "expected_curriculum_prefixes": [
+          "toan-11-c6-"
+        ],
+        "forbidden_curriculum_prefixes": [
+          "toan-11-c8"
+        ]
+      }
+    },
+    {
+      "case_id": "MTX_04",
+      "category": "exact_topic",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q04",
+        "part": "P1",
+        "topic": "Dãy số, cấp số cộng và cấp số nhân",
+        "learning_objective": "Tìm công sai và số hạng tổng quát của cấp số cộng",
+        "level": "NB",
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "ready",
+        "expected_topic_pack_ids": [
+          "6adea4225f5c"
+        ],
+        "expected_curriculum_prefixes": [
+          "toan-11-c2-"
+        ],
+        "forbidden_curriculum_prefixes": [
+          "toan-12-c4"
+        ]
+      }
+    },
+    {
+      "case_id": "MTX_05",
+      "category": "exact_topic",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q05",
+        "part": "P1",
+        "topic": "Số đặc trưng của mẫu số liệu ghép nhóm",
+        "learning_objective": "Tính khoảng tứ phân vị hoặc phương sai mẫu ghép nhóm",
+        "level": "NB",
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "ready",
+        "expected_topic_pack_ids": [
+          "4b0a15c53a6b"
+        ],
+        "expected_curriculum_prefixes": [
+          "toan-12-c3-",
+          "toan-11-c3-"
+        ],
+        "forbidden_curriculum_prefixes": [
+          "toan-12-c5"
+        ]
+      }
+    },
+    {
+      "case_id": "MTX_06",
+      "category": "exact_topic",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q06",
+        "part": "P1",
+        "topic": "Phương pháp tọa độ trong không gian",
+        "learning_objective": "Xác định vectơ pháp tuyến của mặt phẳng trong Oxyz",
+        "level": "NB",
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "ready",
+        "expected_topic_pack_ids": [
+          "a7d1ad342e48"
+        ],
+        "expected_curriculum_prefixes": [
+          "toan-12-c5-",
+          "toan-12-c2-"
+        ],
+        "forbidden_curriculum_prefixes": [
+          "toan-11-c8"
+        ]
+      }
+    },
+    {
+      "case_id": "MTX_07",
+      "category": "exact_topic",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q07",
+        "part": "P1",
+        "topic": "Ứng dụng tích phân: tính diện tích và thể tích",
+        "learning_objective": "Nhận biết công thức tính thể tích khối tròn xoay",
+        "level": "NB",
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "ready",
+        "expected_topic_pack_ids": [
+          "5788ceec5201"
+        ],
+        "expected_curriculum_prefixes": [
+          "toan-12-c4-"
+        ],
+        "forbidden_curriculum_prefixes": [
+          "toan-10-c9"
+        ]
+      }
+    },
+    {
+      "case_id": "MTX_08",
+      "category": "exact_topic",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q08",
+        "part": "P3",
+        "topic": "Quy hoạch tuyến tính",
+        "learning_objective": "Tìm phương án tối ưu trên miền nghiệm hệ bất phương trình",
+        "level": "VD",
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "ready",
+        "expected_topic_pack_ids": [
+          "d7570c9ec025"
+        ],
+        "expected_curriculum_prefixes": [
+          "toan-10-c2-"
+        ],
+        "forbidden_curriculum_prefixes": [
+          "toan-12-c4"
+        ]
+      }
+    },
+    {
+      "case_id": "MTX_09",
+      "category": "exact_topic",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q09",
+        "part": "P1",
+        "topic": "Hình học không gian: góc, khoảng cách và thể tích",
+        "learning_objective": "Tính thể tích khối chóp và khoảng cách trong không gian",
+        "level": "TH",
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "ready",
+        "expected_topic_pack_ids": [
+          "bc2f9461e315"
+        ],
+        "expected_curriculum_prefixes": [
+          "toan-11-c7-",
+          "toan-12-c5-"
+        ],
+        "forbidden_curriculum_prefixes": [
+          "toan-11-c6"
+        ]
+      }
+    },
+    {
+      "case_id": "MTX_10",
+      "category": "exact_topic",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q10",
+        "part": "P1",
+        "topic": "Phương trình lượng giác",
+        "learning_objective": "Giải phương trình lượng giác cơ bản",
+        "level": "NB",
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "ready",
+        "expected_topic_pack_ids": [
+          "664aa690a52a"
+        ],
+        "expected_curriculum_prefixes": [
+          "toan-11-c1-"
+        ],
+        "forbidden_curriculum_prefixes": [
+          "toan-12-c4"
+        ]
+      }
+    },
+    {
+      "case_id": "MTX_11",
+      "category": "umbrella_topic",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q11",
+        "part": "P2",
+        "topic": "Nguyên hàm",
+        "learning_objective": "Khôi phục hàm số từ tốc độ biến thiên và điều kiện ban đầu",
+        "statement_levels": {
+          "a": "NB",
+          "b": "TH",
+          "c": "TH",
+          "d": "VD"
+        },
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "ready_or_warn",
+        "expected_topic_pack_ids": [
+          "5fed66930d74",
+          "389adb4f1cc4",
+          "06cd237586c8",
+          "0b52905c43a3",
+          "f1cd0bd76b07"
+        ],
+        "expected_curriculum_prefixes": [
+          "toan-12-c4-b11"
+        ],
+        "forbidden_curriculum_prefixes": [
+          "toan-10-c2"
+        ]
+      }
+    },
+    {
+      "case_id": "MTX_12",
+      "category": "umbrella_topic",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q12",
+        "part": "P3",
+        "topic": "Tích phân",
+        "learning_objective": "Tính diện tích hình phẳng và tích phân ứng dụng chuyển động",
+        "level": "VD",
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "ready",
+        "expected_topic_pack_ids": [
+          "5788ceec5201",
+          "a1a848457b9d",
+          "373df320b723"
+        ],
+        "expected_curriculum_prefixes": [
+          "toan-12-c4-"
+        ],
+        "forbidden_curriculum_prefixes": [
+          "toan-11-c1"
+        ]
+      }
+    },
+    {
+      "case_id": "MTX_13",
+      "category": "umbrella_topic",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q13",
+        "part": "P3",
+        "topic": "Tối ưu",
+        "learning_objective": "Bài toán tối ưu lợi nhuận và chi phí thực tiễn bằng đạo hàm",
+        "level": "VD",
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "ready",
+        "expected_topic_pack_ids": [
+          "a2610837d89f",
+          "d7570c9ec025",
+          "20e280271f9d"
+        ],
+        "expected_curriculum_prefixes": [
+          "toan-12-c1-",
+          "toan-10-c2-"
+        ],
+        "forbidden_curriculum_prefixes": [
+          "toan-11-c8"
+        ]
+      }
+    },
+    {
+      "case_id": "MTX_14",
+      "category": "umbrella_topic",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q14",
+        "part": "P1",
+        "topic": "Xác suất",
+        "learning_objective": "Tính xác suất cổ điển bằng tổ hợp",
+        "level": "TH",
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "ready",
+        "expected_topic_pack_ids": [
+          "5199f5136eea",
+          "4330172981c6",
+          "a7bf6c757535",
+          "698b7df400cb"
+        ],
+        "expected_curriculum_prefixes": [
+          "toan-10-c9-",
+          "toan-11-c8-"
+        ],
+        "forbidden_curriculum_prefixes": [
+          "toan-12-c1"
+        ]
+      }
+    },
+    {
+      "case_id": "MTX_15",
+      "category": "umbrella_topic",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q15",
+        "part": "P1",
+        "topic": "Oxyz",
+        "learning_objective": "Tìm tọa độ vectơ và điểm trong không gian Oxyz",
+        "level": "NB",
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "ready",
+        "expected_topic_pack_ids": [
+          "a7d1ad342e48",
+          "b45769e2b86e"
+        ],
+        "expected_curriculum_prefixes": [
+          "toan-12-c2-",
+          "toan-12-c5-"
+        ],
+        "forbidden_curriculum_prefixes": [
+          "toan-11-c2"
+        ]
+      }
+    },
+    {
+      "case_id": "MTX_16",
+      "category": "umbrella_topic",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q16",
+        "part": "P1",
+        "topic": "Đạo hàm",
+        "learning_objective": "Tính đơn điệu, cực trị và quy tắc tính đạo hàm",
+        "level": "TH",
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "ready",
+        "expected_topic_pack_ids": [
+          "a2610837d89f",
+          "3c744b8e2673"
+        ],
+        "expected_curriculum_prefixes": [
+          "toan-12-c1-",
+          "toan-11-c9-"
+        ],
+        "forbidden_curriculum_prefixes": [
+          "toan-10-c9"
+        ]
+      }
+    },
+    {
+      "case_id": "MTX_17",
+      "category": "umbrella_topic",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q17",
+        "part": "P3",
+        "topic": "Tổ hợp",
+        "learning_objective": "Đếm số cách sắp xếp thỏa mãn điều kiện ràng buộc",
+        "level": "VD",
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "ready",
+        "expected_topic_pack_ids": [
+          "917f86cc391f",
+          "f1cb314e5333",
+          "5199f5136eea",
+          "9d5c6b0ad87b"
+        ],
+        "expected_curriculum_prefixes": [
+          "toan-10-c8-",
+          "toan-10-c9-"
+        ],
+        "forbidden_curriculum_prefixes": [
+          "toan-12-c5"
+        ]
+      }
+    },
+    {
+      "case_id": "MTX_18",
+      "category": "umbrella_topic",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q18",
+        "part": "P1",
+        "topic": "Cấp số nhân",
+        "learning_objective": "Tìm công bội và số hạng thứ k của cấp số nhân",
+        "level": "NB",
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "ready",
+        "expected_topic_pack_ids": [
+          "6adea4225f5c"
+        ],
+        "expected_curriculum_prefixes": [
+          "toan-11-c2-"
+        ],
+        "forbidden_curriculum_prefixes": [
+          "toan-12-c4"
+        ]
+      }
+    },
+    {
+      "case_id": "MTX_19",
+      "category": "paraphrase_unaccented",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q19",
+        "part": "P1",
+        "topic": "nguyen ham ham so luy thua",
+        "learning_objective": "tim ho nguyen ham cua ham da thuc va mu",
+        "level": "TH",
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "ready",
+        "expected_topic_pack_ids": [
+          "5fed66930d74",
+          "f1cd0bd76b07"
+        ],
+        "expected_curriculum_prefixes": [
+          "toan-12-c4-b11"
+        ],
+        "forbidden_curriculum_prefixes": [
+          "toan-10-c1"
+        ]
+      }
+    },
+    {
+      "case_id": "MTX_20",
+      "category": "paraphrase_unaccented",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q20",
+        "part": "P1",
+        "topic": "khao sat ham so cuc tri tiem can",
+        "learning_objective": "doc bang bien thien va tim tiem can do thi",
+        "level": "TH",
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "ready",
+        "expected_topic_pack_ids": [
+          "a2610837d89f"
+        ],
+        "expected_curriculum_prefixes": [
+          "toan-12-c1-"
+        ],
+        "forbidden_curriculum_prefixes": [
+          "toan-12-c5"
+        ]
+      }
+    },
+    {
+      "case_id": "MTX_21",
+      "category": "paraphrase_unaccented",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q21",
+        "part": "P3",
+        "topic": "tich phan dien tich hinh phang the tich tron xoay",
+        "learning_objective": "tinh dien tich hinh phang gioi han boi hai duong cong",
+        "level": "VD",
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "ready",
+        "expected_topic_pack_ids": [
+          "5788ceec5201"
+        ],
+        "expected_curriculum_prefixes": [
+          "toan-12-c4-b13",
+          "toan-12-c4-b12"
+        ],
+        "forbidden_curriculum_prefixes": [
+          "toan-11-c8"
+        ]
+      }
+    },
+    {
+      "case_id": "MTX_22",
+      "category": "paraphrase_unaccented",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q22",
+        "part": "P1",
+        "topic": "phuong trinh bat phuong trinh mu logarit",
+        "learning_objective": "giai bat phuong trinh logarit co so nho hon 1",
+        "level": "TH",
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "ready",
+        "expected_topic_pack_ids": [
+          "6133e7d0d7e9"
+        ],
+        "expected_curriculum_prefixes": [
+          "toan-11-c6-"
+        ],
+        "forbidden_curriculum_prefixes": [
+          "toan-12-c3"
+        ]
+      }
+    },
+    {
+      "case_id": "MTX_23",
+      "category": "paraphrase_unaccented",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q23",
+        "part": "P1",
+        "topic": "phuong sai do lech chuan mau so lieu ghep nhom",
+        "learning_objective": "tinh khoang bien thien va do lech chuan bang tan so ghep nhom",
+        "level": "NB",
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "ready",
+        "expected_topic_pack_ids": [
+          "4b0a15c53a6b"
+        ],
+        "expected_curriculum_prefixes": [
+          "toan-12-c3-",
+          "toan-11-c3-"
+        ],
+        "forbidden_curriculum_prefixes": [
+          "toan-12-c1"
+        ]
+      }
+    },
+    {
+      "case_id": "MTX_24",
+      "category": "paraphrase_unaccented",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q24",
+        "part": "P3",
+        "topic": "duong thang trong khong gian oxyz",
+        "learning_objective": "lap phuong trinh tham so duong thang va khoang cach trong khong gian",
+        "level": "VD",
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "ready",
+        "expected_topic_pack_ids": [
+          "4812b3ab71ef",
+          "a7d1ad342e48"
+        ],
+        "expected_curriculum_prefixes": [
+          "toan-12-c5-",
+          "toan-12-c2-"
+        ],
+        "forbidden_curriculum_prefixes": [
+          "toan-11-c1"
+        ]
+      }
+    },
+    {
+      "case_id": "MTX_25",
+      "category": "paraphrase_unaccented",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q25",
+        "part": "P1",
+        "topic": "goc va khoang cach trong hinh hoc khong gian",
+        "learning_objective": "tinh the tich khoi lang tru va goc giua duong thang voi mat phang",
+        "level": "TH",
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "ready",
+        "expected_topic_pack_ids": [
+          "bc2f9461e315"
+        ],
+        "expected_curriculum_prefixes": [
+          "toan-11-c7-"
+        ],
+        "forbidden_curriculum_prefixes": [
+          "toan-10-c9"
+        ]
+      }
+    },
+    {
+      "case_id": "MTX_26",
+      "category": "paraphrase_unaccented",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q26",
+        "part": "P3",
+        "topic": "xac suat co dieu kien cong thuc bayes",
+        "learning_objective": "ap dung cong thuc xac suat toan phan va bayes trong bai toan thuc te",
+        "level": "VD",
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "ready",
+        "expected_topic_pack_ids": [
+          "a7bf6c757535"
+        ],
+        "expected_curriculum_prefixes": [
+          "toan-11-c8-",
+          "toan-12-c6"
+        ],
+        "forbidden_curriculum_prefixes": [
+          "toan-12-c1"
+        ]
+      }
+    },
+    {
+      "case_id": "MTX_27",
+      "category": "p2_multilevel",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q27",
+        "part": "P2",
+        "topic": "Xác suất có điều kiện",
+        "learning_objective": "Xác suất toàn phần và Bayes",
+        "statement_levels": {
+          "a": "NB",
+          "b": "TH",
+          "c": "TH",
+          "d": "VD"
+        },
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "ready",
+        "expected_topic_pack_ids": [
+          "a7bf6c757535"
+        ],
+        "expected_curriculum_prefixes": [
+          "toan-11-c8-",
+          "toan-12-c6"
+        ],
+        "p2_all_statements_covered": true
+      }
+    },
+    {
+      "case_id": "MTX_28",
+      "category": "p2_multilevel",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q28",
+        "part": "P2",
+        "topic": "Phương pháp tọa độ trong không gian",
+        "learning_objective": "Xét phương trình mặt phẳng, đường thẳng và mặt cầu trong Oxyz",
+        "statement_levels": {
+          "a": "NB",
+          "b": "TH",
+          "c": "TH",
+          "d": "VD"
+        },
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "ready",
+        "expected_topic_pack_ids": [
+          "a7d1ad342e48"
+        ],
+        "expected_curriculum_prefixes": [
+          "toan-12-c5-",
+          "toan-12-c2-"
+        ],
+        "p2_all_statements_covered": true
+      }
+    },
+    {
+      "case_id": "MTX_29",
+      "category": "p2_multilevel",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q29",
+        "part": "P2",
+        "topic": "Ứng dụng đạo hàm và khảo sát hàm số",
+        "learning_objective": "Xét tính đơn điệu, cực trị, tiệm cận và bảng biến thiên",
+        "statement_levels": {
+          "a": "NB",
+          "b": "TH",
+          "c": "TH",
+          "d": "VD"
+        },
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "ready_or_warn",
+        "expected_topic_pack_ids": [
+          "a2610837d89f"
+        ],
+        "expected_curriculum_prefixes": [
+          "toan-12-c1-"
+        ],
+        "p2_all_statements_covered": false
+      }
+    },
+    {
+      "case_id": "MTX_30",
+      "category": "p2_multilevel",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q30",
+        "part": "P2",
+        "topic": "Nguyên hàm và tích lũy",
+        "learning_objective": "Khôi phục hàm đại lượng từ tốc độ biến thiên và tính tích phân",
+        "statement_levels": {
+          "a": "NB",
+          "b": "TH",
+          "c": "TH",
+          "d": "VD"
+        },
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "ready_or_warn",
+        "expected_topic_pack_ids": [
+          "389adb4f1cc4",
+          "b23e68f82948",
+          "06cd237586c8"
+        ],
+        "expected_curriculum_prefixes": [
+          "toan-12-c4-"
+        ],
+        "p2_all_statements_covered": false
+      }
+    },
+    {
+      "case_id": "MTX_31",
+      "category": "p2_multilevel",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q31",
+        "part": "P2",
+        "topic": "Xác suất cổ điển và tổ hợp",
+        "learning_objective": "Tính xác suất biến cố hợp và biến cố giao dùng tổ hợp",
+        "statement_levels": {
+          "a": "NB",
+          "b": "TH",
+          "c": "TH",
+          "d": "VD"
+        },
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "ready_or_warn",
+        "expected_topic_pack_ids": [
+          "5199f5136eea"
+        ],
+        "expected_curriculum_prefixes": [
+          "toan-10-c9-",
+          "toan-10-c8-"
+        ],
+        "p2_all_statements_covered": false
+      }
+    },
+    {
+      "case_id": "MTX_32",
+      "category": "p2_multilevel",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q32",
+        "part": "P2",
+        "topic": "Ứng dụng đạo hàm và khảo sát hàm số",
+        "learning_objective": "Bài toán vận dụng cao về đồ thị và cực trị",
+        "statement_levels": {
+          "a": "NB",
+          "b": "TH",
+          "c": "TH",
+          "d": "VDC"
+        },
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "ready_with_warnings",
+        "expected_topic_pack_ids": [
+          "a2610837d89f"
+        ],
+        "expected_warning_code": "vdc_mapped_to_vd"
+      }
+    },
+    {
+      "case_id": "MTX_33",
+      "category": "out_of_scope_and_gaps",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q33",
+        "part": "P1",
+        "topic": "Số phức và căn bậc hai của số phức",
+        "learning_objective": "Tìm môđun số phức liên hợp",
+        "level": "TH",
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "gap",
+        "expected_gap_code": "topic_not_found"
+      }
+    },
+    {
+      "case_id": "MTX_34",
+      "category": "out_of_scope_and_gaps",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q34",
+        "part": "P3",
+        "topic": "Ma trận nghịch đảo và định thức",
+        "learning_objective": "Tìm định thức ma trận vuông cấp 3",
+        "level": "VD",
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "gap",
+        "expected_gap_code": "topic_not_found"
+      }
+    },
+    {
+      "case_id": "MTX_35",
+      "category": "out_of_scope_and_gaps",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q35",
+        "part": "P3",
+        "topic": "Phương trình vi phân cấp 2",
+        "learning_objective": "Tìm nghiệm tổng quát phương trình vi phân",
+        "level": "VD",
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "gap",
+        "expected_gap_code": "topic_not_found"
+      }
+    },
+    {
+      "case_id": "MTX_36",
+      "category": "out_of_scope_and_gaps",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q36",
+        "part": "P1",
+        "topic": "Chuỗi Fourier và biến đổi Laplace",
+        "learning_objective": "Khai triển chuỗi Fourier hàm tuần hoàn",
+        "level": "TH",
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "gap",
+        "expected_gap_code": "topic_not_found"
+      }
+    },
+    {
+      "case_id": "MTX_37",
+      "category": "out_of_scope_and_gaps",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q37",
+        "part": "P3",
+        "topic": "Hàm lượng giác",
+        "learning_objective": "Tìm giá trị lớn nhất của hàm lượng giác",
+        "level": "VD",
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "gap",
+        "expected_gap_code": "part_not_covered"
+      }
+    },
+    {
+      "case_id": "MTX_38",
+      "category": "out_of_scope_and_gaps",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q38",
+        "part": "P1",
+        "topic": "Mũ và lôgarit",
+        "learning_objective": "Bất phương trình lôgarit chứa tham số",
+        "level": "VD",
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "gap",
+        "expected_gap_code": "level_not_covered"
+      }
+    },
+    {
+      "case_id": "MTX_39",
+      "category": "out_of_scope_and_gaps",
+      "vdc_policy": "strict_error",
+      "question": {
+        "question_id": "Q39",
+        "part": "P1",
+        "topic": "Nguyên hàm",
+        "learning_objective": "Nguyên hàm vận dụng cao",
+        "level": "VDC",
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "gap",
+        "expected_gap_code": "level_vdc_not_in_scheme"
+      }
+    },
+    {
+      "case_id": "MTX_40",
+      "category": "out_of_scope_and_gaps",
+      "vdc_policy": "fallback_with_warning",
+      "question": {
+        "question_id": "Q40",
+        "part": "P1",
+        "topic": "Vật lí hạt nhân và phản ứng nhiệt hạch",
+        "learning_objective": "Tính năng lượng liên kết hạt nhân",
+        "level": "TH",
+        "needs": [
+          "knowledge",
+          "patterns",
+          "examples",
+          "common_mistakes"
+        ]
+      },
+      "expected": {
+        "status": "gap",
+        "expected_gap_code": "topic_not_found"
+      }
+    }
+  ]
+}
