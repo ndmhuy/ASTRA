@@ -33,6 +33,8 @@ class Gateway:
         return {
             "cf-aig-authorization": f"Bearer {self.token.get_secret_value()}",
             "cf-aig-byok-alias": self.alias,
+            # ASTRA's outer retry loop must account for each upstream attempt.
+            "cf-aig-max-attempts": "1",
             "cf-aig-no-wholesale": "true",
             "cf-aig-skip-cache": "true",
             "cf-aig-collect-log-payload": "false",

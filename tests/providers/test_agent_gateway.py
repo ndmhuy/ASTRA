@@ -41,6 +41,7 @@ def assert_protected(request):
     assert request.url.host == "gateway.ai.cloudflare.com"
     assert request.headers["cf-aig-authorization"] == f"Bearer {TOKEN}"
     assert request.headers["cf-aig-byok-alias"] == "stored"
+    assert request.headers["cf-aig-max-attempts"] == "1"
     assert request.headers["cf-aig-no-wholesale"] == "true"
     assert request.headers["cf-aig-skip-cache"] == "true"
     assert request.headers["cf-aig-collect-log-payload"] == "false"

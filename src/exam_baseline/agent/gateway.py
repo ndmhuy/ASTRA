@@ -92,7 +92,6 @@ class GeminiGatewayProvider:
         self.client = client
         self.headers = gateway.headers()
         self.model_name = model
-        self.headers["cf-aig-max-attempts"] = "1"
         self.url = f"{gateway.base('google-ai-studio')}/v1/models/{model}:generateContent"
         self.output_tokens = output_tokens
         self.semantic = semantic
