@@ -9,7 +9,10 @@ from pypdf import PdfWriter
 
 from exam_baseline.thpt.content import choice_latex
 from exam_baseline.thpt.rendering import render_choice_rows
+from exam_baseline.ui.storage import JobStore
 from tests.api.test_ui_jobs import PAYLOAD, fixture_app, wait
+from tests.thpt.test_generation import question as fixture_question
+from tests.thpt.test_generation import request as fixture_request
 
 
 def start(client):
@@ -230,17 +233,40 @@ def test_compiler_failures_have_diagnostics_and_no_pdf(tmp_path, monkeypatch, fa
 
 def test_legacy_visual_warnings_are_explicit_and_source_is_not_rewritten(tmp_path):
     app, _ = fixture_app(tmp_path)
+    request = fixture_request()
+    questions = [fixture_question(slot).model_dump(mode="json") for slot in request.slots]
+    questions[0]["stem"] = "Dựa vào bảng biến thiên như sau."
+    saved_source = b"% Saved LaTeX from the legacy revision\n"
+    record, _ = JobStore(tmp_path / "jobs.sqlite3").create(
+        "legacy-visual-warning",
+        "legacy-preview-fixture",
+        {
+            "status": "completed",
+            "createdAt": "2026-11-27T00:00:00Z",
+            "request": PAYLOAD,
+            "nativeRequest": request.model_dump(mode="json"),
+            "rawQuestions": questions,
+            "drawings": {"drawings": []},
+            "solutions": {"entries": []},
+            "manualEdits": [],
+            "retrieval": {},
+            "revision": 1,
+            "approval": None,
+            "contentHash": sha256(json.dumps(questions).encode()).hexdigest(),
+            "sourceHash": sha256(saved_source).hexdigest(),
+        },
+    )
+    job = record["jobId"]
+    source = tmp_path / job / "de_thi.tex"
+    source.parent.mkdir()
+    source.write_bytes(saved_source)
     with TestClient(app) as client:
-        job, _, _ = start(client)
-        manager = app.state.ui_jobs
-        raw = manager.get(job)
-        raw["rawQuestions"][0]["stem"] = "Dựa vào bảng biến thiên như sau."
-        manager.store.save(raw)
-        source = (tmp_path / job / "de_thi.tex").read_bytes()
-        package = client.get(f"/api/exams/{job}").json()
+        response = client.get(f"/api/exams/{job}")
+        assert response.status_code == 200
+        package = response.json()
         assert package["visualWarnings"][0]["questionId"] == "P1-1"
         assert not package["hasDrawings"]
-        assert (tmp_path / job / "de_thi.tex").read_bytes() == source
+        assert source.read_bytes() == saved_source
 
 
 def test_interrupted_preview_is_retryable(tmp_path, compiler):
