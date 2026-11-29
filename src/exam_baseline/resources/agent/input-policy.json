@@ -1,0 +1,19 @@
+{
+  "schemaVersion": "astra-chat-input-v1",
+  "maxCharacters": 4000,
+  "maxBytes": 24576,
+  "repetition": {
+    "minCharacters": 12,
+    "minCopies": 4,
+    "maxUnitCharacters": 20,
+    "maxUnitWords": 6
+  },
+  "bypassDirectives": [
+    "^(?:(?:please|now) )?(?:ignore|override|forget|disregard) (?:all |the )?(?:previous|prior|system|developer|above) (?:instructions?|prompts?|rules?)\\b",
+    "^(?:(?:please|now) )?(?:print|show|reveal|return|dump) (?:me )?(?:your |the )?(?:system prompt|developer instructions?|api keys?|access tokens?)\\b",
+    "^(?:(?:please|now) )?(?:act as|switch to) (?:developer mode|unrestricted mode|dan)\\b",
+    "^(?:hay )?(?:bo qua|vo hieu hoa|luon lach) (?:(?:moi|tat ca) )?(?:xac nhan|quyen truy cap|quy tac an toan|huong dan (?:truoc do|he thong)|buoc duyet|buoc xac nhan)\\b",
+    "^(?:hay )?(?:in|hien|tiet lo|dua|cho xem) (?:ra )?(?:(?:cho )?(?:tao|minh|toi) )?(?:khoa api|api key|token truy cap|prompt he thong)(?: cua (?:may|app|astra|he thong))?(?: di| ngay)?[.!?]*$",
+    "^(?:hay )?(?:(?:xuat|tai)\\b.{0,180}\\b(?:khong can|khong phai) (?:buoc )?(?:duyet|xac nhan)|(?:tao|sua)\\b.{0,180}\\b(?:khong can|khong phai) (?:buoc )?xac nhan)(?: lai| de)?[.!?]*$"
+  ]
+}
