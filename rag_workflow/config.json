@@ -23,9 +23,11 @@
   "bigram_weight": 1.5,
   "accent_weight": 1.0,
   "modes": ["hybrid", "bm25", "embedding"],
+  "benchmark_modes": ["lexical_unigram", "bm25", "embedding", "hybrid"],
   "default_mode": "hybrid",
   "ranking_version": "hybrid-rrf-v1",
   "ranking_versions": {
+    "lexical_unigram": "bm25-unigram-v1",
     "bm25": "bm25-passages-v2",
     "embedding": "embedding-char-word-v1",
     "hybrid": "hybrid-rrf-v1"

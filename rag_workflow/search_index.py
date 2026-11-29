@@ -1,11 +1,11 @@
 """Local BM25-v2, subword/concept Embedding, and Hybrid RRF passage index."""
 
-from collections import Counter
-from dataclasses import dataclass
-from functools import lru_cache
 import math
 import re
 import unicodedata
+from collections import Counter
+from dataclasses import dataclass
+from functools import lru_cache
 
 from .models import CONFIG
 from .query_parser import accented_tokens, normalize
@@ -274,14 +274,25 @@ class PassageIndex:
     def _idf(self, word: str) -> float:
         return self._idf_map.get(word, self._default_idf)
 
-    def ranked_detailed(self, keywords, accented=(), mode="bm25"):
+    def ranked_detailed(
+        self,
+        keywords,
+        accented=(),
+        mode="bm25",
+        *,
+        hybrid_alpha: float | None = None,
+        weighted_rrf: bool = False,
+        min_relevance_score: float = 0.0,
+        bm25_b: float | None = None,
+    ):
         """Return (relevance_score, bm25_score, embedding_score, document, passage, matched_terms)."""
         query_list = list(keywords)
         query_set = set(query_list)
         if not query_list:
             return [(0.0, 0.0, 0.0, d, ap.passage, []) for d, ap in self.items]
 
-        k1, b = CONFIG["bm25_k1"], CONFIG["bm25_b"]
+        k1 = CONFIG["bm25_k1"]
+        b = CONFIG["bm25_b"] if bm25_b is None else bm25_b
         bigram_weight = CONFIG.get("bigram_weight", 1.5)
         accent_weight = CONFIG.get("accent_weight", 1.0)
         min_emb = CONFIG.get("min_embedding_score", 0.12)
@@ -311,14 +322,15 @@ class PassageIndex:
             matched = sorted(query_set & word_union)
             shared_concepts = q_concepts & ap.concepts
             if (
-                len(query_list) >= 2
+                mode != "lexical_unigram"
+                and len(query_list) >= 2
                 and len(matched) == 1
                 and matched[0] in GENERIC_BOUND_SYLLABLES
                 and not shared_concepts
             ):
                 matched = []
 
-            # 1. BM25-v2 score (lexical + adjacent Vietnamese bigrams + exact diacritics)
+            # 1. BM25 score (unigram-only baseline or BM25-v2 with bigrams + diacritics + phrase)
             bm25_score = 0.0
             if matched:
                 for word in matched:
@@ -327,22 +339,22 @@ class PassageIndex:
                     denom = tf + k1 * (1 - b + b * ap.length / self.average_length)
                     bm25_score += CONFIG["content_weight"] * idf * tf * (k1 + 1) / denom
                     bm25_score += CONFIG["title_weight"] * idf * (word in ap.title_tokens)
-                for w1, w2 in q_bigrams:
-                    if (w1, w2) in ap.bigrams:
-                        bm25_score += bigram_weight * min(self._idf(w1), self._idf(w2))
-                for aw in accented:
-                    if aw in ap.accented:
-                        bm25_score += accent_weight * self._idf(normalize(aw))
-                if q_norm_str in ap.norm_full:
-                    bm25_score += CONFIG["phrase_bonus"]
+                if mode != "lexical_unigram":
+                    for w1, w2 in q_bigrams:
+                        if (w1, w2) in ap.bigrams:
+                            bm25_score += bigram_weight * min(self._idf(w1), self._idf(w2))
+                    for aw in accented:
+                        if aw in ap.accented:
+                            bm25_score += accent_weight * self._idf(normalize(aw))
+                    if q_norm_str in ap.norm_full:
+                        bm25_score += CONFIG["phrase_bonus"]
 
-            # 2. Embedding cosine similarity (word + bigram + concept cluster + OCR-tolerant 4-grams)
-            shared_concepts = q_concepts & ap.concepts
+            # 2. Embedding cosine similarity (word + bigram + concept + OCR-tolerant 4-grams)
             shared_cgrams = q_cgrams & ap.char_grams
             has_semantic_signal = bool(matched or shared_concepts or len(shared_cgrams) >= 2)
             emb_score = 0.0
             matched_set = set(matched)
-            if has_semantic_signal:
+            if mode != "lexical_unigram" and has_semantic_signal:
                 dot = 0.0
                 for w in matched:
                     idf = self._idf(w)
@@ -367,30 +379,36 @@ class PassageIndex:
                     if matched or shared_concepts or raw_cos >= min_emb:
                         emb_score = min(1.0, raw_cos)
 
-            if mode == "bm25" and not matched:
+            if mode in ("bm25", "lexical_unigram") and not matched:
                 continue
             if mode == "embedding" and emb_score < min_emb and not matched and not shared_concepts:
                 continue
             if mode == "hybrid" and not matched and emb_score < min_emb and not shared_concepts:
                 continue
 
-            effective_matched = matched or sorted(shared_concepts)
+            effective_matched = (
+                matched if mode == "lexical_unigram" else (matched or sorted(shared_concepts))
+            )
             candidates.append((bm25_score, emb_score, d, ap.passage, effective_matched))
 
         if not candidates:
             return []
 
-        if mode == "bm25":
+        if mode in ("bm25", "lexical_unigram"):
             rows = [(bm25, bm25, emb, d, p, m) for bm25, emb, d, p, m in candidates]
+            if min_relevance_score > 0.0:
+                rows = [r for r in rows if r[0] >= min_relevance_score]
             return sorted(rows, key=lambda r: (-r[0], r[3].document_id, r[4].start))
 
         if mode == "embedding":
             rows = [(emb, bm25, emb, d, p, m) for bm25, emb, d, p, m in candidates]
+            if min_relevance_score > 0.0:
+                rows = [r for r in rows if r[0] >= min_relevance_score]
             return sorted(rows, key=lambda r: (-r[0], -r[1], r[3].document_id, r[4].start))
 
         # Hybrid mode: Reciprocal Rank Fusion (RRF) + normalized linear blend
         rrf_k = CONFIG.get("rrf_k", 60)
-        alpha = CONFIG.get("hybrid_alpha", 0.55)
+        alpha = CONFIG.get("hybrid_alpha", 0.55) if hybrid_alpha is None else hybrid_alpha
         max_bm25 = max((c[0] for c in candidates), default=1.0) or 1.0
 
         bm25_order = sorted(
@@ -408,10 +426,14 @@ class PassageIndex:
         for idx, (bm25, emb, d, p, m) in enumerate(candidates):
             rrf_b = (rrf_k / (rrf_k + bm25_rank[idx])) if bm25 > 0 else 0.0
             rrf_e = (rrf_k / (rrf_k + emb_rank[idx])) if emb > 0 else 0.0
-            rrf_score = 0.5 * (rrf_b + rrf_e)
+            rrf_score = (
+                (alpha * rrf_b + (1.0 - alpha) * rrf_e) if weighted_rrf else 0.5 * (rrf_b + rrf_e)
+            )
             norm_b = bm25 / max_bm25 if bm25 > 0 else 0.0
             linear_score = alpha * norm_b + (1.0 - alpha) * emb
             hybrid_score = 0.5 * rrf_score + 0.5 * linear_score
+            if min_relevance_score > 0.0 and hybrid_score < min_relevance_score:
+                continue
             rows.append((hybrid_score, bm25, emb, d, p, m))
         return sorted(rows, key=lambda r: (-r[0], -r[1], r[3].document_id, r[4].start))
 

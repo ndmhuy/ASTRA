@@ -9,6 +9,7 @@ def retrieve(
     scope: ResolvedScope,
     top_k: int,
     mode: str = CONFIG["default_mode"],
+    search_params=None,
 ):
     eligible = [
         d
@@ -27,4 +28,5 @@ def retrieve(
         top_k,
         mode=mode,
         accented=scope.accented_keywords,
+        search_params=search_params,
     )

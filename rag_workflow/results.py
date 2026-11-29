@@ -1,9 +1,9 @@
 """Common result serialization for approved packs and internal corpus searches."""
 
-from dataclasses import asdict
 import hashlib
 import json
 import re
+from dataclasses import asdict
 
 from .models import CONFIG, Gap
 from .search_index import PassageIndex, tokens
@@ -20,14 +20,14 @@ def collection_fingerprint(documents):
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
-def ranked_results(documents, keywords, top_k, mode=None, accented=()):
+def ranked_results(documents, keywords, top_k, mode=None, accented=(), search_params=None):
     """Return one best passage per content hash, with a match-centered excerpt."""
     active_mode = mode or CONFIG.get("default_mode", "hybrid")
     method = CONFIG.get("ranking_versions", {}).get(active_mode, CONFIG["ranking_version"])
     results, seen = [], set()
     for score, bm25, emb, document, passage, matched_terms in PassageIndex(
         documents
-    ).ranked_detailed(keywords, accented=accented, mode=active_mode):
+    ).ranked_detailed(keywords, accented=accented, mode=active_mode, **(search_params or {})):
         if document.content_sha256 in seen:
             continue
         seen.add(document.content_sha256)
