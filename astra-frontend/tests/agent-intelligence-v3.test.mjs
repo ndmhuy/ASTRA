@@ -283,6 +283,64 @@ test('named templates use preset structure and accept scoped additional requirem
   assert.match(custom.text, /chưa hỗ trợ/);
 });
 
+test('every available fixed template resolves without guessing its structure', () => {
+  for (const template of formats.filter(format => format.available)) {
+    const local = understandLocal('Soạn đề theo mẫu ' + template.displayName, context);
+    const plan = planMeaning(local.frame);
+    assert.equal(plan.kind, 'intake', template.id);
+    const spec = reduceSpec(undefined, plan.proposal, formats, 'draft');
+    assert.equal(spec.formatId, template.id);
+    assert.equal(spec.missing, undefined);
+    const {params} = paramsForSpec(spec, formats, []);
+    assert.deepEqual([params.itemCount, params.durationMinutes], [template.totalQuestions, template.durationMinutes]);
+  }
+
+  const pending = {...context, intake:{...reduceSpec(undefined,{mode:'request',family:'thpt'},formats,'draft'), requestGeneration:true}};
+  const history = planMeaning(understandLocal('THPT môn Sử', pending).frame);
+  assert.equal(history.proposal.subject, 'Lịch Sử');
+  const physics = planMeaning(understandLocal('Tạo đề Vật Lí THPT ưu tiên dao động rồi xem đáp án',context).frame);
+  assert.equal(physics.proposal.subject, 'Vật Lý');
+  assert.equal(physics.proposal.requirements, 'ưu tiên dao động');
+  assert.deepEqual(physics.after, ['review']);
+  const vact = planMeaning(understandLocal('Soạn đề V ACT',context).frame);
+  assert.equal(vact.kind, 'intake');
+  assert.equal(vact.proposal.family, 'vact');
+  const incompatible = planMeaning(understandLocal('Soạn đề V-ACT môn Toán', context).frame);
+  assert.equal(incompatible.kind, 'text');
+  assert.match(incompatible.text, /đề tổng hợp/);
+  assert.equal(understandLocal('Tạo đề Toán hay Lý THPT', context).kind, 'ambiguity');
+});
+
+test('all practice formats can be chosen in one turn or after a clarification', () => {
+  const pending = {...context, intake:{...reduceSpec(undefined,{mode:'request'},formats,'draft'), requestGeneration:true}};
+  for (const name of ['SAT', 'IELTS', 'TOEIC', 'TOEFL', 'ACT']) {
+    const direct = planMeaning(understandLocal('Soạn bài luyện ' + name + ' 12 câu và 30 phút', context).frame);
+    assert.equal(direct.kind, 'practice', name);
+    assert.deepEqual(direct.parameters, {topic:name,count:12,minutes:30});
+    const followup = planMeaning(understandLocal(name, pending).frame);
+    assert.equal(followup.kind, 'practice', name);
+    const info = understandLocal('Xem cấu trúc ' + name, context);
+    assert.equal(info.kind, 'information');
+    assert.match(planMeaning(info.frame).text,/cho chọn 4–20 câu/);
+  }
+  const partial = {...context, practiceDraft:{...pending.intake, topic:'ACT Math', count:12, adjacentTopicId:'act'}};
+  assert.deepEqual(planMeaning(understandLocal('25',partial).frame).parameters,{topic:'ACT Math',minutes:25});
+  assert.deepEqual(planMeaning(understandLocal('Chủ đề phân số',partial).frame).parameters,
+    {topic:'ACT Math',requirements:'Tập trung vào phân số'});
+  assert.equal(planMeaning(understandLocal('tìm trên web',partial).frame).parameters.sourcePreference,'web');
+  assert.equal(understandLocal('25 phút',context).kind,'defer');
+  const requirements = planMeaning(understandLocal('Tạo đề SAT Math, chủ đề phép tính tỷ lệ',context).frame);
+  assert.equal(requirements.kind,'practice');
+  assert.equal(requirements.parameters.topic,'SAT Math');
+  assert.equal(requirements.parameters.requirements,'Tập trung vào phép tính tỷ lệ');
+  assert.equal(understandLocal('Soạn đề SAT hay ACT',context).kind,'ambiguity');
+  const declared = planMeaning(understandLocal(
+    'Tạo đề freestyle dạng IELTS số câu 12 thời lượng 30 phút về môi trường', context).frame);
+  assert.deepEqual(declared.parameters,
+    {topic:'IELTS',count:12,minutes:30,requirements:'Tập trung vào môi trường'});
+  assert.equal(understandLocal('IELTS?',pending).kind,'defer');
+});
+
 test('ordered local navigation retains each requested view', () => {
   const local = understandLocal('Xem đề này rồi xem đáp án', context);
   assert.equal(local.kind, 'resolved');
