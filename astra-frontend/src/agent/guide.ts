@@ -68,7 +68,7 @@ export function continueGuide(progress: GuideProgress, message: string, formats:
   if (!selected) return;
   if (progress.stage === 'select' && /^(?:minh |toi |tao |tui |to |em )?(?:da )?(?:chon (?:mau|de)(?: xong| roi)?|chon xong roi|xong buoc chon mau)$/.test(text)) {
     return {
-      text: `Giữ mẫu ${selected.displayName} và xem lại số câu, thời gian. ${guide.topics.create.steps[2]}\nKhi sẵn sàng, nhắn “đã nhập yêu cầu” hoặc “dùng mẫu mặc định”.`,
+      text: `Mẫu ${selected.displayName} đã có sẵn số câu và thời gian. Bạn muốn thêm yêu cầu gì không? ${guide.topics.create.steps[2]}\nKhi sẵn sàng, nhắn “đã nhập yêu cầu” hoặc “dùng mẫu mặc định”.`,
       progress: { ...progress, stage: 'details' },
     };
   }

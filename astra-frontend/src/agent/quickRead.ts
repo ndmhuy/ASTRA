@@ -35,7 +35,7 @@ export function quickRead(text: string): Reading | undefined {
     return question('LIST_DOCUMENTS');
   }
   const views = [
-    ['paper', /^(?:xem|mo)(?: lai)? (?:cai |ban )?de thi(?: (?:nay|hien tai))?$/],
+    ['paper', /^(?:xem|mo)(?: lai)? (?:cai |ban )?de(?: thi)?(?: (?:nay|hien tai))?$/],
     ['review', /^(?:xem|mo)(?: lai)? (?:phan |bang )?dap an(?: (?:cua )?de(?: nay)?)?$/],
     ['pdf', /^(?:xem truoc pdf|xem ban pdf|mo (?:ban xem truoc|ban pdf))$/],
   ] as const;

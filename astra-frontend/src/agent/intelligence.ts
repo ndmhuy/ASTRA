@@ -11,12 +11,30 @@ import { quickRead, productOverview } from './quickRead.ts';
 import { guideQuestion, type GuideTopic } from './guide.ts';
 import { shortSubjectIntake, mentionedFamilies, matchAdjacentTopic, familyFor } from './knowledge.ts';
 import { sectionId } from './examActions.ts';
+import { generationConfirmation, specDraft } from './examSpec.ts';
 
 export const SEMANTIC_VERSION = registry.schemaVersion;
 export const GOALS = registry.goals;
 export const PRACTICE_LIMITS = registry.limits.practice;
 export type GoalId = keyof typeof GOALS;
 type Slots = Intent['args'];
+export type ExamView = 'paper' | 'review' | 'pdf';
+const intakeGoals = new Set<GoalId>(['PREPARE_EXAM', 'REQUEST_GENERATION', 'READ_EXAM_STRUCTURE']);
+const examFieldLabels: Record<string, string> = {
+  family: 'dạng đề', subject: 'môn học', count: 'số câu', minutes: 'thời gian', grade: 'khối lớp',
+  topic: 'chủ đề', difficulty: 'độ khó', requirements: 'yêu cầu thêm', sourcePreference: 'nguồn tài liệu',
+};
+const freeformHelp = 'ASTRA chưa hỗ trợ tự đặt cấu trúc đề ngoài danh mục. Bạn muốn chọn mẫu THPT theo môn, mẫu V-ACT, hay một bài luyện SAT, IELTS, TOEIC, TOEFL hoặc ACT?';
+const approvalGoals = new Set<GoalId>(['APPROVE_EXAM', 'EXPORT_EXAM', 'EXPORT_DOCUMENT', 'EXPORT_ARTIFACT']);
+
+export function examConsent(message: string): 'generate' | 'preset' | 'general' | undefined {
+  if (/[?？]\s*$/.test(message)) return;
+  const text = requestText(message);
+  if (/^(?:dung mau chuan va (?:tao|soan) de|dong y tao theo mau chuan)$/.test(text)) return 'preset';
+  if (/^(?:(?:xac nhan|dong y|bat dau) (?:tao|soan|sinh) de(?: thi)?|dong y bat dau|(?:(?:khong|khong them gi)[,;]? )?(?:tao|soan) (?:de )?luon)$/.test(text)) return 'generate';
+  if (/^(?:xac nhan|dong y)$/.test(text)) return 'general';
+}
+
 export type Goal = { goal: GoalId; parameters: Slots; reference?: 'current' | 'previous' | 'recent'; prohibited?: boolean };
 export type Frame = { schemaVersion: 'astra-semantic-v3'; dialogueAct: 'REQUEST' | 'INFORM' | 'QUESTION' | 'GUIDANCE' |
   'CORRECT' | 'CANCEL' | 'CONFIRM' | 'CONVERSATION' | 'AMBIGUOUS' | 'UNSUPPORTED' | 'OUT_OF_SCOPE';
@@ -94,15 +112,46 @@ export function understandLocal(message: string, context: {formats:ExamFormat[];
   }
 }
 
-function classifyLocal(message: string, context: {formats:ExamFormat[];intake?:Intake}): LocalResult {
+type LocalContext = {formats: ExamFormat[]; intake?: Intake};
+function classifyLocal(message: string, context: LocalContext, compose = true): LocalResult {
   const text = requestText(message);
   const done = (frame:Frame):LocalResult=>({kind:frame.dialogueAct==='QUESTION'?'information':frame.dialogueAct==='AMBIGUOUS'?'ambiguity':'resolved',frame});
   // Quoted, hypothetical and conflicting intent belongs to the configured interpreter.
-  if(/["“”«»`]/.test(message) || /\b(?:neu|gia su|sau do|dong thoi)\b/.test(text)) return {kind:'defer'};
+  if (/["“”«»\x60]/.test(message) || /\b(?:neu|gia su|dong thoi)\b/.test(text)) return {kind:'defer'};
+  if (examConsent(message)) return done(parseCanonical({schemaVersion: SEMANTIC_VERSION, dialogueAct: 'CONFIRM'}));
+  if (context.intake?.requestGeneration && /^(?:dung|chua|khong) (?:tao|soan|sinh) de$/.test(text)) {
+    return done(parseCanonical({schemaVersion: SEMANTIC_VERSION, dialogueAct: 'CANCEL'}));
+  }
+  if (compose) {
+    const exam = compoundExam(message, context);
+    if (exam) return done(exam);
+  }
   const quick = quickRead(text);
   if (quick) return done(meaning(quick.goal, quick.parameters, quick.act));
   const reads = compoundRead(text);
   if (reads) return done(reads);
+  if (/\bsau do\b/.test(text)) return {kind:'defer'};
+  if (context.intake?.visible && !/[?？]\s*$/.test(message)) {
+    const spec = context.intake;
+    const standard = spec.formatId && (spec.family === 'thpt' || spec.family === 'vact');
+    if (standard && /^(?:khong|khong co|khong can(?: them gi)?|khong them(?: gi| yeu cau)?|dung nguyen mau|giu nguyen mau|dung mau mac dinh)$/.test(text)) {
+      const command = spec.requestGeneration
+        ? generationConfirmation(specDraft(spec, context.formats)?.hasMismatch)
+        : 'Soạn đề';
+      return done(parseCanonical({schemaVersion: SEMANTIC_VERSION, dialogueAct: 'CONVERSATION',
+        reply: 'Mình giữ yêu cầu đã ghi nhận. Khi muốn bắt đầu, nhắn “' + command + '”.'}));
+    }
+    const detail = message.replace(/^(?:đổi|chỉnh|sửa|doi|chinh|sua) (?:thành |sang |thanh )?/iu, '');
+    const options = spec.requestGeneration ? examDetails(detail) : undefined;
+    // Choosing a template can also be followed by an explicit note before asking to start.
+    const extra = options ?? (standard ? templateSupplement(detail) : undefined);
+    if (extra) {
+      if (typeof extra.requirements === 'string' && spec.requirements && /^(?:bo sung|them) /.test(text)) {
+        extra.requirements = [spec.requirements, extra.requirements].join('\n');
+      }
+      return done(meaning('PREPARE_EXAM', extra, 'CORRECT'));
+    }
+  }
   const item = questionRead(text);
   if (item) return done(meaning('INSPECT_QUESTION', item, 'QUESTION'));
   const recent = /^(?:coi |xem |doc )?(dap an|loi giai|noi dung)(?: cua)? cau (?:vua xem|luc nay|hoi nay|truoc do)(?: la gi)?$/.exec(text);
@@ -122,14 +171,23 @@ function classifyLocal(message: string, context: {formats:ExamFormat[];intake?:I
     return done(meaning('READ_PROGRESS',{},/roi$/.test(statusText)?'INFORM':'QUESTION'));
   if (!/[?？]\s*$/.test(message) && /^(?:dong y|xac nhan(?: lam)?|ok(?: lam)?|uh lam|roi lam)$/.test(text)) return done(parseCanonical({schemaVersion:SEMANTIC_VERSION,dialogueAct:'CONFIRM'}));
   if(/^(?:huy tac vu|huy yeu cau|thoi dung lai)$/.test(text)) return done(parseCanonical({schemaVersion:SEMANTIC_VERSION,dialogueAct:'CANCEL'}));
+  if (/^(?:tao|soan|ra|gen|chuan bi)(?: (?:mot|1))? de(?: thi)? (?:tu do|tuy chinh|ngau nhien|freestyle|khong theo mau)\b/.test(text)
+      && !matchAdjacentTopic(message)) {
+    return done(parseCanonical({schemaVersion: SEMANTIC_VERSION, dialogueAct: 'UNSUPPORTED', reply: freeformHelp}));
+  }
   const noGeneration = /^(?:dung|khong(?: can)?|chua(?: can)?) (?:tao|sinh|soan) de[,;]? (?:co |toi |minh )?chi (?:muon )?/.test(text);
   const reading = noGeneration ? text.replace(/^(?:dung|khong(?: can)?|chua(?: can)?) (?:tao|sinh|soan) de[,;]? (?:co |toi |minh )?chi (?:muon )?/,'') : text;
   if (!noGeneration && (/đừng/iu.test(message) || /\b(?:khong|ko|chua)\b/.test(text))) {
     if(/^dung han (?:tao|sinh) de,? khong can tiep tuc$/.test(text)) return done(meaning('CANCEL_GENERATION'));
     return {kind:'defer'};
   }
+  if (context.intake?.requestGeneration && context.intake.missing) {
+    const family = Object.entries(domain.families).find(([, definition]) =>
+      definition.terms.some(term => fold(term) === text))?.[0];
+    if (family) return done(meaning('PREPARE_EXAM', {family}));
+  }
   const subject = shortSubjectIntake(text.replace(/\s+(?:nhe|nha)(?: em)?$/,''),context.formats);
-  if(subject && context.intake?.missing==='subject') return done(meaning('PREPARE_EXAM',{subject:subject.subject!}));
+  if(subject && (context.intake?.missing==='subject' || (context.intake?.missing==='family' && context.intake.requestGeneration))) return done(meaning('PREPARE_EXAM',{subject:subject.subject!}));
   if(subject) return {kind:'defer'};
   const structure = /^(?:xem cau truc|cau truc|de .* (?:co )?bao nhieu cau|thpt .*bao nhieu cau)/.test(reading);
   const request = reading.match(/^(tao|soan|ra|gen|chuan bi|chon|doi sang)(?: (?:mot|1))? (?:de(?: thi)? ?)?(.*)$/)
@@ -157,10 +215,11 @@ function classifyLocal(message: string, context: {formats:ExamFormat[];intake?:I
   }
   if(structure || request) {
     const rawTail = request?.[2] ?? reading.replace(/^(?:xem cau truc|cau truc)\s*/, '').replace(/^(?:de )?/,'').replace(/\s+(?:co )?bao nhieu cau\??$/,'');
-    let tail = rawTail;
+    let tail = rawTail.replace(/^(?:(?:theo |tu )?mau|thi thu|thu)(?:\s+|$)/, '');
     const parameters: Slots = {};
     const families = mentionedFamilies(tail);
     if(families.length>1) return {kind:'defer'};
+    if(families[0]==='custom') return done(parseCanonical({schemaVersion:SEMANTIC_VERSION,dialogueAct:'UNSUPPORTED',reply:freeformHelp}));
     if(families.length) {
       parameters.family=families[0];
       for(const term of domain.families[families[0]].terms.slice().sort((a,b)=>b.length-a.length)) {
@@ -232,14 +291,74 @@ function questionRead(text: string): Slots | undefined {
   };
 }
 
+// Only explicitly labelled options are absorbed into the request. The provider sees
+// the full message when a clause cannot be represented locally.
+function examDetails(clause: string): Slots | undefined {
+  const plain = requestText(clause);
+  const quantity = /^(?:(?:so cau|thoi gian|thoi luong) )?([1-9]\d{0,2}) (cau|phut)$/.exec(plain);
+  if (quantity) return {[quantity[2] === 'cau' ? 'count' : 'minutes']: Number(quantity[1])};
+  const grade = /^lop ([1-9]\d?)$/.exec(plain);
+  if (grade) return {grade: Number(grade[1])};
+  return templateSupplement(clause);
+}
+
+function templateSupplement(clause: string): Slots | undefined {
+  const text = requestText(clause);
+  if (/\b(?:roi|sau do|dong thoi|va (?:tao|mo|sua|xoa|duyet|xuat|tai))\b/.test(text)) return;
+  const detail = /^(chủ đề|chuyên đề|chu de|chuyen de|độ khó|do kho|yêu cầu thêm|yeu cau them|yêu cầu bổ sung|yeu cau bo sung|tập trung vào|tap trung vao|tập trung|tap trung)\s*(?::\s*|\s+)(.+)$/iu.exec(clause);
+  if (detail) {
+    const label = fold(detail[1]);
+    return {[label === 'do kho' ? 'difficulty' : label.startsWith('yeu cau') ? 'requirements' : 'topic']: detail[2]};
+  }
+  // A request like "ưu tiên từ vựng" is a note. Accessory actions remain full-turn interpretation.
+  if (/^(?:uu tien|bo sung|them) (?!(?:de|mau|tai lieu|tep|file|cai dat)(?: |$))\S/.test(text)
+      && !/\b(?:tai len|dinh kem|yeu cau gi|bao nhieu)\b/.test(text)) {
+    return {requirements: clause};
+  }
+}
+
+function compoundExam(message: string, context: LocalContext): Frame | undefined {
+  if (/[?？]/.test(message)) return;
+  const parts = message.trim().split(/\s*[,;]\s*(?:(?:rồi|roi|sau đó|sau do|và|va)\s+)?|\s+(?:rồi|roi|sau đó|sau do)\s+|\s+(?:và|va)\s+(?=\d|mở |mo |xem |chủ đề|chu de|độ khó|do kho)/iu);
+  if (parts.length < 2 || parts.some(part => !part.trim())) return;
+  const first = classifyLocal(parts[0], context, false);
+  if (first.kind !== 'resolved' || first.frame.goals.length !== 1) return;
+  const root = first.frame.goals[0];
+  if (root.goal !== 'REQUEST_GENERATION' || first.frame.constraints.length) return;
+  const parameters = {...root.parameters};
+  const followups: Goal[] = [];
+  for (const fragment of parts.slice(1)) {
+    const clause = fragment.trim();
+    const detail = followups.length ? undefined : examDetails(clause);
+    if (detail) {
+      for (const [key, value] of Object.entries(detail)) {
+        if (parameters[key] !== undefined && parameters[key] !== value) {
+          return parseCanonical({schemaVersion: SEMANTIC_VERSION, dialogueAct: 'AMBIGUOUS',
+            reply: 'Mình thấy hai thông số khác nhau cho cùng một đề. Bạn muốn giữ số câu, thời gian hoặc yêu cầu nào?'});
+        }
+        parameters[key] = value;
+      }
+      continue;
+    }
+    const found = classifyLocal(clause, context, false);
+    if (found.kind !== 'resolved' || found.frame.goals.length !== 1 || found.frame.constraints.length) return;
+    const step = found.frame.goals[0];
+    if (step.goal !== 'VIEW_EXAM' && !approvalGoals.has(step.goal)) return;
+    followups.push(step);
+  }
+  if (followups.length >= registry.limits.goalsPerTurn) return;
+  return parseCanonical({schemaVersion: SEMANTIC_VERSION, dialogueAct: 'REQUEST',
+    goals: [{goal: root.goal, parameters}, ...followups]});
+}
+
 function compoundRead(text: string): Frame | undefined {
-  const clauses = text.split(/\s*;\s*|,?\s+(?:roi|va)\s+/);
+  const clauses = text.split(/\s*;\s*|,?\s+(?:sau do|roi|va)\s+/);
   if (clauses.length < 2 || clauses.length > registry.limits.goalsPerTurn) return;
   const goals: Goal[] = [];
   for (const clause of clauses) {
     const phrase = requestText(clause);
     const reading = quickRead(phrase);
-    if (reading && GOALS[reading.goal].effect === 'read' && reading.goal !== 'CAPABILITY_INQUIRY') {
+    if (reading && (GOALS[reading.goal].effect === 'read' || reading.goal === 'VIEW_EXAM') && reading.goal !== 'CAPABILITY_INQUIRY') {
       goals.push({goal: reading.goal, parameters: reading.parameters});
       continue;
     }
@@ -283,7 +402,7 @@ export function guardInferredMeaning(message: string, frame: Frame): Frame {
 }
 
 export type Plan = {kind:'text';text:string} | {kind:'confirm'} | {kind:'cancel'} |
-  {kind:'intake';proposal:ExamIntake;information:boolean} | {kind:'inspect';targets:Slots[]} |
+  {kind:'intake';proposal:ExamIntake;information:boolean;start:boolean;after:ExamView[];reviewLater:boolean} | {kind:'inspect';targets:Slots[]} |
   {kind:'task';intents:Intent[]} | {kind:'practice';parameters:Slots} |
   {kind:'guide';topic:GuideTopic;subject?:string;family?:string};
 export function planMeaning(frame:Frame,recent?:{number:number;part?:string},missing?:Intake['missing']):Plan {
@@ -306,16 +425,27 @@ export function planMeaning(frame:Frame,recent?:{number:number;part?:string},mis
   if(['CONVERSATION','INFORM'].includes(frame.dialogueAct)&&goals.some(goal=>GOALS[goal.goal].effect!=='read'&&!(goal.goal==='PREPARE_EXAM'&&missing)))return stop('Mình đã ghi nhận thông tin, chưa thay đổi đề hay chạy tác vụ. Bạn muốn mình thực hiện thao tác nào?');
   const noAI=frame.constraints.includes('NO_GENERATION');
   if(noAI && definitions.some(def=>def.effect==='inference' && !['PREPARE_EXAM','REQUEST_GENERATION'].includes(goals[definitions.indexOf(def)].goal))) return stop('Yêu cầu không gọi AI đang có hiệu lực. Em chưa kiểm tra hay tạo lại nội dung.');
-  const intake=goals.every(goal=>['PREPARE_EXAM','REQUEST_GENERATION','READ_EXAM_STRUCTURE'].includes(goal.goal));
-  if(intake) {
+  const tailStart = goals.findIndex(goal => !intakeGoals.has(goal.goal));
+  const intake = tailStart < 0 ? goals : goals.slice(0, tailStart);
+  const tail = tailStart < 0 ? [] : goals.slice(tailStart);
+  const start = intake.some(goal => goal.goal === 'REQUEST_GENERATION') && !noAI;
+  if (intake.length) {
+    if (tail.length && (!start || frame.dialogueAct !== 'REQUEST' ||
+        tail.some(goal => (goal.reference && goal.reference !== 'current') ||
+          (goal.goal === 'VIEW_EXAM' ? !['paper', 'review', 'pdf'].includes(String(goal.parameters.view)) : !approvalGoals.has(goal.goal))))) {
+      return stop('Bạn muốn soạn đề trước, hay thao tác với một đề đã có? Hãy cho mình biết bước nào đi trước để chọn đúng đề.');
+    }
     const parameters:Slots={};
-    for(const item of goals) for(const [key,val] of Object.entries(item.parameters)) {
-      if(parameters[key]!==undefined && parameters[key]!==val)return stop(`Các yêu cầu ${key} chưa thống nhất. Thầy cô muốn giữ giá trị nào?`);
+    for(const item of intake) for(const [key,val] of Object.entries(item.parameters)) {
+      if(parameters[key]!==undefined && parameters[key]!==val)return stop(`Thông tin về ${examFieldLabels[key] ?? 'cấu hình'} chưa thống nhất. Bạn muốn giữ yêu cầu nào?`);
       parameters[key]=val;
     }
-    const information=frame.dialogueAct==='QUESTION'||goals.every(goal=>goal.goal==='READ_EXAM_STRUCTURE');
+    if (parameters.family === 'custom') return stop(freeformHelp);
+    const information=frame.dialogueAct==='QUESTION'||intake.every(goal=>goal.goal==='READ_EXAM_STRUCTURE');
     if(!information&&frame.dialogueAct==='INFORM'&&!missing)return stop('Em đã ghi nhận thông tin. Thầy cô muốn xem cấu trúc hay chuẩn bị một đề mới? Chưa có bước cấu hình đang chờ để điền thông tin này.');
-    return {kind:'intake',proposal:{mode:information?'structure':'request',...parameters,...(frame.constraints.includes('NO_WEB')&&parameters.sourcePreference!=='attachments'?{sourcePreference:'no_web'}:{})} as ExamIntake,information};
+    const after = tail.filter(goal => goal.goal === 'VIEW_EXAM').map(goal => goal.parameters.view as ExamView);
+    return {kind:'intake',proposal:{mode:information?'structure':'request',...parameters,...(frame.constraints.includes('NO_WEB')&&parameters.sourcePreference!=='attachments'?{sourcePreference:'no_web'}:{})} as ExamIntake,
+      information,start:!information&&start,after:[...new Set(after)],reviewLater:tail.some(goal => approvalGoals.has(goal.goal))};
   }
   if(frame.dialogueAct==='QUESTION' && definitions.some(def=>def.effect!=='read')) return stop('Em chưa thực hiện thao tác. Thao tác này cần đúng đề/câu và xác nhận khi có sửa dữ liệu hoặc dùng AI.');
   if(definitions.some(def=>!def.dialogueActs.includes(frame.dialogueAct))) return stop('Thầy cô đang hỏi thông tin hay muốn thực hiện thao tác? Em chưa thay đổi dữ liệu.');
