@@ -8,8 +8,11 @@ import type { Intent } from './agent/contracts';
 import { activeGeneration, generationTarget, generationReceipt, generationJob, restingGeneration } from './agent/lifecycle';
 import { workspaceDescription, workspaceContextFacts } from './agent/workspaceFacts';
 import { readLiveState, liveStatusText } from './agent/liveState';
+import { chatSupport } from './agent/chatSituations';
+import { needsConnectionState, needsGenerationState, supportReply } from './agent/supportReply';
+import { readConnection } from './services/connection';
 import { continueGuide, guideContext, startGuide, type GuideProgress } from './agent/guide';
-import { GOALS, PRACTICE_LIMITS, understandLocal, decisionMeaning, planMeaning } from './agent/intelligence';
+import { GOALS, PRACTICE_LIMITS, understandLocal, decisionMeaning, guardInferredMeaning, planMeaning } from './agent/intelligence';
 import { reduceSpec, specDraft, patchSpec, specSummary, paramsForSpec } from './agent/examSpec';
 import { familyFor, formatOverview, matchAdjacentTopic, mentionedFamilies, resolveIntake } from './agent/knowledge';
 import { AlertCircle, AlertTriangle, LoaderCircle, PanelLeftClose, PanelLeftOpen, RefreshCw, Settings2 } from 'lucide-react';
@@ -292,12 +295,13 @@ export const App: React.FC = () => {
     const messageId=crypto.randomUUID();
     const answer=(text:string)=>store.appendMessage(id,'assistant',text);
     let origin=store.getSnapshot().find(session=>session.id===id);
+    const support = chatSupport(content);
     const immediate=understandLocal(content,{formats:catalogFormats,intake:origin?.intake});
     const currentGuide = guide.current?.workspaceId === id ? guide.current.progress : undefined;
     const guideFollowup = currentGuide && pending.current?.workspaceId !== id
       ? continueGuide(currentGuide, content, catalogFormats) : undefined;
     let moved=false;
-    if(!guideFollowup && immediate.kind!=='defer' && immediate.frame.dialogueAct!=='QUESTION' && immediate.frame.goals.some(goal=>!goal.prohibited&&['REQUEST_GENERATION','PREPARE_EXAM','PREPARE_PRACTICE'].includes(goal.goal)) &&
+    if(!support && !guideFollowup && immediate.kind!=='defer' && immediate.frame.dialogueAct!=='QUESTION' && immediate.frame.goals.some(goal=>!goal.prohibited&&['REQUEST_GENERATION','PREPARE_EXAM','PREPARE_PRACTICE'].includes(goal.goal)) &&
         (origin?.status==='complete'||origin?.status==='generating'||origin?.generationStopped||immediate.frame.goals.some(goal=>goal.parameters.fresh))) {
       const next=store.create('custom');
       flushSync(()=>openSession(next));id=next;origin=store.getSnapshot().find(session=>session.id===id);moved=true;
@@ -311,6 +315,21 @@ export const App: React.FC = () => {
     const before=readBinding();
     const writeBefore=runtimeRef.current!.binding();
     try {
+      if (support && !guideFollowup) {
+        const refreshState = needsGenerationState(support.type) && Boolean(origin && (generationJob(origin) || origin.jobId));
+        const live = refreshState ? await readLiveState(id, controller.signal).catch(() => undefined) : undefined;
+        const connection = needsConnectionState(support.type) ? await readConnection().catch(() => undefined) : undefined;
+        if (!alive()) return;
+        const session = store.getSnapshot().find(item => item.id === id);
+        const awaiting = pending.current;
+        answer(supportReply(support, {
+          session, live: live?.current, liveUnavailable: refreshState && !live?.current, connection,
+          editor: Boolean(editor), pending: awaiting?.workspaceId === id && awaiting.expires >= Date.now(),
+          itemRunning: Boolean(questionPending), openSetup: showQuickModal || !!session?.intake?.visible,
+          canApprove: store.canApprove(id), formats: catalogFormats,
+        }));
+        return;
+      }
       const needsCatalog = !!currentGuide || immediate.kind === 'defer' || immediate.frame.goals.some(goal =>
         ['PREPARE_EXAM', 'REQUEST_GENERATION', 'READ_EXAM_STRUCTURE'].includes(goal.goal) ||
         goal.parameters.helpTopic === 'create');
@@ -340,7 +359,8 @@ export const App: React.FC = () => {
           guide: currentGuide ? guideContext(currentGuide, formats) : undefined},
       },controller.signal):local.frame;
       if(!alive())return;
-      const frame='dialogueAct' in interpreted?interpreted:decisionMeaning(interpreted,formats,origin?.intake);
+      const meaning='dialogueAct' in interpreted?interpreted:decisionMeaning(interpreted,formats,origin?.intake);
+      const frame=meaning&&local.kind==='defer'?guardInferredMeaning(content,meaning):meaning;
       if(!frame){
         setPendingConfirmation(null);
         const explanation='reasonCode' in interpreted?interpretationUnavailable(interpreted.reasonCode):'Mình chưa xác định được thao tác bạn muốn thực hiện.';
@@ -426,8 +446,13 @@ export const App: React.FC = () => {
         `Còn ${intents.length-receipts.length} bước trong yêu cầu này chưa thực hiện. ${pending.current?'Các bước phụ thuộc đang chờ xác nhận.':'Hãy kiểm tra kết quả bước hiện tại trước khi yêu cầu tiếp tục.'}`]:[])].join('\n') || 'Chưa thực hiện thao tác.');
     } catch(error) {
       setPendingConfirmation(null);
-      if(!controller.signal.aborted)answer(error instanceof ApiError?error.message:error instanceof Error&&error.message.startsWith('agent_')?
-        'Mình chưa rõ bạn muốn làm gì. Bạn muốn xem đề, kiểm tra tiến độ hay cần hướng dẫn soạn đề?':'Mình chưa kiểm tra được kết quả. Bạn có thể mở đề để xem lại trước khi thử tiếp.');
+      if (!controller.signal.aborted) {
+        const reason = error instanceof Error ? error.message : '';
+        answer(error instanceof ApiError ? reason : reason === 'agent_rate' ?
+          'Bạn gửi vài tin sát nhau quá. Đợi một chút rồi gửi lại nhé.' :
+          reason.startsWith('agent_') ? 'Bạn muốn mình xem đề, kiểm tra tiến độ hay hướng dẫn soạn đề?' :
+          'Mình chưa kiểm tra được kết quả. Bạn có thể mở đề để xem lại trước khi thử tiếp.');
+      }
     } finally {if(turn.current===controller){turn.current=null;setChatPending(false);}}
   };
   const handleLandingSend = (content: string, options: { searchWeb: boolean; attachedFiles: InputDocument[] }) => {

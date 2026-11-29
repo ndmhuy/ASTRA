@@ -1,12 +1,14 @@
 """Chat observes real persisted state through read-only synthetic fixtures."""
 
 import json
+from pathlib import Path
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from jsonschema import ValidationError, validate
 
+from exam_baseline.agent.admission import normalize_message
 from exam_baseline.agent.context import ground_turn
 from exam_baseline.agent.native import semantic_context
 from exam_baseline.agent.v3 import FrameV3, TurnV3, normalize_frame, semantic_schema
@@ -200,3 +202,34 @@ def test_empty_conversation_text_preserves_a_valid_navigation_goal(reply):
 def test_empty_reply_does_not_repair_unknown_operation():
     with pytest.raises(ValueError):
         normalize_frame({"dialogueAct": "REQUEST", "goals": [{"goal": "UNKNOWN"}], "reply": ""})
+
+
+def test_chat_input_policy_rejects_spam_before_interpretation_and_keeps_valid_turns(tmp_path):
+    fixtures = json.loads(
+        (Path(__file__).parents[2] / "eval/agent-v3/input-admission.fixture.json").read_text(
+            encoding="utf-8"
+        )
+    )
+    calls = []
+
+    async def interpret(value):
+        calls.append(value.message)
+        return FrameV3(dialogueAct="QUESTION", goals=[{"goal": "READ_PROGRESS"}])
+
+    app = create_app(Settings.for_offline(), agent_interpreter=interpret, ui_output_root=tmp_path)
+    with TestClient(app) as client:
+        workspace = str(uuid4())
+        for message in fixtures["blocked"]:
+            response = client.post(
+                "/agent/turn", headers=HEADERS, json={**turn(workspace), "message": message}
+            )
+            assert response.status_code == 422, message
+        assert not calls
+        message = fixtures["allowed"][0]
+        body = {**turn(workspace), "message": message}
+        assert client.post("/agent/turn", headers=HEADERS, json=body).status_code == 200
+        assert client.post("/agent/turn", headers=HEADERS, json=body).status_code == 200
+        assert calls == [message]
+
+    for message in fixtures["allowed"]:
+        assert normalize_message(message) == message

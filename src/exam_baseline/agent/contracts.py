@@ -12,7 +12,12 @@ CATALOG = json.loads(
 VERSION = CATALOG["schemaVersion"]
 INTENTS = CATALOG["intents"]
 MAX_ACTIONS = CATALOG["maxActions"]
-MAX_MESSAGE = 4000
+INPUT_POLICY = json.loads(
+    (Path(__file__).parents[1] / "resources" / "agent" / "input-policy.json").read_text(
+        encoding="utf-8"
+    )
+)
+MAX_MESSAGE = INPUT_POLICY["maxCharacters"]
 MAX_BODY = 128 * 1024
 BOUND = 600
 Text = Annotated[str, StringConstraints(min_length=1, max_length=BOUND)]
