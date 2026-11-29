@@ -5,5 +5,6 @@ import unicodedata
 
 def normalized_text(text: str) -> str:
     """Conservative lexical comparison, not semantic duplicate detection."""
-    # Preserve operators: 'x+1' and 'x-1' must never collapse to the same stem.
-    return " ".join(unicodedata.normalize("NFKC", text).casefold().split()).rstrip(".?!")
+    # Preserve operators, including trailing factorials: 'x!' must stay distinct from 'x'.
+    # Without parsing math, even a prose exclamation mark must be kept conservatively.
+    return " ".join(unicodedata.normalize("NFKC", text).casefold().split()).rstrip(".?")
