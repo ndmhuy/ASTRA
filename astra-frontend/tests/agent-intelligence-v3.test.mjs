@@ -341,6 +341,65 @@ test('all practice formats can be chosen in one turn or after a clarification', 
   assert.equal(understandLocal('IELTS?',pending).kind,'defer');
 });
 
+test('freestyle refuses unsupported combinations and incidental references', () => {
+  for (const message of [
+    'Tôi muốn tạo đề tự do môn Toán, 12 câu trong 25 phút, chỉ phần đạo hàm',
+    'Tạo đề Toán freestyle, 10 câu trong 15 phút',
+    'Soạn đề Hóa 10 câu 30 phút ngoài format đang có',
+    'Ra đề Sinh 8 câu, 20 phút, không theo mẫu',
+    'Sinh đề ngẫu nhiên Lịch sử về thời Nguyễn, 12 câu, làm bài 30 phút',
+    'Làm giúp em đề Vật lý tự do 8 câu trong 30 phút',
+    'Soạn đề ngẫu nhiên môn Hóa, 10 câu, chủ đề điện phân, tham khảo SAT',
+    'Tạo một bài kiểm tra tự thiết kế môn Tin học 10 câu',
+    'Tôi muốn tạo đề ngoài danh mục về "An toàn giao thông", 10 câu',
+    'Tạo đề IELTS Listening 12 câu trong 25 phút',
+    'Tạo đề TOEIC tự do 10 câu trong 20 phút, chỉ Part 2',
+    'Tạo đề TOEFL Writing 12 câu trong 40 phút',
+    'Tạo đề ACT 15 câu 40 phút, chỉ tự luận',
+  ]) {
+    const result = understandLocal(message, context);
+    assert.equal(result.kind, 'resolved', message);
+    assert.equal(result.frame.dialogueAct, 'UNSUPPORTED', message);
+    assert.match(planMeaning(result.frame).text, /chưa (?:hỗ trợ|tạo được)/);
+  }
+  assert.equal(understandLocal('Đừng tạo đề tự do Toán 10 câu', context).kind, 'defer');
+  assert.equal(understandLocal('Ví dụ tạo đề tự do Toán 10 câu', context).kind, 'defer');
+  const implicit = planMeaning(understandLocal('Soạn đề Toán 10 câu trong 25 phút', context).frame);
+  assert.equal(implicit.proposal.subject, 'Toán Học');
+  assert.equal(implicit.proposal.count, 10);
+  assert.equal(implicit.proposal.minutes, 25);
+});
+
+test('supported freestyle keeps counts, duration and independent requirements', () => {
+  const variants = [
+    ['Tạo đề ngẫu nhiên SAT Math 12 câu trong 1 giờ 15 phút, chỉ tập trung vào đại số, mức độ vừa, kèm lời giải',
+      {topic:'SAT Math', count:12, minutes:75, requirements:'Tập trung vào đại số\nkèm lời giải', difficulty:'vừa'}],
+    ['Tạo đề tự do IELTS Reading 10 câu/35 phút, về môi trường, không dùng web',
+      {topic:'IELTS Reading', count:10, minutes:35, requirements:'Tập trung vào môi trường', sourcePreference:'no_web'}],
+    ['Tạo đề TOEIC Part 5 14 câu 45 phút, chủ đề công sở, chỉ trắc nghiệm',
+      {topic:'TOEIC Part 5', count:14, minutes:45, requirements:'Tập trung vào công sở\nchỉ trắc nghiệm'}],
+    ['Soạn bài luyện TOEFL Reading 11 câu trong 1 tiếng, về hệ sinh thái',
+      {topic:'TOEFL Reading', count:11, minutes:60, requirements:'Tập trung vào hệ sinh thái'}],
+    ['Tạo đề ACT Math freestyle 8 câu trong 30 phút',
+      {topic:'ACT Math', count:8, minutes:30}],
+    ['Tạo đề TOEIC Part 5 10 câu trong 25 phút nhưng chỉ phần từ vựng công sở',
+      {topic:'TOEIC Part 5', count:10, minutes:25,requirements:'Tập trung vào từ vựng công sở'}],
+  ];
+  for (const [message, expected] of variants) {
+    const local = understandLocal(message, context);
+    assert.equal(local.kind, 'resolved', message);
+    assert.deepEqual(planMeaning(local.frame).parameters, expected, message);
+  }
+  const conflict = understandLocal('Tạo đề SAT Math, 12 câu, 15 câu, 35 phút', context);
+  assert.equal(conflict.kind, 'ambiguity');
+  assert.equal(understandLocal('Tạo đề SAT 12 hay 15 câu', context).kind, 'ambiguity');
+  const intake = {topic:'ACT Math', requirements:'Tập trung vào thống kê', count:8, adjacentTopicId:'act'};
+  const addition = understandLocal('Kèm lời giải', {...context, practiceDraft:intake});
+  assert.deepEqual(planMeaning(addition.frame).parameters, {
+    topic:'ACT Math', requirements:'Tập trung vào thống kê\nKèm lời giải',
+  });
+});
+
 test('ordered local navigation retains each requested view', () => {
   const local = understandLocal('Xem đề này rồi xem đáp án', context);
   assert.equal(local.kind, 'resolved');
