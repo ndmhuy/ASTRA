@@ -5,6 +5,15 @@ import { familyFor, shortSubjectIntake } from './knowledge.ts';
 import { buildParamsFromDraft, recomputeDraftStatus, type ChatConfigDraft } from './chatConfig.ts';
 import type { InputDocument } from '../services/inputDocuments.ts';
 import { fold } from './language.ts';
+import type { ExamSession } from '../state/examSessions.ts';
+
+export function generationBinding(session?: ExamSession): string {
+  return JSON.stringify([
+    session?.status, session?.jobId, session?.generationId, session?.stoppedJobId,
+    session?.intake, session?.inputDocuments?.map(({id, sha256}) => [id, sha256]),
+  ]);
+}
+
 
 // This reducer owns the evolving spec. It accepts canonical slots, never raw text.
 export function reduceSpec(previous:Intake|undefined, proposal:ExamIntake, formats:ExamFormat[], sourceId:string):Intake {

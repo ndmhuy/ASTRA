@@ -1,5 +1,6 @@
 import type { ExamFormat, ExamRequestParams } from '../types/exam.ts';
 import type { Intent } from './contracts.ts';
+import type { ExamView } from './intelligence.ts';
 import { fold } from './recipes.ts';
 
 export type Intake = {
@@ -22,6 +23,9 @@ export type Intake = {
   documentIds?: string[];
   provenance?: Record<string, string>;
   visible?: boolean;
+  requestGeneration?: boolean;
+  afterGeneration?: ExamView[];
+  reviewLater?: boolean;
   phase: 'collecting' | 'selected' | 'evaluated' | 'confirmed';
 };
 

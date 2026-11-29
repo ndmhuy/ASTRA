@@ -12,6 +12,7 @@ type Context = {
   liveUnavailable?: boolean;
   editor: boolean;
   pending: boolean;
+  confirmInChat?: string;
   itemRunning: boolean;
   openSetup: boolean;
   canApprove: boolean;
@@ -78,6 +79,7 @@ export function supportReply(intent: ChatSupport, context: Context): string {
   switch (intent.type) {
     case 'next_step':
       if (editor) return 'Bạn đang chỉnh một câu. Kiểm tra nội dung rồi bấm Lưu nếu đã xong.';
+      if (context.confirmInChat) return 'Mình đang chờ bạn chốt mẫu đề. Nhắn “' + context.confirmInChat + '” hoặc nói phần muốn đổi.';
       if (pending) return 'Có một bước đang chờ bạn kiểm tra. Xem nội dung hiển thị cạnh nút Xác nhận rồi quyết định có tiếp tục không.';
       if (running) return observed('Theo dõi bảng tiến độ. Bạn có thể dùng Tạm dừng nếu cần nghỉ.');
       if (lifecycle === 'failed') return observed(failure ?? 'Mở bảng tiến độ để xem lỗi của lượt soạn. Nếu muốn mình xem cùng, gửi dòng thông báo đang hiện.');
@@ -115,6 +117,7 @@ export function supportReply(intent: ChatSupport, context: Context): string {
     case 'requirements':
       return 'Điền phần Yêu cầu thêm nếu muốn giới hạn chương, độ khó hoặc nguồn. Ví dụ “Chỉ phần Hàm số, mức vừa, dùng tài liệu đã đính kèm”. Bạn muốn thêm yêu cầu nào?';
     case 'confirmation':
+      if (context.confirmInChat) return 'Mình đang chờ bạn chốt mẫu đề. Nhắn “' + context.confirmInChat + '” để bắt đầu.';
       return pending ? 'Có một thao tác đang chờ. Đọc nội dung cạnh nút Xác nhận và kiểm tra đúng đề hoặc đúng câu trước khi bấm.' :
         'Hiện mình không thấy thao tác nào đang chờ xác nhận ở đề này. Bạn muốn kiểm tra bước nào?';
     case 'generation_start':

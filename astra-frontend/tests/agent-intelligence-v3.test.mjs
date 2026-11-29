@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import {parseCanonical,meaning,planMeaning,understandLocal,decisionMeaning,GOALS} from '../src/agent/intelligence.ts';
+import {parseCanonical,meaning,planMeaning,understandLocal,decisionMeaning,GOALS,examConsent} from '../src/agent/intelligence.ts';
 import {reduceSpec,specDraft,patchSpec,paramsForSpec} from '../src/agent/examSpec.ts';
 import {buildParamsFromDraft} from '../src/agent/chatConfig.ts';
 import {inspectQuestion} from '../src/agent/examActions.ts';
@@ -191,4 +191,57 @@ test('moving a newly resolved exam request clears the previous paper reference a
     assert.equal(next.jobId,null);assert.equal(next.messages[0].examVersion,null);assert.equal(next.messages[0].id,'turn');
     store.dispose();
   }finally{delete globalThis.localStorage;}
+});
+
+
+test('one exam request absorbs labeled options and queues only view steps', () => {
+  const local = understandLocal('Soạn đề Toán THPT, 22 câu và 90 phút, chủ đề Hàm số, độ khó vừa rồi xem đáp án', context);
+  assert.equal(local.kind, 'resolved');
+  const plan = planMeaning(local.frame);
+  assert.equal(plan.kind, 'intake');
+  assert.equal(plan.start, true);
+  assert.deepEqual(plan.after, ['review']);
+  assert.deepEqual(plan.proposal, {mode:'request',family:'thpt',subject:'Toán Học',
+    count:22,minutes:90,topic:'Hàm số',difficulty:'vừa'});
+  assert.equal(understandLocal('Soạn đề Toán THPT, 22 câu, 20 câu', context).frame.dialogueAct, 'AMBIGUOUS');
+  assert.equal(understandLocal('Soạn đề Toán THPT rồi tùy ý thay đổi những đề khác', context).kind, 'defer');
+  const review = planMeaning(frame([{goal:'REQUEST_GENERATION',parameters:{subject:'Toán Học'}},
+    {goal:'VIEW_EXAM',parameters:{view:'review'}},{goal:'EXPORT_EXAM',parameters:{format:'pdf'}}]));
+  assert.equal(review.kind,'intake');
+  assert.deepEqual(review.after,['review']);
+  assert.equal(review.reviewLater,true);
+  assert.equal(planMeaning(frame([{goal:'REQUEST_GENERATION',parameters:{}},
+    {goal:'VIEW_EXAM',parameters:{}}])).kind, 'text');
+  assert.equal(planMeaning(frame([{goal:'REQUEST_GENERATION',parameters:{}},
+    {goal:'OPEN_WORKSPACE',parameters:{title:'Đề cũ'}}])).kind, 'text');
+});
+
+test('chat distinguishes explicit generation consent from ordinary acknowledgement', () => {
+  assert.equal(examConsent('Xác nhận tạo đề!'), 'generate');
+  assert.equal(examConsent('Bắt đầu soạn đề nhé'), 'generate');
+  assert.equal(examConsent('Dùng mẫu chuẩn và tạo đề'), 'preset');
+  for (const utterance of ['OK', 'Được rồi', 'Xác nhận tạo đề?', 'Đừng tạo đề']) {
+    assert.equal(examConsent(utterance), undefined, utterance);
+  }
+  const awaiting = {formats, intake:{sourceId:'u1', family:'thpt', requestGeneration:true, visible:true, phase:'collecting'}};
+  const correction = planMeaning(understandLocal('Đổi thành 40 câu', awaiting).frame);
+  assert.equal(correction.kind, 'intake');
+  assert.equal(correction.start, false);
+  assert.equal(correction.proposal.count, 40);
+  assert.equal(planMeaning(understandLocal('Chưa tạo đề', awaiting).frame).kind, 'cancel');
+  const chooseOnly = planMeaning(understandLocal('Chọn V-ACT', context).frame);
+  assert.equal(chooseOnly.start, false);
+  const initial = {formats, intake:{...awaiting.intake, family:undefined, missing:'family'}};
+  const chosenFamily = planMeaning(understandLocal('V-ACT', initial).frame);
+  assert.equal(chosenFamily.proposal.family, 'vact');
+  const wantsThpt = planMeaning(understandLocal('THPT', initial).frame);
+  assert.equal(wantsThpt.proposal.family, 'thpt');
+});
+
+test('ordered local navigation retains each requested view', () => {
+  const local = understandLocal('Xem đề này rồi xem đáp án', context);
+  assert.equal(local.kind, 'resolved');
+  assert.deepEqual(planMeaning(local.frame).intents, [
+    {id:'SET_VIEW',args:{view:'paper'}},{id:'SET_VIEW',args:{view:'review'}},
+  ]);
 });

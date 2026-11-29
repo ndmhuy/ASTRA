@@ -13,7 +13,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import httpx
@@ -54,7 +54,14 @@ def observe(base):
             ("completed", "Đừng tạo đề mới", None, False, "negated"),
             ("completed", "Tạo đề toán THPT mới được không?", None, False, "question"),
         ]
+        chat_stories = {
+            "Soạn đề THPT, 40 câu và 50 phút rồi mở đáp án": "missing_subject",
+            "Soạn đề Toán THPT, 20 câu và 30 phút": "preset_consent",
+        }
+        cases.extend(("draft", message, None, False, None) for message in chat_stories)
         for state, message, subject, fresh, model in cases:
+            story = chat_stories.get(message)
+            submitted = []
             context = browser.new_context(reduced_motion="reduce")
             page = context.new_page()
             workspace, job = str(uuid4()), str(uuid4())
@@ -103,6 +110,9 @@ def observe(base):
                 source=source,
                 progress=progress,
                 job=job,
+                story=story,
+                workspace=workspace,
+                submitted=submitted,
             ):
                 request = route.request
                 path = urlsplit(request.url).path
@@ -170,6 +180,18 @@ def observe(base):
                     else:
                         forbidden.append(path)
                         route.abort()
+                elif story and path == "/api/exams/generate" and request.method == "POST":
+                    counters["generation"] += 1
+                    submitted.append(request.post_data_json)
+                    target = parse_qs(urlsplit(request.url).query)["workspace_id"][0]
+                    assert target == workspace
+                    progress.update(status="running", stage=2, stageName="composer")
+                    entries[target].update(
+                        jobId=job, jobStatus="running", generationId=job, generationStatus="running"
+                    )
+                    route.fulfill(
+                        status=202, json={"jobId": job, "status": "queued", "executionVersion": 1}
+                    )
                 elif path.startswith("/api/exams/"):
                     if path.endswith("/preview"):
                         # Existing completed-exam preview is local rendering, not inference.
@@ -217,10 +239,43 @@ def observe(base):
             page.route("**/*", route_request)
             page.goto(base)
             page.locator('.sidebar-exam[title="Đề cũ phải giữ nguyên"]').click()
-            composer = page.locator("textarea").first
-            composer.fill(message)
-            composer.press("Enter")
-            if subject:
+            composer = page.get_by_role("textbox", name="Yêu cầu soạn đề", exact=True)
+
+            def send(text, expected, *, composer=composer, page=page):
+                composer.fill(text)
+                composer.press("Enter")
+                expect(page.get_by_text(expected, exact=False).last).to_be_visible(timeout=10000)
+
+            if story == "missing_subject":
+                send(message, "Bạn muốn ra đề môn nào?")
+                assert not submitted
+                send("Tiếng Anh", "Nhắn “Xác nhận tạo đề”")
+                send("OK", "Mình đang chờ bạn chốt cấu hình")
+                assert not submitted
+                send("Xác nhận tạo đề", "Yêu cầu đã được nhận")
+                assert len(submitted) == 1
+                assert submitted[0]["formatId"] == "thpt-english"
+                assert (submitted[0]["itemCount"], submitted[0]["durationMinutes"]) == (40, 50)
+                expect(page.get_by_text("Mình đã mở đáp án", exact=False)).to_have_count(0)
+                progress.update(status="completed", stage=6, stageName="completed", percent=100)
+                entries[workspace].update(jobStatus="completed", generationStatus="completed")
+                expect(page.get_by_text("Mình đã mở đáp án", exact=False).last).to_be_visible(
+                    timeout=10000
+                )
+                send("Xác nhận tạo đề", "Chưa có cấu hình đang chờ xác nhận")
+            elif story == "preset_consent":
+                send(message, "Dùng mẫu chuẩn và tạo đề")
+                send("Xác nhận tạo đề", "Mẫu chuẩn có thông số khác yêu cầu ban đầu")
+                assert not submitted
+                send("Dùng mẫu chuẩn và tạo đề", "Yêu cầu đã được nhận")
+                assert len(submitted) == 1
+                assert (submitted[0]["itemCount"], submitted[0]["durationMinutes"]) == (22, 90)
+            else:
+                composer.fill(message)
+                composer.press("Enter")
+            if story:
+                expect(page.get_by_role("dialog")).to_have_count(0)
+            elif subject:
                 card = page.get_by_role("region", name="Cấu hình đề thi từ yêu cầu")
                 expect(card).to_be_visible()
                 selected = "thpt-english" if subject == "Tiếng Anh" else "thpt-math"
@@ -251,9 +306,18 @@ def observe(base):
                 assert child["messages"][0]["content"] == message
             assert counters["interpretations"] == (1 if model else 0), counters
             assert counters["evaluations"] == 0, counters
-            assert counters["generation"] == 0 and not forbidden and not errors, (forbidden, errors)
+            assert counters["generation"] == (1 if story else 0) and not forbidden and not errors, (
+                forbidden,
+                errors,
+            )
             results.append(
-                {"state": state, "subject": subject, "freshWorkspace": fresh, **counters}
+                {
+                    "state": state,
+                    "subject": subject,
+                    "freshWorkspace": fresh,
+                    "chatFlow": story,
+                    **counters,
+                }
             )
             context.close()
         browser.close()
