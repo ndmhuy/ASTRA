@@ -79,7 +79,7 @@ For a separate offline fixture walkthrough, use `.\start-astra-demo.bat`.
 To inspect the sample Math matrix separately after running the launcher:
 
 ```powershell
-.\.venv\Scripts\python.exe -m rag_workflow.cli --sample-matrix --out runs/quickstart/matrix-context.json
+.\.venv\Scripts\python.exe -m rag_workflow.cli --sample-matrix --corpus-ref 8b8fb7b09182b3d9d1eee0b95818027f52ab004d --out runs/quickstart/matrix-context.json
 ```
 
 [Integration and troubleshooting](docs/integration/CONNECTED_THPT_UI.md) ?
