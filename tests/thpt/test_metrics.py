@@ -47,4 +47,7 @@ def test_haiku_report_uses_its_actual_price_source():
     )
     assert metrics["standard_price_estimate_usd"] == pytest.approx(0.001924)
     assert metrics["estimate_complete"]
-    assert "claude.com" in metrics["pricing_source"]
+    assert (
+        metrics["pricing_source"]
+        == "https://platform.claude.com/docs/en/about-claude/pricing"
+    )

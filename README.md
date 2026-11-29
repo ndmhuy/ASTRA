@@ -76,5 +76,11 @@ it. This downloads Git objects without switching branches or running inference.
 The [MAS planning backend](docs/mas/) is included in the standard install.
 For a separate offline fixture walkthrough, use `.\start-astra-demo.bat`.
 
-[Integration guides](docs/integration/CONNECTED_THPT_UI.md) ·
-[CLI guides](docs/guides/) · [Project report](docs/reports/ASTRA_Trial_and_Success_Report.md)
+To inspect the sample Math matrix separately after running the launcher:
+
+```powershell
+.\.venv\Scripts\python.exe -m rag_workflow.cli --sample-matrix --out runs/quickstart/matrix-context.json
+```
+
+[Integration and troubleshooting](docs/integration/CONNECTED_THPT_UI.md) ?
+[CLI guides](docs/guides/) ? [Project report](docs/reports/ASTRA_Trial_and_Success_Report.md)
