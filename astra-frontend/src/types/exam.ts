@@ -24,6 +24,7 @@ export interface QuestionApproval {
 export interface QuestionChoices { A: string; B: string; C: string; D: string; }
 export interface QuestionStatement { text: string; answer: boolean; solution: string; }
 export interface QuestionRepairInfo {
+  repairTarget?: 'composer' | 'solver';
   status: 'changed_matched' | 'unchanged_matched' | 'needs_review';
   before: { stem: string; choices: Partial<QuestionChoices>; statements: QuestionStatement[]; answer: string | null; solution: string };
   after: QuestionRepairInfo['before'];

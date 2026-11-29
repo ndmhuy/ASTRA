@@ -28,6 +28,7 @@ def test_generation_api_reports_repaired_question_after_reload_and_marks_old_rep
         first = package["questions"][0]
         assert first["answerCheck"] == "matched"
         assert first["repair"]["status"] == "changed_matched" and first["repair"]["isCurrent"]
+        assert first["repair"]["repairTarget"] == "composer"
         assert first["repair"]["before"]["answer"] == "B"
         assert first["repair"]["after"]["answer"] == "A"
         assert not package["approved"]
