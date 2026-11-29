@@ -15,6 +15,7 @@ from jsonschema import Draft202012Validator
 
 from exam_baseline.pipeline.rendering.compiler import compile_document
 from exam_baseline.pipeline.rendering.syntax import validate_drawing_code
+from exam_baseline.thpt.content import normalize_choice_content
 from exam_baseline.thpt.fonts import apply_font_profile
 
 _PDFIUM_LOCK = Lock()
@@ -22,7 +23,10 @@ _PDFIUM_LOCK = Lock()
 STUDENT = "student-paper.json"
 TEACHER = "teacher-key.json"
 SUBJECTS = frozenset({"english", "history", "geography", "chemistry", "biology"})
-_MATH = re.compile(r"(\$\$[^$]+\$\$|\$[^$\n]+\$|\\\(.+?\\\)|\\\[.+?\\\])", re.S)
+_MATH = re.compile(
+    r"((?<!\\)\$\$[^$]+(?<!\\)\$\$|(?<!\\)\$[^$\n]+(?<!\\)\$|\\\(.+?\\\)|\\\[.+?\\\])",
+    re.S,
+)
 _BLANK = re.compile(r"(\(\d+\)\s*_{3,}|\n)")
 _PREAMBLE_END = "\\begin{document}"
 _FIGURE_PREAMBLE = rb"""\documentclass[12pt]{article}
@@ -69,7 +73,7 @@ def rich(text: str, *, blanks: bool = False) -> list[dict]:
                 elif blanks and _BLANK.fullmatch(segment):
                     runs.append({"type": "blank", "label": segment[1 : segment.index(")")]})
                 else:
-                    segment = re.sub(r"\\([%&#_{}])", r"\1", segment)
+                    segment = re.sub(r"\\([%&#_{}$])", r"\1", segment)
                     runs.extend(
                         {"type": "text", "text": segment[j : j + 5000]}
                         for j in range(0, len(segment), 5000)
@@ -170,7 +174,9 @@ def build_bundle(
                 "verificationStatus": state_by_id[qid],
             }
             if item_type == "mcq":
-                item["choices"] = {label: rich(raw["choices"][label]) for label in "ABCD"}
+                item["choices"] = {
+                    label: rich(normalize_choice_content(raw["choices"][label])) for label in "ABCD"
+                }
             elif item_type == "true_false":
                 item["statements"] = {
                     letter: rich(statement["text"])
