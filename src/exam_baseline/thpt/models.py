@@ -179,13 +179,52 @@ class SingleQuestionSolutions(Solutions):
     entries: list[Solution] = Field(min_length=1, max_length=1)
 
 
+class QuestionReviewIssue(Model):
+    question_id: Identifier
+    kind: Literal["answer", "options", "ambiguity", "solution", "scope"]
+    message: Text
+
+
 class Review(Model):
     decision: Literal["approved", "needs_revision"]
     checked_ids: list[str] = Field(min_length=22, max_length=22)
     issues: list[Text] = Field(default_factory=list)
+    question_issues: list[QuestionReviewIssue] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def consistent(self):
         if (self.decision == "needs_revision") != bool(self.issues):
             raise ValueError("needs_revision requires actionable issues; approved requires none")
+        if self.question_issues and self.decision != "needs_revision":
+            raise ValueError("Question issues require needs_revision")
+        if any(issue.question_id not in self.checked_ids for issue in self.question_issues):
+            raise ValueError("Question issues must reference checked IDs")
         return self
+
+
+class QuestionRepair(Model):
+    question_id: Identifier
+    before: Question
+    after: Question
+    before_check: Literal["matched", "mismatched", "needs_recheck"]
+    after_check: Literal["matched", "mismatched", "needs_recheck"]
+    before_solver: Solution | None
+    after_solver: Solution | None
+    changed_fields: list[str]
+    reason: Text
+    status: Literal["changed_matched", "unchanged_matched", "needs_review"]
+    failure: str | None = None
+
+    @model_validator(mode="after")
+    def bound_snapshots(self):
+        if any(q.id != self.question_id for q in (self.before, self.after)) or any(
+            s is not None and s.question_id != self.question_id
+            for s in (self.before_solver, self.after_solver)
+        ):
+            raise ValueError("Repair evidence must belong to the same question")
+        return self
+
+
+class RepairReport(Model):
+    schema_version: Literal["1.0"] = "1.0"
+    questions: list[QuestionRepair] = Field(default_factory=list)
