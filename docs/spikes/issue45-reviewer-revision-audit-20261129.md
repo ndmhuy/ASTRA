@@ -35,8 +35,9 @@ reconciles the three existing commits, and identifies checks still blocked.
    Do not forward the raw context, question bank, evidence or raw Composer prompt.
 2. `src/exam_baseline/thpt/orchestrator.py:run` compared stems with
    `casefold().strip()`. Interior whitespace and Unicode equivalents escaped the
-   gate. Use the existing `core/text.py:normalized_text`, which normalizes NFKC,
-   case and whitespace and strips terminal `.?!`, while preserving operators.
+   gate. Use the existing `core/text.py:normalized_text` for NFKC, case and
+   whitespace normalization. It originally stripped terminal `.?!`; the factorial
+   follow-up below reproduces and corrects that terminal-operator collision.
    This remains lexical comparison, not semantic or mathematical equivalence.
 3. Native `review_issues` persisted from r1 while `solver_agreement` was replaced
    at r2, with no explicit reviewed/final revision relationship. The handoff note
@@ -44,9 +45,10 @@ reconciles the three existing commits, and identifies checks still blocked.
    than the revision actually delivered. Bind the review to r1 and construct
    final handoff metadata from the final questions and existing comparison result.
 
-Only two production files change. This intentionally overlaps the independently
-justified view and duplicate lines from #60, and extends its incomplete handoff
-metadata. No revert-of-#62, Solver parser/correction, admission/recovery, budgets,
+The initial proposal changes only two production files. The factorial follow-up
+below changes shared `core/text.py` separately. The initial proposal overlaps the
+independently justified view and duplicate lines from #60, and extends its
+incomplete handoff metadata. No revert-of-#62, Solver parser/correction, admission/recovery, budgets,
 SDK, tag or release changes are included. The shared native orchestrator also
 serves VACT; the related VACT tests are included in regression verification.
 
@@ -285,3 +287,120 @@ blockers, not G1 or G1-G5 approval. Official Phase 2 remains blocked on the team
 approved exact Fixed SHA/tag A. Supervisor review and push remain pending; this
 worker did not push, open a PR, merge, tag, release, alter authentication, clear
 STOP, contact the team or run nested agents.
+
+## Factorial normalization follow-up, 2026-11-29
+
+Continued in the existing protected worktree on the same pushed WIP branch.
+`git fetch --all` succeeded before inspection. Starting HEAD and upstream branch
+tip were `992916b10e4080e03541b357bbf626e1a723a5c4`; no tracked changes were
+present. `HEAD...origin/main` was `5 0`, and `main...origin/main` remained `0 10`.
+Read `AGENTS.md`, this report, both issue #45 test files, the shared helper and
+all its callers before editing. No nested `AGENTS.md` was found in the relevant
+source/test/document/tool/log directories. Existing history was retained.
+
+### Independently observed defect and change
+
+The earlier operator-preservation claim was too broad. The shared helper ended
+with `rstrip(".?!")`: Python removes any consecutive trailing characters from
+that set, including factorial operators. NFKC also maps fullwidth `！` to `!`
+before stripping. Import diagnostics asserted that both helper and orchestrator
+resolved inside this worktree, rather than another installed checkout.
+
+| Synthetic inputs | Before fix | After fix |
+| --- | --- | --- |
+| `x!` / `x` | Both `x` | `x!` / `x`, distinct |
+| `x!!` / `x!` | Both `x` | `x!!` / `x!`, distinct |
+| `x!.` / `x.` | Both `x` | `x!` / `x`, distinct |
+| `x！` / `x` | Both `x` | `x!` / `x`, distinct |
+| `$x!$` / `$x$` | Distinct already | Still distinct |
+| `Synthetic x!` / `  SYNTHETIC   x！. ` | Equal | Still equal: a real lexical duplicate |
+
+Before changing production code, the expanded tests observed **14 failures and
+62 passes**. Four failures came from the actual native cross-section orchestration
+path raising `ValueError("Duplicate question stems")` for distinct factorial
+stems. The helper assertion now runs after orchestration, so it cannot mask that
+path. Six failures covered helper boundaries; four others exposed shared caller
+effects: false duplicate validation and bank warnings, accepting a changed
+factorial stem as faithful reuse, and falsely requiring a bank-copy reference.
+
+The production fix changes only `src/exam_baseline/core/text.py`: retain `!`
+by reducing the trailing set to `.?`, and explain the conservative choice.
+No parser, special-case native bypass, validation relaxation or other production
+change was added. NFKC, case folding, whitespace collapse and existing period /
+question-mark trimming remain. The native orchestrator still uses this helper.
+
+Added 27 cases: 12 helper boundaries, eight shared caller controls and seven
+native cross-section cases. Exact factorial duplicates and duplicates varying
+case/whitespace/fullwidth exclamation/terminal period still reject before full
+review or final exam delivery. Distinct factorial stems complete the synthetic
+pipeline and remain unchanged in the saved answer artifact. Existing Unicode,
+whitespace and plus/minus controls remain. Synthetic Solver/Reviewer responses
+exercise the duplicate boundary; they do not establish mathematical correctness.
+
+### Commands and observed results
+
+All commands ran in the assigned worktree with the existing CPython 3.12.10 and
+pytest 9.2.0. Test child processes used this transient PowerShell setup:
+
+```powershell
+$env:PYTHONPATH = (Join-Path (Get-Location) 'src') + [IO.Path]::PathSeparator + (Get-Location).Path
+```
+
+Every basetemp was checked absent before use. No previous artifacts were deleted.
+
+| Exact command | Observed result |
+| --- | --- |
+| `python -m pytest -q tests/core/test_validation.py tests/issue45 --tb=short --basetemp=.pytest_cache/issue45/normalization-01-existing -o cache_dir=.pytest_cache/issue45/normalization-01-existing-cache` | Exit 0: **49 passed**, 4.65 s, before adding cases or changing production. |
+| `python -m pytest -q tests/core/test_validation.py tests/issue45 --tb=short --basetemp=.pytest_cache/issue45/normalization-02-before -o cache_dir=.pytest_cache/issue45/normalization-02-before-cache` | Expected exit 1: **14 failed, 62 passed**, 5.91 s, new cases against unchanged production. |
+| `python -m ruff format tests/core/test_validation.py tests/issue45/test_reviewer.py` | Exit 0: one file reformatted, one unchanged; only new test signatures wrapped. |
+| `python -m ruff check tests/core/test_validation.py tests/issue45/test_reviewer.py` | Exit 0: all checks passed. |
+| `python -m pytest -q tests/core/test_validation.py tests/issue45 --tb=short --basetemp=.pytest_cache/issue45/normalization-03-after -o cache_dir=.pytest_cache/issue45/normalization-03-after-cache` | Exit 0: **76 passed**, 5.60 s, after the helper fix. |
+| `python -m pytest -q tests/core tests/baseline tests/issue45 tests/pipeline tests/thpt tests/vact tests/api/test_baseline.py tests/api/test_pipeline.py --tb=short --basetemp=.pytest_cache/issue45/normalization-04-related -o cache_dir=.pytest_cache/issue45/normalization-04-related-cache` | Exit 1: **1 failed, 320 passed, 1 skipped**, 34.75 s. The temp-path setup issue below caused the failure. |
+| `python -m pytest -q tests/core tests/baseline tests/issue45 tests/pipeline tests/thpt tests/vact tests/api/test_baseline.py tests/api/test_pipeline.py --tb=short --basetemp=C:/ASTRA-Phase2/runs/issue45-normalization-20261129-04/pytest-related -o cache_dir=.pytest_cache/issue45/normalization-05-related-cache` | Exit 0: **321 passed, 1 skipped**, 30.22 s. Same selection, corrected external basetemp. |
+| `python -m ruff check src tests scripts` | Exit 0: all checks passed. |
+| `python -m ruff format --check src tests scripts` | Exit 0: 240 files already formatted. |
+| `python scripts/check_repository.py` | Exit 0: no detected local artifacts or credentials in Git candidates. |
+| `git diff --check` | Exit 0 before committing source/tests. |
+| `git diff --check 992916b` | Exit 0 with the report and appended session log included. |
+| `git diff --exit-code 992916b -- tests/core/test_worker_profile.py src/exam_baseline/worker_profile.py` | Exit 0: temp-path failure involves unchanged files. |
+
+The first broader run placed pytest's `tmp_path` inside Git. An unrelated
+worker-profile test then correctly refused to save its synthetic profile there:
+`ValueError: Save shared credentials outside the Git checkout; import legacy
+files only`. The rerun used a fresh task-owned directory whose parent existed
+and whose entire ancestor chain was checked for absence of `.git`. No real
+profile, tokens, configuration or other worktree was changed. No test assertion
+or profile guard was weakened. Both broader runs reported the same one TeX skip
+(`tests/pipeline/test_rendering.py:30`, no terminal compiler) and one Starlette
+TestClient/httpx deprecation warning. API tests used in-process TestClient,
+mock/replay providers and patched HTTP calls; no live service/gateway was used.
+
+### Review receipt and remaining limits
+
+- `b058e180fd05b5d468336eb8e41e27611737c720`: reproduction tests, with the
+  failing-before-fix evidence recorded in the commit message.
+- `0f78a2a0159bdfd4feefc3b91d8731d8ef2cc2f5`: shared helper fix; focused tests
+  passed and related regressions subsequently passed as recorded above.
+- The session entry is appended through `tools/agent-log.sh` to
+  `agent-log/ndmhuy.log`, using the actual starting SHA. The script lists existing
+  untracked files too; its `Microsoft/` entry does not represent an edit.
+
+Preserving every `!` intentionally makes prose differing only by an exclamation
+mark lexically distinct (`Stop!` / `Stop`), which can miss such duplicates. This
+is preferable to deleting an ambiguous mathematical operator without parsing.
+The helper still does not canonicalize LaTeX/plain notation (`$x!$` / `x!`) or
+algebraic equivalence (`x*x` / `x^2`); tests keep these boundaries explicit.
+Existing NFKC/case folding and terminal `.?` trimming do not prove that every
+other mathematical distinction is preserved. General punctuation/notation parsing is
+outside this narrow fix. Previously completed/failed checkpoints and saved
+reports are not migrated or revalidated by this change.
+
+This follow-up did not rerun the aggregate verification script, packaged MAS
+smoke, wheel/build, full repository test suite or supported CI interpreter/OS
+matrix. The earlier observed 89 unrelated RAG lint errors, CPython-3.11-only MAS
+guard and missing TeX compiler remain limitations, not newly passed checks.
+No G1-G5 approval, official integration result or mathematical correctness claim
+is made. No real data, live product/provider/gateway, push, PR, merge, rebase,
+force-push or other-worktree modification occurred. `DO_NOT_DELETE.txt` and the
+untracked Microsoft cache were preserved with matching before/after SHA-256
+hashes; all other preexisting untracked/ignored content was left intact.
