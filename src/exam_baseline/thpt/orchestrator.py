@@ -21,6 +21,7 @@ from exam_baseline.core.checkpoints import (
 )
 from exam_baseline.core.contracts import LLMProvider
 from exam_baseline.core.recovery import POLICY
+from exam_baseline.core.text import normalized_text
 from exam_baseline.thpt import template
 from exam_baseline.thpt.agents import (
     ComposerAgent,
@@ -468,7 +469,7 @@ class Orchestrator:
                     else:
                         sections = results
                 questions = [q for section in sections for q in section.questions]
-                stems = [q.stem.casefold().strip() for q in questions]
+                stems = [normalized_text(q.stem) for q in questions]
                 if len(set(stems)) != len(stems):
                     raise ValueError("Duplicate question stems")
                 if not stream_sections:
@@ -506,12 +507,27 @@ class Orchestrator:
                             f"disagrees with independent Solver ({mismatch['solver']})."
                         )
                     save(folder / "review.json", review.model_dump())
+                    report["reviewed_revision"] = revision
                     report["review_issues"] = review.issues
                     if revision < self.max_revisions and review.decision == "needs_revision":
                         feedback = self.feedback_data(review, questions, sections)
                         report["reviewer_feedback_sent"] = True
                         continue
                 # A final revision always requires human inspection.
+                covers_final = report["reviewed_revision"] == revision
+                unresolved = {m["question_id"] for m in agreement["mismatched"]}
+                unresolved.update(agreement["unparsed"])
+                handoff = dict(
+                    reviewed_revision=report["reviewed_revision"],
+                    final_revision=revision,
+                    review_covers_final_revision=covers_final,
+                    solver_agreement=agreement,
+                    final_solver_unresolved_ids=[qid for qid in ids if qid in unresolved],
+                    # None means unreviewed, never that r1 findings were resolved on r2.
+                    final_review_issues=review.issues if covers_final else None,
+                    checks_not_performed=([] if covers_final else ["full_review_of_final_revision"])
+                    + ["latex_compilation", "human_review"],
+                )
                 (output / "de_thi.tex").write_bytes(source)
                 save(
                     output / "dap_an_va_loi_giai.json",
@@ -520,6 +536,7 @@ class Orchestrator:
                         "revision": revision,
                         "composer": [q.model_dump() for q in questions],
                         "independent_solver": solutions.model_dump(),
+                        **handoff,
                         **self.extra_output(sections),
                     },
                 )
@@ -558,15 +575,25 @@ class Orchestrator:
                         (output / "dap_an_va_loi_giai.json").read_bytes()
                     ).hexdigest(),
                     latex_validation="not_compiled",
+                    **handoff,
                 )
                 (output / "KIEM_TRA.txt").write_text(
                     "Cần kiểm tra bằng mắt de_thi.tex/PDF, hình vẽ, đáp án và mức độ từng câu.\n"
                     + (
                         "Xem nhận xét của Reviewer trong _internal/result.json.\n"
-                        if self.max_revisions == 1
+                        if covers_final
                         else "Reviewer đã chạy một lần; bản sửa chưa được Reviewer duyệt lại.\n"
                     )
-                    + "Lời giải nằm trong dap_an_va_loi_giai.json. Chưa tự động biên dịch LaTeX.\n",
+                    + "Lời giải nằm trong dap_an_va_loi_giai.json. Chưa tự động biên dịch LaTeX.\n"
+                    + f"reviewed_revision={report['reviewed_revision']}; "
+                    + f"final_revision={revision}\n"
+                    + "final_solver_unresolved_ids="
+                    + json.dumps(handoff["final_solver_unresolved_ids"])
+                    + "\nchecks_not_performed="
+                    + json.dumps(handoff["checks_not_performed"])
+                    + "\nfinal_review_issues="
+                    + json.dumps(handoff["final_review_issues"], ensure_ascii=False)
+                    + "\n",
                     encoding="utf-8",
                 )
                 break

@@ -172,6 +172,9 @@ def test_native_revision_bound_review_and_final_handoff(
         expected_checks.insert(0, "full_review_of_final_revision")
     assert result["checks_not_performed"] == expected_checks
     answers = json.loads((output / "dap_an_va_loi_giai.json").read_text(encoding="utf-8"))
+    final_stem = f"Revision {'two' if revision == 2 else 'one'}: compute $1+1$."
+    assert answers["composer"][0]["stem"] == final_stem
+    assert final_stem in (output / "de_thi.tex").read_text(encoding="utf-8")
     for field in (
         "reviewed_revision",
         "final_revision",
