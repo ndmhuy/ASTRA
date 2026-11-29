@@ -33,6 +33,23 @@ const openConnection = 'Mở Kết nối AI ở góc trên để kiểm tra. Nh�
 const inspectPaper = 'Mở Đề thi và Xem đáp án để rà lại câu hỏi, sau đó kiểm tra bản xem trước PDF.';
 const reportError = 'Bạn thấy thông báo ở bước tạo đề, đính kèm, lưu câu hay tải tệp? Gửi mình dòng báo lỗi đang hiện để kiểm tra đúng chỗ.';
 
+function planningHelp(code: string) {
+  switch (code) {
+    case 'mas_document_original_missing':
+      return 'Hãy bỏ tệp đính kèm cũ rồi đính kèm lại tệp gốc để lập kế hoạch.';
+    case 'mas_matrix_conflict':
+      return 'Đề đang dùng nhiều ma trận. Hãy chọn một ma trận rồi soạn lại.';
+    case 'mas_matrix_format':
+      return 'Hãy lưu ma trận dưới dạng CSV hoặc DOCX rồi đính kèm lại.';
+    case 'mas_file_count_limit': case 'mas_file_bytes_limit': case 'mas_total_bytes_limit':
+      return 'Tài liệu quá nhiều hoặc quá lớn. Hãy giữ lại phần bạn muốn dùng cho đề rồi đính kèm lại.';
+    case 'mas_plan_blocked': case 'mas_plan_incompatible':
+      return 'Chưa lên được kế hoạch cho đề này. Hãy kiểm tra ma trận có khớp mẫu đề hoặc ghi rõ phần kiến thức cần ra.';
+    default:
+      return 'Bước lập kế hoạch chưa xong. Hãy xem thông báo trên đề để biết cần sửa yêu cầu hay đính kèm lại tài liệu.';
+  }
+}
+
 function providerHelp(code?: string) {
   switch (code) {
     case 'provider_auth_error': case 'provider_access_denied': case 'provider_not_configured':
@@ -74,19 +91,25 @@ export function supportReply(intent: ChatSupport, context: Context): string {
   const requestMissing = intake?.missing === 'subject'
     ? 'Bạn muốn soạn môn nào? Gửi tên môn, ví dụ “Tiếng Anh”.'
     : 'Bạn muốn dùng dạng đề nào? Mở Soạn từ mẫu để xem các mẫu đang có.';
-  const failure = providerHelp(live ? live.errorCode : session?.progress?.error?.code ?? session?.errorCode);
+  const errorCode = live ? live.errorCode : session?.progress?.error?.code ?? session?.errorCode;
+  const failure = errorCode?.startsWith('mas_')
+    ? (session?.errorCode === errorCode ? session?.error : undefined) ??
+      (session?.progress?.error?.code === errorCode ? session?.progress?.error?.message : undefined) ??
+      planningHelp(errorCode)
+    : providerHelp(errorCode);
 
   switch (intent.type) {
     case 'next_step':
       if (editor) return 'Bạn đang chỉnh một câu. Kiểm tra nội dung rồi bấm Lưu nếu đã xong.';
-      if (context.confirmInChat) return 'Mình đang chờ bạn chốt mẫu đề. Nhắn “' + context.confirmInChat + '” hoặc nói phần muốn đổi.';
-      if (pending) return 'Có một bước đang chờ bạn kiểm tra. Xem nội dung hiển thị cạnh nút Xác nhận rồi quyết định có tiếp tục không.';
-      if (running) return observed('Theo dõi bảng tiến độ. Bạn có thể dùng Tạm dừng nếu cần nghỉ.');
+      if (running) return observed('Mình đang xử lý đề này. Bạn có thể nhắn “Tạm dừng” nếu cần nghỉ.');
+      if (context.confirmInChat) return 'Nhắn “' + context.confirmInChat + '” để bắt đầu, hoặc nói phần muốn đổi.';
+      if (pending) return 'Có một thao tác đang chờ. Xem lại nội dung rồi nhắn “Xác nhận” nếu muốn tiếp tục.';
       if (lifecycle === 'failed') return observed(failure ?? 'Mở bảng tiến độ để xem lỗi của lượt soạn. Nếu muốn mình xem cùng, gửi dòng thông báo đang hiện.');
       if (lifecycle === 'paused' || lifecycle === 'interrupted') return observed('Mở đúng đề và dùng Tiếp tục nếu nút đó đang hiện.');
       if (paper) return observed(approved ? 'Bản đang xem đã được duyệt. Mở mục tải xuống để chọn loại tệp.' : inspectPaper);
       if (intake?.missing) return requestMissing;
-      if (intake?.formatId || openSetup) return 'Xem lại mẫu, số câu và thời gian trên cấu hình đề. Khi đúng ý, bấm Tạo đề.';
+      if (openSetup) return 'Bạn đang mở cấu hình. Chọn mẫu và bấm “Tạo đề thi” khi sẵn sàng.';
+      if (intake?.formatId) return 'Bạn đã chọn dạng đề. Nhắn “Soạn đề” để mình tóm tắt yêu cầu cho bạn chốt.';
       return 'Bấm Soạn từ mẫu, rồi chọn dạng đề và môn bạn cần. Nếu đã có đề, mở Tủ đề để chọn lại.';
     case 'unclear':
       return editor ? 'Bạn muốn đổi nội dung, đáp án hay lời giải của câu đang mở?' :
@@ -105,7 +128,7 @@ export function supportReply(intent: ChatSupport, context: Context): string {
     }
     case 'template_limits':
       return format ? 'Mẫu ' + format.displayName + ' có sẵn ' + format.totalQuestions + ' câu trong ' + format.durationMinutes +
-        ' phút. Hãy kiểm tra thông số ở thẻ cấu hình. Nếu muốn dùng thông số khác, chọn một mẫu phù hợp trong danh sách.' :
+        ' phút. Bạn có thể giữ mẫu này và gửi thêm chủ đề hoặc yêu cầu riêng trong chat.' :
         'Một số mẫu có số câu và thời gian cố định. Bạn đang dùng mẫu nào? Mở Soạn từ mẫu để xem thông số từng mẫu.';
     case 'bare_count': case 'bare_minutes': {
       const quantity = intent.value + (intent.type === 'bare_count' ? ' câu' : ' phút');
@@ -115,7 +138,7 @@ export function supportReply(intent: ChatSupport, context: Context): string {
       return 'Bạn muốn đề có ' + quantity + ', hay đang hỏi về đề hiện tại? Cho mình thêm tên mẫu hoặc môn nhé.';
     }
     case 'requirements':
-      return 'Điền phần Yêu cầu thêm nếu muốn giới hạn chương, độ khó hoặc nguồn. Ví dụ “Chỉ phần Hàm số, mức vừa, dùng tài liệu đã đính kèm”. Bạn muốn thêm yêu cầu nào?';
+      return 'Bạn có thể nhắn thêm chủ đề, độ khó hoặc nguồn muốn dùng. Ví dụ “Chỉ phần hàm số, mức vừa, theo tài liệu đính kèm”.';
     case 'confirmation':
       if (context.confirmInChat) return 'Mình đang chờ bạn chốt mẫu đề. Nhắn “' + context.confirmInChat + '” để bắt đầu.';
       return pending ? 'Có một thao tác đang chờ. Đọc nội dung cạnh nút Xác nhận và kiểm tra đúng đề hoặc đúng câu trước khi bấm.' :
@@ -125,12 +148,13 @@ export function supportReply(intent: ChatSupport, context: Context): string {
       if (lifecycle === 'failed') return observed(failure ?? 'Kiểm tra thông báo ở bảng tiến độ trước khi thử lại.');
       if (lifecycle === 'completed') return observed(inspectPaper);
       if (lifecycle !== 'draft') return observed('Mở bảng tiến độ của đúng đề để xem lượt trước và các nút đang khả dụng.');
-      return observed(pending ? 'Kiểm tra yêu cầu đang chờ xác nhận trước.' :
-        'Mình chưa thấy lượt soạn đang chạy. Xem lại môn, mẫu và ô yêu cầu trên cấu hình rồi kiểm tra nút Tạo đề.');
+      if (context.confirmInChat) return observed('Nhắn “' + context.confirmInChat + '” để bắt đầu.');
+      return observed('Mình chưa thấy lượt soạn đang chạy. Nhắn “Soạn đề” kèm môn hoặc tên mẫu để mình chuẩn bị.');
     case 'generation_slow':
       return observed(running ? 'Bạn có thể để đề tiếp tục chạy và xem lại bảng tiến độ. Đủ số câu vẫn còn bước kiểm tra trước khi bản đề sẵn sàng.' :
         lifecycle === 'completed' ? inspectPaper : 'Bạn đang xem đề nào? Mở đúng đề trong Tủ đề để kiểm tra lượt soạn gần nhất.');
     case 'generation_error':
+      if (running) return observed('Lượt soạn vẫn đang chạy. Nếu app hiện báo lỗi, gửi mình dòng thông báo để xem cùng.');
       if (lifecycle === 'failed' || (!live && session?.errorCode)) {
         return observed(failure ?? 'Mình chưa xác định được nguyên nhân từ trạng thái hiện có. Gửi dòng báo lỗi đang hiện ở bảng tiến độ để mình xem đúng chỗ.');
       }
@@ -208,7 +232,7 @@ export function supportReply(intent: ChatSupport, context: Context): string {
       const help = providerHelp(connection.lastFailure?.code);
       if (intent.type === 'key_saved') {
         return 'App đã lưu kết nối AI. ' + (help ??
-          'Bạn có thể tiếp tục trò chuyện hoặc chọn mẫu đề. Lượt soạn bắt đầu khi bạn chủ động bấm Tạo đề.');
+          'Bạn có thể tiếp tục trò chuyện hoặc chọn mẫu đề. Nếu soạn qua chat, bạn sẽ được xem lại yêu cầu trước khi xác nhận tạo đề.');
       }
       if (help) return help;
       return connection.verified ? 'Kết nối AI đã từng phản hồi thành công. Nếu vừa gặp lỗi, cho mình biết bạn đang chat hay tạo đề và app báo gì.' :

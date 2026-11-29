@@ -348,3 +348,14 @@ test('ordered local navigation retains each requested view', () => {
     {id:'SET_VIEW',args:{view:'paper'}},{id:'SET_VIEW',args:{view:'review'}},
   ]);
 });
+
+test('only a THPT request with custom requirements or attachments needs a MAS plan', () => {
+  for (const format of formats.filter(item => item.available)) {
+    const family = format.id === 'vact' ? 'vact' : 'thpt';
+    const spec = reduceSpec(undefined, {mode: 'request', family, subject: format.subjects[0]}, formats, 'u1');
+    assert.equal(paramsForSpec(spec, formats, []).params?.prepareWithMas, undefined, format.id);
+    const withNotes = {...spec, requirements: 'Chỉ dùng chủ đề đã nêu.'};
+    assert.equal(paramsForSpec(withNotes, formats, []).params?.prepareWithMas,
+      family === 'thpt' ? true : undefined, format.id);
+  }
+});

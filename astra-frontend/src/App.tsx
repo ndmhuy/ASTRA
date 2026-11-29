@@ -382,7 +382,7 @@ export const App: React.FC = () => {
         answer(supportReply(support, {
           session, live: live?.current, liveUnavailable: refreshState && !live?.current, connection,
           editor: Boolean(editor), pending: isPending, confirmInChat,
-          itemRunning: Boolean(questionPending), openSetup: showQuickModal || !!session?.intake?.visible,
+          itemRunning: Boolean(questionPending), openSetup: showQuickModal,
           canApprove: store.canApprove(id), formats: catalogFormats,
         }));
         return;

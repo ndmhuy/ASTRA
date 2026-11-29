@@ -10,6 +10,28 @@ from exam_baseline.ui.errors import UiError
 
 ACTIVE = frozenset({"queued", "running", "pausing", "resuming", "retrying"})
 RESTING = frozenset({"paused", "interrupted", "cancelled", "failed"})
+MAS_INPUT_ERRORS = frozenset(
+    {
+        "mas_plan_blocked",
+        "mas_plan_incompatible",
+        "mas_matrix_conflict",
+        "mas_matrix_format",
+        "mas_document_original_missing",
+        "document_not_found",
+        "invalid_document",
+        "mas_file_count_limit",
+        "mas_file_bytes_limit",
+        "mas_total_bytes_limit",
+        "mas_instruction_limit",
+    }
+)
+
+
+def _mas_input_error(job):
+    error = job.get("error") or {}
+    if job.get("request", {}).get("prepareWithMas") and error.get("code") in MAS_INPUT_ERRORS:
+        return error
+    return None
 
 
 class ExecutionLost(asyncio.CancelledError):
@@ -32,7 +54,8 @@ class GenerationState:
             "completedOperations": job.get("completedOperations", len(job.get("checkpoints", {}))),
             "resumeAvailable": job["status"] in RESTING
             and job.get("checkpointVersion") == POLICY["checkpointVersion"]
-            and (job.get("error") or {}).get("code") != "checkpoint_incompatible",
+            and (job.get("error") or {}).get("code") != "checkpoint_incompatible"
+            and _mas_input_error(job) is None,
             "retry": job.get("retry"),
             "retryNotBefore": job.get("retryNotBefore", 0),
         }
@@ -164,6 +187,8 @@ class GenerationState:
             elif operation in {"resume", "retry"}:
                 if job["status"] not in RESTING:
                     return job, False
+                if (error := _mas_input_error(job)) is not None:
+                    raise UiError(error["code"], error["message"], 422, error.get("details"))
                 original_hash = db.execute(
                     "SELECT request_hash FROM jobs WHERE id=?", (job_id,)
                 ).fetchone()[0]

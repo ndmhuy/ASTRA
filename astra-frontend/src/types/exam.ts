@@ -176,6 +176,7 @@ export interface WebResearchResult {
 }
 
 export interface ExamRequestParams {
+  prepareWithMas?: boolean;
   subject: Subject; grade: number; examType: ExamType; durationMinutes: number;
   itemCount: number; prompt: string; uploadedFiles: string[];
   formatId?: string; formatVersion?: string; clientRequestId?: string;

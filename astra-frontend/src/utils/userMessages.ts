@@ -68,6 +68,7 @@ export function formatVisualWarning(code: string): string {
 export function formatProgressStatus(message?: string): string {
   const raw = (message || '').trim();
   if (!raw) return '';
+  if (raw === 'planning') return 'Đang lập kế hoạch đề';
   const match = raw.match(/^(rag|composer|illustrator|solver|reviewer)(?:\s*\/\s*([^/]+?))?(?:\s*\/\s*revision\s*(\d+))?$/i);
   if (!match) return raw;
   const role = match[1].toLowerCase();

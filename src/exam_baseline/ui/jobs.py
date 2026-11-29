@@ -64,6 +64,7 @@ from exam_baseline.ui.adjacent_workflow import (
 from exam_baseline.ui.contracts import (
     AdjacentGenerateRequest,
     ExamGenerateRequest,
+    GenerateRequest,
     QuestionApprovalRequest,
     SubjectGenerateRequest,
 )
@@ -71,6 +72,7 @@ from exam_baseline.ui.demo import regenerate_demo_question, run_demo_job
 from exam_baseline.ui.errors import UiError
 from exam_baseline.ui.exam_source import SOURCE_NAME
 from exam_baseline.ui.generation_state import POLICY, GenerationState
+from exam_baseline.ui.mas_planning import prepare_thpt_plan
 from exam_baseline.ui.preview import PreviewService
 from exam_baseline.ui.storage import ACTIVE_GENERATION, EXAM_VERSION_FIELDS, JobStore
 from exam_baseline.ui.student_export import export_student_document
@@ -615,13 +617,38 @@ class JobManager:
             request.reference_material.extend(references)
         return request, matrix
 
-    async def start(self, payload: ExamGenerateRequest, key: str, workspace_id: str | None = None):
-        request, matrix = await asyncio.to_thread(self.resolve, payload)
+    async def start(
+        self,
+        payload: ExamGenerateRequest,
+        key: str,
+        workspace_id: str | None = None,
+        *,
+        prepare_with_mas: bool = False,
+    ):
+        prepare_with_mas = prepare_with_mas and not self.settings.demo_mode
+        original = payload.model_dump()
+        if prepare_with_mas:
+            if (
+                not isinstance(payload, (GenerateRequest, SubjectGenerateRequest))
+                or getattr(payload, "slots", None) is not None
+            ):
+                raise UiError(
+                    "mas_unsupported_format", "Luồng lập kế hoạch này hỗ trợ các mẫu THPT.", 422
+                )
+            original["prepareWithMas"] = True
+            # The MAS plan supplies the focused topics before RAG resolves evidence.
+            request, matrix = await asyncio.to_thread(
+                self.resolve, payload.model_copy(update={"prompt": ""})
+            )
+            if payload.prompt:
+                request.requirements.append(payload.prompt)
+        else:
+            request, matrix = await asyncio.to_thread(self.resolve, payload)
         return self._queue_generation(
             key,
-            fingerprint(payload.model_dump()),
+            fingerprint(original),
             workspace_id,
-            request=payload.model_dump(),
+            request=original,
             nativeRequest=request.model_dump(),
             matrix=matrix,
         )
@@ -751,6 +778,33 @@ class JobManager:
         try:
             async with self.capacity:
                 job = self._active_generation(job_id)
+                if job.get("request", {}).get("prepareWithMas") and not job.get("masPlan"):
+                    job["status"] = "running"
+                    job["progress"].update(
+                        stage=1,
+                        stageName="planning",
+                        percent=5,
+                        statusMessage="Đang lập kế hoạch theo yêu cầu và tài liệu.",
+                    )
+                    self._save_generation(job)
+                    async with self.provider_scope() as providers:
+                        provider = GenerationProvider(
+                            providers["composer"], lambda: self._active_generation(job_id)
+                        )
+                        native_type = SubjectRequest if _subject_id(job) else Request
+                        native, plan = await prepare_thpt_plan(
+                            self.root,
+                            job["request"],
+                            native_type.model_validate(job["nativeRequest"]),
+                            provider,
+                        )
+                    job = self._active_generation(job_id)
+                    job.update(
+                        nativeRequest=native.model_dump(),
+                        matrix=None if _subject_id(job) else retrieval_matrix(native),
+                        masPlan=plan,
+                    )
+                    self._save_generation(job)
                 previous = job.get("resumedFrom")
                 prior_attempts = []
                 while previous:

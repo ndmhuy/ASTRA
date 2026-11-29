@@ -79,7 +79,10 @@ export function paramsForSpec(spec:Intake|undefined,formats:ExamFormat[],documen
   if(spec?.documentIds?.some(id=>!documents.some(doc=>doc.id===id)))return {error:'Tài liệu đã chọn không còn gắn với đề này. Hãy chọn lại nguồn.'};
   if(spec?.sourcePreference==='attachments'&&!selected.length)return {error:'Yêu cầu chỉ dùng tài liệu đính kèm đang có hiệu lực. Hãy chọn tài liệu trước khi tạo đề.'};
   const params=buildParamsFromDraft(draft,formats,selected.map(doc=>doc.id));
-  return params?{params}:{error:'Mẫu đề chưa khả dụng.'};
+  if (!params) return {error:'Mẫu đề chưa khả dụng.'};
+  const needsPlan = params.examType === 'THPT_STANDARD' &&
+    (draft.topic.trim() || draft.difficulty.trim() || draft.extraNotes.trim() || selected.length > 0);
+  return {params: needsPlan ? {...params, prepareWithMas: true} : params};
 }
 
 export function specSummary(spec:Intake|undefined):string[] {

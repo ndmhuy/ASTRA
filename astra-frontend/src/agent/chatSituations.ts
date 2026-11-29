@@ -25,6 +25,13 @@ export function chatSupport(message: string): ChatSupport | undefined {
   const text = situationText(message);
   const type = situations.get(text);
   if (type) return { type };
+  // Keep these read-only patterns anchored so commands in a longer turn still reach the planner.
+  if (/^(?:(?:gio|bay gio|tiep theo|den day|toi day) )?(?:(?:minh|toi|tao|em) )?(?:nen |can |phai )?lam (?:gi|sao|the nao)(?: tiep| nua| day| bay gio)?$/.test(text)) {
+    return { type: 'next_step' };
+  }
+  if (/^(?:(?:de(?: nay)?|no|astra) )?(?:(?:dang|bi) )?(?:ket|mac|vung|loi) (?:o )?(?:buoc|khau|cho) nao(?: roi| vay| the)?$/.test(text)) {
+    return { type: 'generation_error' };
+  }
   const quantity = /^([1-9]\d{0,2}) (cau|phut)$/.exec(text);
   if (quantity) return { type: quantity[2] === 'cau' ? 'bare_count' : 'bare_minutes', value: Number(quantity[1]) };
 }

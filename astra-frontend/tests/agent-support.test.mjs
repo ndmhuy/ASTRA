@@ -75,3 +75,26 @@ test('export, attachment and local key advice uses actual readiness and product 
   assert.match(reply('Nhập key rồi làm gì'), /chưa đọc được trạng thái/);
   assert.match(reply('Nhập key rồi làm gì', {connection: {configured: true, verified: false}}), /đã lưu kết nối AI/);
 });
+
+test('next-step guidance prioritizes the running job and preserves a planning error', () => {
+  const message = 'Giờ làm gì tiếp?';
+  const configured = {...session, intake: {formatId: 'thpt-physics', visible: true}};
+  const confirm = {session: configured, pending: true, confirmInChat: 'Xác nhận tạo đề'};
+  assert.match(reply(message, confirm), /Nhắn “Xác nhận tạo đề”/);
+  assert.doesNotMatch(reply(message, {session: configured}), /đang mở cấu hình/);
+  const planning = reply(message, {...confirm, live: {...live, stage: 'planning'}});
+  assert.match(planning, /Đang lập kế hoạch đề/);
+  assert.doesNotMatch(planning, /Xác nhận tạo đề/);
+  const error = 'Hãy đính kèm lại tệp gốc để lập kế hoạch.';
+  assert.match(reply(message, {
+    session: {...session, errorCode: 'mas_document_original_missing', error},
+    live: {...live, lifecycle: 'failed', errorCode: 'mas_document_original_missing'},
+  }), /đính kèm lại tệp gốc/);
+});
+
+test('new ways of asking for a next step or a blocker stay local and read-only', () => {
+  assert.equal(chatSupport('Giờ tao nên làm gì tiếp?')?.type, 'next_step');
+  assert.equal(chatSupport('Đề này đang kẹt ở khâu nào vậy?')?.type, 'generation_error');
+  assert.equal(chatSupport('Giờ cần làm gì, rồi tạm dừng đề luôn'), undefined);
+  assert.equal(chatSupport('Nếu đề mắc bước nào thì thử lại'), undefined);
+});
