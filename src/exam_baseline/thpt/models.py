@@ -1,7 +1,7 @@
 """An explicit per-question blueprint; cognitive levels are not inferred from difficulty."""
 
 import re
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic import Field, ValidationInfo, field_validator, model_validator
 
@@ -194,6 +194,18 @@ class Solution(Model):
             if question and self.question_id.startswith("P3-"):
                 verify_final(self.calculation, question["stem"], self.answer)
         return self
+
+
+class SingleAnswerSolution(Solution):
+    # Hide the inherited P2-only field from native P1/P3 schemas, retaining shared validators.
+    statement_solutions: ClassVar[list[P2StatementSolve]] = []
+
+    @model_validator(mode="before")
+    @classmethod
+    def legacy_empty_statements(cls, value):
+        if isinstance(value, dict) and value.get("statement_solutions") == []:
+            return {name: item for name, item in value.items() if name != "statement_solutions"}
+        return value
 
 
 class P2Solution(Solution):

@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from exam_baseline.core.contracts import Completion
 from exam_baseline.core.numerics import Calculation
 from exam_baseline.thpt.agents import ComposerAgent, SectionSolverAgent
+from exam_baseline.thpt.models import SingleAnswerSolution
 from exam_baseline.thpt.rendering import student_view
 from exam_baseline.thpt.runtime import ContractError
 from tests.thpt.test_generation import question, request
@@ -137,3 +138,42 @@ def test_targeted_p3_correction_updates_trace_and_answer_together(bad_trace, sta
         assert response.questions[2].calculation.exact() == 9
         assert all(q.model_dump() == rows[i] for i, q in enumerate(response.questions) if i != 2)
     assert len(provider.calls) == 2
+
+
+@pytest.mark.parametrize("index", [0, -1])
+def test_p1_p3_wire_schema_does_not_advertise_p2_fields(index):
+    data = {"questions": student_view([question(request().slots[index])])}
+    schema = SectionSolverAgent().contract(data).model_json_schema()
+    encoded = json.dumps(schema)
+    assert "statement_solutions" not in encoded
+    assert "P2StatementSolve" not in encoded
+    assert "PolynomialComparison" not in encoded
+    with pytest.raises(ValidationError):
+        SingleAnswerSolution(
+            question_id=data["questions"][0]["id"],
+            answer="1",
+            reasoning="Independent.",
+            status="solved",
+            label="a",
+        )
+    solved = SingleAnswerSolution.model_validate(
+        dict(
+            question_id=data["questions"][0]["id"],
+            answer="1",
+            reasoning="Independent.",
+            status="solved",
+            statement_solutions=[],
+        )
+    )
+    assert "statement_solutions" not in solved.model_dump()
+
+
+def test_symbolic_numeric_step_names_are_reported_without_arbitrary_substitution():
+    with pytest.raises(ValidationError, match="Unbound calculation variable 't'"):
+        Calculation(steps=[dict(name="primitive", expression="4*t**2+t")], expression="39")
+    correct = Calculation(
+        inputs={"a": "0", "b": "3"},
+        steps=[dict(name="distance", expression="(4*b**2+b)-(4*a**2+a)", claimed_exact="39")],
+        expression="distance",
+    )
+    assert correct.exact() == 39

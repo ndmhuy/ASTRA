@@ -71,3 +71,8 @@ tool không tự thay đáp án hoặc chấp nhận một chứng cứ còn sai
 Solver phải trả `status` riêng trong từng `entries[i]`, không ở gốc phản hồi.
 Lượt hiệu chỉnh nhận schema trạng thái và danh sách ID yêu cầu; không tự điền `solved`
 cho trường bị thiếu. Sau giới hạn hiệu chỉnh, phản hồi vẫn sai bị từ chối như trước.
+
+Schema Solver P1/P3 không quảng bá các trường/định nghĩa P2. Trường `label` và
+`method` chỉ thuộc từng ý trong `statement_solutions` của P2. Biểu thức nguyên hàm
+còn biến nằm trong lời giải; chứng cứ số phải thay các cận số chính xác. Biến chưa
+được gán bị báo tên cụ thể và bị từ chối, không tự thay giá trị giả để vượt kiểm tra.

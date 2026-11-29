@@ -2,6 +2,7 @@
 
 import json
 from copy import deepcopy
+from typing import get_args
 
 from pydantic import BaseModel, Field, ValidationError, create_model
 
@@ -16,6 +17,7 @@ from exam_baseline.thpt.models import (
     Review,
     Section,
     ShortAnswerSection,
+    SingleAnswerSolution,
     SingleQuestionSolutions,
     Solution,
     Solutions,
@@ -352,6 +354,14 @@ The server places and draws all signs, arrows and lines."""
         return super().contract(data)
 
 
+def solver_entry_type(data):
+    if all(q["id"].startswith("P2-") for q in data["questions"]):
+        return P2Solution
+    if not any(q["id"].startswith("P2-") for q in data["questions"]):
+        return SingleAnswerSolution
+    return Solution
+
+
 class SolverAgent(Agent):
     role = "solver"
     response = Solutions
@@ -360,10 +370,15 @@ The root JSON object has only entries. EVERY entry must contain its OWN status, 
 that question's independent reasoning: solved, ambiguous or unsolvable. Never put status
 at the root, and never omit entry statuses even if all questions share one status.
 You do not receive Composer answers. For P1 return one option letter (A, B, C, or D) in answer.
-For P2 handle labels a,b,c,d in order. Legacy schemas without statement_solutions
-use a labeled verdict for every statement with detailed reasoning; no preset verdict pattern.
-When statement_solutions is in output_schema, return ordered labels a,b,c,d. For each,
-method describes only the mathematical reduction: no Đúng/Sai/true/false verdict words.
+For P1 and P3 use reasoning, answer, status and optional calculation, never label,
+method or statement_solutions. A symbolic primitive belongs in reasoning, not in an
+executable Calculation step: every name there must already have an exact numeric value.
+For question IDs starting P2 ONLY, handle labels a,b,c,d in order.
+Legacy schemas without statement_solutions use a labeled verdict for every statement
+with detailed reasoning; no preset verdict pattern.
+Only for question IDs starting P2 with statement_solutions in output_schema,
+return labels a,b,c,d. For each, method describes only the mathematical reduction:
+no Đúng/Sai/true/false verdict words.
 For numeric checks use kind=numeric with lhs/rhs Calculation objects and relation eq/ne/lt/le/gt/ge.
 For polynomial identities use kind=polynomial, lhs_coefficients and rhs_coefficients as exact
 number strings in ASCENDING degree order (constant first), and relation=eq. For example,
@@ -400,15 +415,22 @@ Mark ambiguous/unsolvable explicitly; never guess a missing condition."""
         )
         feedback["entry_status_schema"] = Solution.model_json_schema()["properties"]["status"]
         feedback["required_question_ids"] = [q["id"] for q in data["questions"]]
+        entry_type = get_args(self.contract(data).model_fields["entries"].annotation)[0]
+        feedback["entry_allowed_fields"] = list(entry_type.model_json_schema()["properties"])
+        feedback["instruction"] += (
+            " Use ONLY entry_allowed_fields at entry level. P2 label/method belong inside "
+            "statement_solutions only, never on a P1/P3 entry. Symbolic expressions belong "
+            "in reasoning; Calculation steps must use the original numeric givens/bounds."
+        )
         return feedback
 
     def contract(self, data):
-        if self.response is Solutions and all(q["id"].startswith("P2-") for q in data["questions"]):
+        if self.response is Solutions:
             count = len(data["questions"])
             return create_model(
-                "P2Solutions",
+                "NativeSolutions",
                 __base__=Solutions,
-                entries=(list[P2Solution], Field(min_length=count, max_length=count)),
+                entries=(list[solver_entry_type(data)], Field(min_length=count, max_length=count)),
             )
         return SingleQuestionSolutions if len(data["questions"]) == 1 else self.response
 
@@ -419,12 +441,7 @@ class SectionSolverAgent(SolverAgent):
         return create_model(
             "SectionSolutions",
             __base__=Solutions,
-            entries=(
-                list[P2Solution]
-                if all(q["id"].startswith("P2-") for q in data["questions"])
-                else list[Solution],
-                Field(min_length=count, max_length=count),
-            ),
+            entries=(list[solver_entry_type(data)], Field(min_length=count, max_length=count)),
         )
 
 

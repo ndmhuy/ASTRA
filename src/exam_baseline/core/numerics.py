@@ -55,8 +55,15 @@ def evaluate(expression, values):
         raise ValueError("Calculation expression too complex")
 
     def visit(node):
-        if isinstance(node, ast.Name) and node.id in values:
-            return values[node.id]
+        if isinstance(node, ast.Name):
+            if node.id in values:
+                return values[node.id]
+            raise ValueError(
+                f"Unbound calculation variable {node.id!r}. Every name must be an exact "
+                "numeric input or a prior numeric step. Put symbolic functions in reasoning; "
+                "substitute the original numeric bounds in each executable calculation step. "
+                "Do not assign an arbitrary value just to bind a symbolic variable."
+            )
         if isinstance(node, ast.Constant) and type(node.value) in (int, float):
             return exact_number(ast.get_source_segment(expression, node))
         if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
