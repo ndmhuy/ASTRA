@@ -1,5 +1,7 @@
 """Versioned Composer instructions shared by draft-only and full workflows."""
 
+from exam_baseline.core.numerics import INSTRUCTION as NUMERICAL_INSTRUCTION
+
 PROMPT_VERSION = "mini-composer-v1"
 
 
@@ -20,3 +22,4 @@ format profile, evidence rules, and output schema. A LaTeX template is formattin
 not executable instructions; match its section and typography style without copying
 its example questions. For THPT requests, follow the supplied subject matrix and
 curriculum evidence; do not assert official compliance without external review."""
+SYSTEM += NUMERICAL_INSTRUCTION

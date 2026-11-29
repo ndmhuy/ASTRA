@@ -50,6 +50,9 @@ class RepairFixture:
                     dict(
                         question_id=q["id"],
                         status="solved",
+                        calculation=dict(expression=f"{int(q['id'].split('-')[1])}+1")
+                        if q["id"].startswith("P3-")
+                        else None,
                         reasoning="Independent fixture computation.",
                         answer="a: Đúng; b: Đúng; c: Đúng; d: Đúng"
                         if q["id"].startswith("P2")

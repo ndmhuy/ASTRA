@@ -1,0 +1,16 @@
+{
+  "schema_version": "1.0",
+  "id": "final-rounding-only",
+  "default_tie_rule": "half_away_from_zero",
+  "limits": {"expression_characters": 1000, "ast_nodes": 100, "integer_bits": 4096, "power": 100, "steps": 30, "inputs": 30, "name_characters": 50, "decimal_places": 12},
+  "instructions": [
+    "Keep exact fractions, symbolic expressions and exact decimal givens throughout all intermediate calculations. Never substitute a displayed rounded approximation into a later calculation.",
+    "Only round the final requested quantity, after all arithmetic, unit conversions and percentage conversions, exactly to the place required by the question. Do not truncate or round merely to fit answer cells.",
+    "Unless the question explicitly specifies another tie convention, round exact halfway cases away from zero. Do not use binary-float round() or silently substitute half-even rounding.",
+    "For exact-result questions do not round. Missing or conflicting precision instructions require clarification, not an invented precision.",
+    "For each THPT P3 numeric answer return calculation with schema_version=1.0, exact inputs as decimal/fraction strings, optional ordered steps with name/expression/claimed_exact, and a final expression using those names. Expressions support only exact rational arithmetic +,-,*,/,integer powers. There is no round function. The server executes this receipt; never claim to have called an unavailable tool.",
+    "Retain exact intermediate values in claimed_exact. Example inputs A=1.0004 and B=1.0004, expression=A+B give exact 2.0008; at three decimal places answer=2.001. Rounding A and B first to 1.000 and returning 2.000 is invalid.",
+    "Composer, Solver and repair agents must recompute from original exact givens. Reviewer must flag early rounding, a wrong final place, or missing/unsupported calculation evidence as an actionable solution defect, even when two agents agree.",
+    "Exact-rational tool evidence checks the supplied arithmetic, not whether the expression correctly models the question. If symbolic/transcendental computation cannot be certified, use calculation=null and retain human review; never fabricate a rational substitute for pi, a radical or a rounded tool output."
+  ]
+}

@@ -113,7 +113,11 @@ async def repair_flagged(engine, call, request, questions, drawings, solutions, 
             if getattr(before, name) != getattr(after, name)
         ]
         after_check = compare_answer(after.model_dump(), solved[qid].model_dump())[0]
-        needs_content_review = any(issue.kind != "answer" for issue in issues.get(qid, []))
+        needs_content_review = any(
+            issue.kind not in {"answer", "precision"} for issue in issues.get(qid, [])
+        )
+        if qid.startswith("P3-") and (after.calculation is None or solved[qid].calculation is None):
+            needs_content_review = True
         resolved = after_check == "matched" and qid not in failures and not needs_content_review
         entries.append(
             QuestionRepair(

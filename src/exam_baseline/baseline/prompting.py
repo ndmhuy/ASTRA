@@ -4,6 +4,7 @@ from importlib.resources import files
 
 from exam_baseline.core.contracts import AgentInput, CompletionRequest
 from exam_baseline.core.models import GeneratedExam
+from exam_baseline.core.numerics import INSTRUCTION as NUMERICAL_INSTRUCTION
 from exam_baseline.core.profiles import hcm_de11_prompt
 
 
@@ -14,7 +15,7 @@ class PromptBuilder:
         self.version = version
         self.system = (
             files("exam_baseline.resources.prompts").joinpath(f"{version}.txt").read_text("utf-8")
-        )
+        ) + NUMERICAL_INSTRUCTION
         self.schema = GeneratedExam.model_json_schema()
         contract = json.dumps({"system": self.system, "schema": self.schema}, sort_keys=True)
         self.sha256 = hashlib.sha256(contract.encode()).hexdigest()

@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import Field, ValidationInfo, field_validator, model_validator
 
 from exam_baseline.core.models import Identifier, Model, Text
+from exam_baseline.core.numerics import Calculation, verify_final
 from exam_baseline.thpt.content import choice_latex, content_latex
 from exam_baseline.thpt.fonts import DEFAULT_FONT_PROFILE, FontProfile
 from exam_baseline.thpt.short_answers import (
@@ -83,6 +84,7 @@ class Question(Model):
     solution: Text
     answer: str | None = None
     illustration_request: str | None = None
+    calculation: Calculation | None = None
 
     @field_validator("stem", "solution")
     @classmethod
@@ -117,6 +119,8 @@ class Question(Model):
                 raise ValueError(f"P3 answer must fit {MAX_ANSWER_CHARACTERS} characters")
             if info.context and info.context.get("validate_short_answers"):
                 validate_short_answer_precision(self.stem, self.answer)
+            if self.calculation is not None:
+                verify_final(self.calculation, self.stem, self.answer)
         else:
             raise ValueError("unknown question ID")
         return self
@@ -169,6 +173,17 @@ class Solution(Model):
     reasoning: Text
     answer: Text
     status: Literal["solved", "ambiguous", "unsolvable"]
+    calculation: Calculation | None = None
+
+    @model_validator(mode="after")
+    def final_rounding(self, info: ValidationInfo):
+        if self.calculation is not None and self.status == "solved" and info.context:
+            question = next(
+                (q for q in info.context.get("questions", []) if q["id"] == self.question_id), None
+            )
+            if question and self.question_id.startswith("P3-"):
+                verify_final(self.calculation, question["stem"], self.answer)
+        return self
 
 
 class Solutions(Model):
@@ -181,7 +196,7 @@ class SingleQuestionSolutions(Solutions):
 
 class QuestionReviewIssue(Model):
     question_id: Identifier
-    kind: Literal["answer", "options", "ambiguity", "solution", "scope"]
+    kind: Literal["answer", "options", "ambiguity", "solution", "scope", "precision"]
     message: Text
 
 

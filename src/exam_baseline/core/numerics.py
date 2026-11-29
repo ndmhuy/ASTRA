@@ -1,0 +1,145 @@
+"""Versioned numerical contract and exact arithmetic; rounding is a final operation."""
+
+import ast
+import json
+import re
+from fractions import Fraction
+from importlib.resources import files
+
+from pydantic import Field, model_validator
+
+from exam_baseline.core.models import Model
+
+POLICY = json.loads(
+    files("exam_baseline.resources.contracts")
+    .joinpath("numerical_precision_v1.json")
+    .read_text("utf-8")
+)
+LIMITS = POLICY["limits"]
+INSTRUCTION = f"\nNumerical contract {POLICY['id']}/{POLICY['schema_version']}:\n" + "\n".join(
+    POLICY["instructions"]
+)
+
+
+def exact_number(value: str) -> Fraction:
+    if (
+        not isinstance(value, str)
+        or len(value) > LIMITS["expression_characters"]
+        or not re.fullmatch(r"-?\d+(?:\.\d+)?(?:/-?\d+)?", value)
+    ):
+        raise ValueError("Exact numbers must be decimal/fraction strings, never floats")
+    try:
+        return bounded(Fraction(value))
+    except (ValueError, ZeroDivisionError) as exc:
+        raise ValueError("Invalid exact number") from exc
+
+
+def bounded(value):
+    if max(value.numerator.bit_length(), value.denominator.bit_length()) > LIMITS["integer_bits"]:
+        raise ValueError("Exact arithmetic exceeds the numerical contract budget")
+    return value
+
+
+def evaluate(expression, values):
+    if len(expression) > LIMITS["expression_characters"]:
+        raise ValueError("Calculation expression too long")
+    try:
+        tree = ast.parse(expression, mode="eval")
+    except (SyntaxError, RecursionError) as exc:
+        raise ValueError("Unsupported exact arithmetic expression") from exc
+    if len(list(ast.walk(tree))) > LIMITS["ast_nodes"]:
+        raise ValueError("Calculation expression too complex")
+
+    def visit(node):
+        if isinstance(node, ast.Name) and node.id in values:
+            return values[node.id]
+        if isinstance(node, ast.Constant) and type(node.value) in (int, float):
+            return exact_number(ast.get_source_segment(expression, node))
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
+            return -visit(node.operand) if isinstance(node.op, ast.USub) else visit(node.operand)
+        if isinstance(node, ast.BinOp):
+            left, right = visit(node.left), visit(node.right)
+            if isinstance(node.op, ast.Add):
+                result = left + right
+            elif isinstance(node.op, ast.Sub):
+                result = left - right
+            elif isinstance(node.op, ast.Mult):
+                result = left * right
+            elif isinstance(node.op, ast.Div):
+                if not right:
+                    raise ValueError("Division by zero")
+                result = left / right
+            elif isinstance(node.op, ast.Pow) and right.denominator == 1:
+                if abs(right) > LIMITS["power"] or (not left and right < 0):
+                    raise ValueError("Unsupported exact power")
+                result = left**right.numerator
+            else:
+                raise ValueError("Unsupported exact arithmetic operation")
+            return bounded(result)
+        raise ValueError(
+            "Only exact rational arithmetic is supported; rounding calls are forbidden"
+        )
+
+    return visit(tree.body)
+
+
+class CalculationStep(Model):
+    name: str = Field(pattern=r"^[A-Za-z][A-Za-z0-9_]*$", max_length=LIMITS["name_characters"])
+    expression: str = Field(min_length=1, max_length=LIMITS["expression_characters"])
+    claimed_exact: str | None = None
+
+
+class Calculation(Model):
+    schema_version: str = Field(default="1.0", pattern=r"^1\.0$")
+    inputs: dict[str, str] = Field(default_factory=dict, max_length=LIMITS["inputs"])
+    steps: list[CalculationStep] = Field(default_factory=list, max_length=LIMITS["steps"])
+    expression: str = Field(min_length=1, max_length=LIMITS["expression_characters"])
+
+    def exact(self):
+        values = {name: exact_number(value) for name, value in self.inputs.items()}
+        for step in self.steps:
+            if step.name in values:
+                raise ValueError("Calculation cannot overwrite an exact input or step")
+            result = evaluate(step.expression, values)
+            if step.claimed_exact is not None and exact_number(step.claimed_exact) != result:
+                raise ValueError("Intermediate value was rounded or calculated incorrectly")
+            values[step.name] = result
+        return evaluate(self.expression, values)
+
+    @model_validator(mode="after")
+    def valid_exact_trace(self):
+        self.exact()
+        return self
+
+
+def finalize(value: Fraction, places: int | None) -> str:
+    """School rounding, including negative ties, using integer arithmetic only."""
+    if places is None:
+        denominator = value.denominator
+        for factor in (2, 5):
+            while denominator % factor == 0:
+                denominator //= factor
+        if denominator != 1:
+            raise ValueError("Exact result is nonterminating; cannot invent a decimal answer")
+        for digits in range(LIMITS["decimal_places"] + 1):
+            if (value * 10**digits).denominator == 1:
+                return finalize(value, digits)
+        raise ValueError("Exact decimal exceeds tool precision budget")
+    if type(places) is not int or abs(places) > LIMITS["decimal_places"]:
+        raise ValueError("Unsupported final rounding place")
+    scale = Fraction(10) ** places
+    quotient, remainder = divmod(abs(value * scale).numerator, abs(value * scale).denominator)
+    rounded = quotient + (2 * remainder >= abs(value * scale).denominator)
+    sign = "-" if value < 0 and rounded else ""
+    if places <= 0:
+        return sign + str(rounded * 10 ** (-places))
+    whole, fraction = divmod(rounded, 10**places)
+    return f"{sign}{whole},{fraction:0{places}d}"
+
+
+def verify_final(calculation: Calculation, stem: str, answer: str) -> None:
+    from exam_baseline.thpt.short_answers import rounding_places
+
+    result = finalize(calculation.exact(), rounding_places(stem))
+    if exact_number(answer.replace(",", ".")) != exact_number(result.replace(",", ".")):
+        raise ValueError("Answer differs from exact calculation rounded only at the final step")
