@@ -62,6 +62,7 @@ def observe(base):
             "Tạo đề": "practice",
             "Tạo đề SAT Math 14 câu 35 phút, chủ đề phép tính tỷ lệ": "practice_complete",
             "Tôi muốn tạo đề “Toán THPT”": "confirm_once",
+            "tao muốn tạo đề toán": "confirm_once",
             'Tôi muốn tạo đề "Địa Lý THPT"': "manual_start",
             'Tôi muốn tạo đề " "': "template_extras",
         }
@@ -264,7 +265,7 @@ def observe(base):
                 composer.press("Enter")
                 expect(page.get_by_text(expected, exact=False).last).to_be_visible(timeout=10000)
 
-            config_card = page.get_by_role("region", name="Cấu hình đề thi từ yêu cầu")
+            config_card = page.locator(".chat-config-body")
             if story in {"confirm_once", "manual_start"}:
                 expected_count, expected_minutes = (22, 90) if story == "confirm_once" else (28, 50)
                 title = "Toán THPT" if story == "confirm_once" else "Địa Lý THPT"
@@ -332,6 +333,8 @@ def observe(base):
                 reply = page.locator(".chat-message-row.is-assistant").last.inner_text()
                 assert "bao nhiêu câu" not in reply
                 send("25", "Nhắn “Xác nhận tạo đề”")
+                expect(page.get_by_role("region", name="Thao tác chờ xác nhận")).to_have_count(0)
+                expect(config_card).to_have_count(0)
                 assert not submitted
                 send("Tạo luôn", "Yêu cầu soạn đề luyện tập đã được nhận")
                 assert len(submitted) == 1
@@ -359,6 +362,7 @@ def observe(base):
                 composer.press("Enter")
             if story:
                 expect(page.get_by_role("dialog")).to_have_count(0)
+                expect(config_card).to_have_count(0)
             elif subject:
                 formats = page.request.get(f"{base}/api/exam-formats").json()["formats"]
                 selected = next(item for item in formats if subject in item["subjects"])

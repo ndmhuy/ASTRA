@@ -24,7 +24,7 @@ import { AstraLogo } from './components/AstraLogo';
 import { QuickPresetModal } from './components/QuickPresetModal';
 import { WorkspaceLayout } from './components/Workspace/WorkspaceLayout';
 import { ChatHistory } from './components/Workspace/ChatPane/ChatHistory';
-import { ChatConfigCard } from './components/Workspace/ChatPane/ChatConfigCard';
+import { PendingChatAction } from './components/Workspace/ChatPane/PendingChatAction';
 import { ModernChatBar } from './components/Workspace/ChatPane/ModernChatBar';
 import { CanvasHeader } from './components/Workspace/LiveCanvas/CanvasHeader';
 import { ExamPaperView, type ExamCanvasViewMode, type ExamPaperControls } from './components/Workspace/LiveCanvas/ExamPaperView';
@@ -102,9 +102,6 @@ export const App: React.FC = () => {
   const runtimeRef = useRef<Runtime | null>(null);
   const [chatPending, setChatPending] = useState(false);
   const [catalogFormats, setCatalogFormats] = useState<ExamFormat[]>([]);
-  const chatDrafts = useMemo(() => Object.fromEntries(sessions.map(session => [session.id,
-    session.status === 'draft' && !session.generationStopped && !session.intake?.requestGeneration
-      ? specDraft(session.intake, catalogFormats) : undefined])), [sessions, catalogFormats]);
   const [pendingActionMeta, setPendingActionMeta] = useState<{ workspaceId: string; label: string; confirmLabel?: string } | null>(null);
   const [configureFormatId, setConfigureFormatId] = useState<string | undefined>(undefined);
   const setPendingConfirmation = useCallback(
@@ -348,7 +345,9 @@ export const App: React.FC = () => {
     const actual = prepared.bindingNow?.() ?? runtimeRef.current!.binding();
     if (prepared.expires < Date.now() || prepared.binding !== actual || (prepared.generation && (editor || showQuickModal))) {
       setPendingConfirmation(null);
-      return failure('Xác nhận đã hết hiệu lực hoặc cấu hình đã đổi. Nhắn “Soạn đề” để mình kiểm tra lại thông số.');
+      return failure(prepared.generation
+        ? 'Xác nhận tạo đề đã hết hiệu lực hoặc cấu hình đã đổi. Nhắn “Soạn đề” để xem lại.'
+        : 'Xác nhận đã hết hiệu lực hoặc đề/cấu hình đã đổi.');
     }
     if (prepared.generation && message !== undefined) {
       if (prepared.generation.requiresPresetConsent && consent !== 'preset') {
@@ -1578,8 +1577,8 @@ export const App: React.FC = () => {
               <>
                 <div className="studio-chat-heading"><div><span className="studio-kicker">KHÔNG GIAN SOẠN ĐỀ</span><h2>Cùng soạn đề</h2></div></div>
                 <div className="session-context"><strong>{active.mode === 'template' ? active.meta?.title ?? active.title : active.title}</strong></div>
-                {(!active.generationId && !active.generationStopped && active.status === 'draft' && !chatDrafts[active.id]) && <div className="session-create-action">
-                  <button type="button" className="button-primary" disabled={chatPending} onClick={() => { cancelTurn(); setAgentSelection(undefined); setConfigureFormatId(active.intake?.formatId); setConfigureId(active.id); setShowQuickModal(true); }}>{active.intake?.requestGeneration ? 'Mở cấu hình' : 'Tạo đề từ yêu cầu'}</button>
+                {(!active.generationId && !active.generationStopped && active.status === 'draft') && <div className="session-create-action">
+                  <button type="button" className="button-primary" disabled={chatPending} onClick={() => { cancelTurn(); setAgentSelection(undefined); setConfigureFormatId(active.intake?.formatId); setConfigureId(active.id); setShowQuickModal(true); }}>{active.intake?.formatId || active.intake?.requestGeneration ? 'Mở cấu hình' : 'Tạo đề từ yêu cầu'}</button>
                 </div>}
                 {undoConflict?.id === active.id && <div className="editor-error-box" role="alert">
                   <strong>Có xung đột khi hoàn tác. Hãy kiểm tra câu hỏi và ngữ liệu chung.</strong>
@@ -1592,46 +1591,19 @@ export const App: React.FC = () => {
                 </div>}
                 <ChatHistory messages={messages} onSuggestion={value => store.setDraft(active.id, value)} onEditMessage={message => store.setDraft(active.id, message.content)} onRetractMessage={message => { cancelTurn(); store.retractMessage(active.id, message.id); }} onBranchMessage={message => { cancelTurn(); void branchFromMessage(active.id, message); }}
                   currentJobId={active.jobId} undoing={undoing} onUndoChange={sharedId && active.package?.revision ? message => void undoRecordedChange(message) : undefined} />
-                {(chatDrafts[active.id] || pendingActionMeta?.workspaceId === active.id) && (
-                  <ChatConfigCard
-                    draft={chatDrafts[active.id]}
-                    formats={catalogFormats}
+                {pendingActionMeta?.workspaceId === active.id &&
+                  pending.current?.workspaceId === active.id && !pending.current.generation && (
+                  <PendingChatAction
+                    label={pendingActionMeta.label}
+                    confirmLabel={pendingActionMeta.confirmLabel}
                     disabled={chatPending || isGenerating}
-                    pendingAction={pendingActionMeta?.workspaceId === active.id && pending.current?.workspaceId === active.id ? {
-                      label: pendingActionMeta.label,
-                      confirmLabel: pendingActionMeta.confirmLabel,
-                      onConfirm: () => {
-                        void confirmPending()
-                          .then(effect => store.appendMessage(active.id, 'assistant', effect.text));
-                      },
-                      onCancel: () => {
-                        setPendingConfirmation(null);
-                        store.appendMessage(active.id, 'assistant', 'Đã hủy thao tác đang chờ.');
-                      },
-                    } : null}
-                    onChange={patch => {
+                    onConfirm={() => {
+                      void confirmPending().then(effect => store.appendMessage(active.id, 'assistant', effect.text));
+                    }}
+                    onCancel={() => {
                       setPendingConfirmation(null);
-                      if(active.intake)store.setIntake(active.id,patchSpec(active.intake,patch,catalogFormats));
+                      store.appendMessage(active.id, 'assistant', 'Đã hủy thao tác đang chờ.');
                     }}
-                    onGenerate={() => {
-                      const currentDraft = chatDrafts[active.id];
-                      if (!currentDraft) return;
-                      if (pending.current?.workspaceId === active.id && pending.current.generation) {
-                        void confirmPending().then(effect => store.appendMessage(active.id, 'assistant', effect.text));
-                        return;
-                      }
-                      const {params,error:problem} = paramsForSpec(active.intake,catalogFormats,active.inputDocuments??[]);
-                      if (!params) {store.appendMessage(active.id,'assistant',problem??'Cấu hình chưa hợp lệ.');return;}
-                      runManualStart(active.id, () => submitExam(active.id, params));
-                    }}
-                    onOpenModal={() => {
-                      const fmtId = chatDrafts[active.id]?.formatId;
-                      setConfigureFormatId(fmtId);
-                      setConfigureId(active.id);
-                      setAgentSelection(undefined);
-                      setShowQuickModal(true);
-                    }}
-                    onDismiss={() => {setPendingConfirmation(null);if(active.intake)store.setIntake(active.id,{...active.intake,visible:false});}}
                   />
                 )}
               </>
