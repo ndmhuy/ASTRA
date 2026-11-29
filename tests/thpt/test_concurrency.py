@@ -85,15 +85,17 @@ def test_concurrent_sections_keep_order_and_separate_trace_files(tmp_path, limit
     assert len(providers["reviewer"].calls) == 1
     traced = [c for c in report["calls"] if c["role"] == "composer"]
     paths = [c["response_file"] for c in traced]
-    assert len(set(paths)) == 3
+    assert len(set(paths)) == len(paths) == 5
     assert all(c["status"] == "validated" for c in traced)
     assert {json.loads(Path(p).read_text("utf-8"))["questions"][0]["id"] for p in paths} == {
         "P1-1",
         "P2-1",
         "P3-1",
     }
-    ids = [q["id"] for call in providers["solver"].calls for q in call["questions"]]
+    ids = [q["id"] for call in providers["solver"].calls[:3] for q in call["questions"]]
     assert sorted(ids) == sorted(s.id for s in payload.slots)
+    repaired = [q["id"] for call in providers["solver"].calls[3:] for q in call["questions"]]
+    assert sorted(repaired) == sorted(s.id for s in payload.slots if s.part in {"P2", "P3"})
 
 
 def test_repair_context_is_scoped_to_the_current_part():

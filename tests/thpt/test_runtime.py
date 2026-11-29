@@ -90,6 +90,12 @@ def test_targeted_composer_retry_preserves_valid_questions_and_checks_id(wrong_i
         "stem": "Tính $1{,}2+0{,}3$. Làm tròn đến hàng phần mười.",
         "solution": "$1{,}2+0{,}3=1{,}5$.",
         "answer": "1,5",
+        "calculation": {
+            "schema_version": "1.0",
+            "inputs": {},
+            "steps": [],
+            "expression": "1.2+0.3",
+        },
         "id": "P3-1" if wrong_id else "P3-2",
     }
     provider = Responses(
@@ -142,7 +148,9 @@ def test_targeted_composer_retry_preserves_valid_questions_and_checks_id(wrong_i
 )
 def test_p3_checks_precision_and_answer_cells(instruction, answer, valid):
     item = question(request().slots[-1]).model_dump()
-    item.update(stem=f"Tính giá trị của biểu thức. {instruction}", answer=answer)
+    # This test covers the answer-cell and precision-instruction contract only.
+    # Numerical correctness with a receipt is exercised in test_numerical_contract.
+    item.update(stem=f"Tính giá trị của biểu thức. {instruction}", answer=answer, calculation=None)
     packet = {"questions": [item]}
     provider = Responses([json.dumps(packet)] * 2)
     invocation = ComposerAgent().run(provider, {})

@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Check, CheckCircle2, Pencil, RotateCcw } from 'lucide-react';
 import type { QuestionItem } from '../../../types/exam';
 import { getChoiceGridClass } from '../../../utils/choiceLayout.ts';
-import { getPrimaryReviewReason, getQuestionReviewState } from '../../../utils/questionReview.ts';
+import { getPrimaryReviewReason, getQuestionRepairLabel, getQuestionReviewState } from '../../../utils/questionReview.ts';
 import { MathRenderer } from '../../MathRenderer';
 
 interface QuestionCardProps {
@@ -20,6 +20,12 @@ interface QuestionCardProps {
   appearing?: boolean;
   review?: boolean;
 }
+
+const REPAIR_CHANGE_LABELS: Record<string, string> = {
+  stem: 'đề bài', choices: 'phương án', statements: 'các ý đúng/sai',
+  answer: 'đáp án', solution: 'lời giải', illustration_request: 'yêu cầu hình',
+  calculation: 'phép tính chính xác',
+};
 
 function formatApprovalTime(value?: string): string {
   if (!value) return '';
@@ -296,6 +302,22 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
             )}
           </summary>
           <div className="review-content">
+            {question.repair && (
+              <details className="review-secondary-notes" open>
+                <summary>{getQuestionRepairLabel(question)}</summary>
+                <p>{question.repair.reason}</p>
+                <p><strong>Khóa trước sửa:</strong> {question.repair.before.answer || question.repair.before.statements.map(s => s.answer ? 'Đúng' : 'Sai').join(' / ')} · <strong>Solver:</strong> {question.repair.beforeSolverKey || 'Chưa có kết quả hợp lệ'}</p>
+                <p><strong>Khóa sau lượt sửa:</strong> {question.repair.after.answer || question.repair.after.statements.map(s => s.answer ? 'Đúng' : 'Sai').join(' / ')} · <strong>Solver:</strong> {question.repair.afterSolverKey || 'Chưa có kết quả hợp lệ'}</p>
+                <p><strong>Đã thay đổi:</strong> {question.repair.changedFields.map(field => REPAIR_CHANGE_LABELS[field] || field).join(', ') || 'giữ nguyên nội dung'}</p>
+                <details>
+                  <summary>Xem nội dung trước sửa</summary>
+                  <MathRenderer content={question.repair.before.stem} />
+                  {Object.entries(question.repair.before.choices).map(([label, text]) => <p key={label}><strong>{label}.</strong> <MathRenderer content={text || ''} /></p>)}
+                  {question.repair.before.statements.map((statement, i) => <p key={i}><strong>{'abcd'[i]})</strong> <MathRenderer content={statement.text} /></p>)}
+                  <MathRenderer content={question.repair.before.solution} />
+                </details>
+              </details>
+            )}
             <p><strong>{matched ? 'Đáp án' : 'Đáp án dự kiến'}:</strong> {question.writerKey || question.key}</p>
             {question.solverKey && <p><strong>Giải độc lập:</strong> {question.solverKey}</p>}
             {!matched && <p>{getPrimaryReviewReason(question)}</p>}

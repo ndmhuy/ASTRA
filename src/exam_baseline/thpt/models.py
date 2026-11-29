@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import Field, ValidationInfo, field_validator, model_validator
 
 from exam_baseline.core.models import Identifier, Model, Text
+from exam_baseline.core.numerics import Calculation, verify_final
 from exam_baseline.thpt.content import choice_latex, content_latex
 from exam_baseline.thpt.fonts import DEFAULT_FONT_PROFILE, FontProfile
 from exam_baseline.thpt.short_answers import (
@@ -83,6 +84,7 @@ class Question(Model):
     solution: Text
     answer: str | None = None
     illustration_request: str | None = None
+    calculation: Calculation | None = None
 
     @field_validator("stem", "solution")
     @classmethod
@@ -117,6 +119,8 @@ class Question(Model):
                 raise ValueError(f"P3 answer must fit {MAX_ANSWER_CHARACTERS} characters")
             if info.context and info.context.get("validate_short_answers"):
                 validate_short_answer_precision(self.stem, self.answer)
+            if self.calculation is not None:
+                verify_final(self.calculation, self.stem, self.answer)
         else:
             raise ValueError("unknown question ID")
         return self
@@ -169,6 +173,17 @@ class Solution(Model):
     reasoning: Text
     answer: Text
     status: Literal["solved", "ambiguous", "unsolvable"]
+    calculation: Calculation | None = None
+
+    @model_validator(mode="after")
+    def final_rounding(self, info: ValidationInfo):
+        if self.calculation is not None and self.status == "solved" and info.context:
+            question = next(
+                (q for q in info.context.get("questions", []) if q["id"] == self.question_id), None
+            )
+            if question and self.question_id.startswith("P3-"):
+                verify_final(self.calculation, question["stem"], self.answer)
+        return self
 
 
 class Solutions(Model):
@@ -179,13 +194,52 @@ class SingleQuestionSolutions(Solutions):
     entries: list[Solution] = Field(min_length=1, max_length=1)
 
 
+class QuestionReviewIssue(Model):
+    question_id: Identifier
+    kind: Literal["answer", "options", "ambiguity", "solution", "scope", "precision"]
+    message: Text
+
+
 class Review(Model):
     decision: Literal["approved", "needs_revision"]
     checked_ids: list[str] = Field(min_length=22, max_length=22)
     issues: list[Text] = Field(default_factory=list)
+    question_issues: list[QuestionReviewIssue] = Field(default_factory=list)
 
     @model_validator(mode="after")
     def consistent(self):
         if (self.decision == "needs_revision") != bool(self.issues):
             raise ValueError("needs_revision requires actionable issues; approved requires none")
+        if self.question_issues and self.decision != "needs_revision":
+            raise ValueError("Question issues require needs_revision")
+        if any(issue.question_id not in self.checked_ids for issue in self.question_issues):
+            raise ValueError("Question issues must reference checked IDs")
         return self
+
+
+class QuestionRepair(Model):
+    question_id: Identifier
+    before: Question
+    after: Question
+    before_check: Literal["matched", "mismatched", "needs_recheck"]
+    after_check: Literal["matched", "mismatched", "needs_recheck"]
+    before_solver: Solution | None
+    after_solver: Solution | None
+    changed_fields: list[str]
+    reason: Text
+    status: Literal["changed_matched", "unchanged_matched", "needs_review"]
+    failure: str | None = None
+
+    @model_validator(mode="after")
+    def bound_snapshots(self):
+        if any(q.id != self.question_id for q in (self.before, self.after)) or any(
+            s is not None and s.question_id != self.question_id
+            for s in (self.before_solver, self.after_solver)
+        ):
+            raise ValueError("Repair evidence must belong to the same question")
+        return self
+
+
+class RepairReport(Model):
+    schema_version: Literal["1.0"] = "1.0"
+    questions: list[QuestionRepair] = Field(default_factory=list)

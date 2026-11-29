@@ -6,6 +6,7 @@ from copy import deepcopy
 from pydantic import BaseModel, Field, ValidationError, create_model
 
 from exam_baseline.core.contracts import CompletionRequest, LLMProvider
+from exam_baseline.core.numerics import INSTRUCTION as NUMERICAL_INSTRUCTION
 from exam_baseline.pipeline.runtime import normalize_json
 from exam_baseline.thpt.models import (
     Illustrations,
@@ -38,6 +39,7 @@ Vietnamese prose outside math. Never use event names such as P(Lỗi) in math mo
 NB=nhận biết; TH=thông hiểu; VD=vận dụng; VDC=vận dụng cao. Meet each slot's
 topic, objective and cognitive level; do not merely label an easy question VDC.
 """
+COMMON += NUMERICAL_INSTRUCTION
 
 QUESTION_FORMAT = (
     r"""For THPT question content, use ordinary prose and inline $...$ formulas.
@@ -282,6 +284,29 @@ answer, and private solution agree. For multiple choice, use A/B/C/D exactly.
         )
 
 
+class QuestionRepairAgent(ComposerAgent):
+    instruction = (
+        ComposerAgent.correction_instruction
+        + """
+Recompute the supplied flagged questions; Solver feedback is evidence, not an answer to copy.
+Repair the stem, choices, key and private solution consistently. If the question is already
+valid, retain it. Return only the supplied slots, preserving their IDs and order.
+"""
+    )
+
+    def contract(self, data):
+        base = super().contract(data)
+        count = len(data["slots"])
+        return create_model(
+            "QuestionRepairSection",
+            __base__=base,
+            questions=(
+                base.model_fields["questions"].annotation,
+                Field(min_length=count, max_length=count),
+            ),
+        )
+
+
 class IllustratorAgent(Agent):
     role = "illustrator"
     response = Illustrations
@@ -357,4 +382,10 @@ Compare independent Solver results with Composer's private answers and detailed 
 Any solver disagreement or unsolved/ambiguous result requires needs_revision with actionable issues.
 Also check template content fit and LaTeX content syntax. Do not rewrite the template.
 This review happens exactly once; actionable feedback goes to Composer at most once.
-Human visual inspection is mandatory after any correction."""
+Human visual inspection is mandatory after any correction.
+Put actionable item defects in question_issues with a single question_id, kind and message.
+Do not put positive acknowledgements in issues or question_issues. General feedback without
+an actionable question ID is reserved for the teacher and must not trigger rewriting every item.
+student_latex is the server-rendered document: its immutable template preamble, packages and
+document wrapper are not generated question-content violations. Check the question content.
+"""

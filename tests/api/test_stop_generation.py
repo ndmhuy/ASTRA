@@ -89,7 +89,7 @@ def test_stop_question_regeneration_then_retry_discards_late_reply(tmp_path):
             assert final["revision"] == binding["revision"] + 1 and not final["approved"]
             assert final["questions"][0]["stem"] == "Tính $2+2$ (second)."
             assert final["questions"][1:] == [
-                {**question, "examRevision": final["revision"], "revisionCount": 1}
+                {**question, "examRevision": final["revision"], "revisionCount": 2}
                 for question in original_paper["questions"][1:]
             ]
             assert len(manager.store.list_versions(job)) == 2
@@ -302,7 +302,7 @@ def test_continue_reuses_finished_part_in_same_job_and_rejects_stale_controls(tm
         assert continued.json()["executionVersion"] == 2
         assert client.post(url + "/resume", json={"executionVersion": 1}).json()["jobId"] == new
         assert wait(client, new)["status"] == "completed"
-        assert parts == ["P1", "P2", "P2", "P3"]
+        assert parts == ["P1", "P2", "P2", "P3", "P2", "P3"]
         assert client.get(url + "/status").json()["status"] == "completed"
         assert client.post(url + "/pause", json={"executionVersion": 1}).status_code == 409
         assert len(app.state.ui_jobs.store.list_versions(old)) == 1

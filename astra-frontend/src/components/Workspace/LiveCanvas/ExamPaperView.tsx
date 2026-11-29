@@ -5,6 +5,7 @@ import {
   buildQuestionReviewSummary,
   formatQuestionLabel,
   getPrimaryReviewReason,
+  getQuestionRepairLabel,
 } from '../../../utils/questionReview.ts';
 import { formatVisualWarning } from '../../../utils/userMessages.ts';
 import { CompassDivider, MathDraftingMotif } from '../../AtelierMotifs';
@@ -426,6 +427,19 @@ export const ExamPaperView: React.FC<ExamPaperViewProps> = ({
                   </div>
                 </div>
 
+                {questions.some(question => question.repair) && (
+                  <details className="review-queue-unapproved" open>
+                    <summary>Báo cáo sửa câu bị đánh dấu ({questions.filter(question => question.repair).length} câu)</summary>
+                    <p>Kết quả kiểm tra tự động sau lượt sửa; thầy cô vẫn cần duyệt câu và đề.</p>
+                    <div className="review-queue-chips">
+                      {questions.filter(question => question.repair).map(question => (
+                        <button key={questionNodeKey(question)} type="button" className="review-queue-chip" onClick={() => jumpToQuestion(questionNodeKey(question), true)}>
+                          <strong>{formatQuestionLabel(question)}</strong><span>{getQuestionRepairLabel(question)}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </details>
+                )}
                 {reviewSummary.answerIssueItems.length > 0 && (
                   <ul className="review-queue-list">
                     {reviewSummary.answerIssueItems.map(item => {

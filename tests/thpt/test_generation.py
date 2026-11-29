@@ -6,8 +6,9 @@ import pytest
 from pydantic import ValidationError
 
 from exam_baseline.core.contracts import Completion, ProviderError
+from exam_baseline.core.numerics import Calculation
 from exam_baseline.thpt.fonts import apply_font_profile
-from exam_baseline.thpt.models import Illustrations, Question, Request
+from exam_baseline.thpt.models import Illustrations, Question, Request, Slot
 from exam_baseline.thpt.orchestrator import Orchestrator
 from exam_baseline.thpt.rendering import render, student_view
 from exam_baseline.thpt.template import TEMPLATE_SHA256, assemble, original, spans
@@ -35,6 +36,7 @@ def question(slot):
     else:
         data["stem"] += " Ghi kết quả chính xác, không làm tròn."
         data["answer"] = str(n + 1)
+        data["calculation"] = Calculation(expression=f"{n}+1")
     return Question.model_validate(data)
 
 
@@ -114,9 +116,7 @@ class Scripted:
         ids = [s.id for s in request().slots]
         if self.role == "composer":
             result = dict(
-                questions=[
-                    question(s).model_dump() for s in request().slots if s.part == data["part"]
-                ]
+                questions=[question(Slot.model_validate(s)).model_dump() for s in data["slots"]]
             )
         elif self.role == "illustrator":
             result = dict(drawings=[])
@@ -150,10 +150,15 @@ def test_end_to_end_review_once(tmp_path, correction):
     result = asyncio.run(Orchestrator(providers).run(request(), out))
     assert result["execution_status"] == "completed"
     assert result["human_review_required"] is True
-    assert result["reviewer_feedback_sent"] is correction
+    # This fixture intentionally returns unparseable P2/P3 answers. Both kinds
+    # of Reviewer decision must now trigger bounded repair of those ten items.
+    assert result["reviewer_feedback_sent"] is True
     assert len(providers["reviewer"].calls) == 1
-    assert len(providers["composer"].calls) == (6 if correction else 3)
-    assert len(providers["solver"].calls) == (6 if correction else 3)
+    assert len(providers["composer"].calls) == 5
+    assert len(providers["solver"].calls) == 5
+    assert {q["question_id"] for q in result["question_repairs"]["questions"]} == {
+        s.id for s in request().slots if s.part in {"P2", "P3"}
+    }
     header = original()[: spans(original())[0][0]]
     assert (out / "de_thi.tex").read_bytes().startswith(apply_font_profile(header))
     assert (out / "dap_an_va_loi_giai.json").exists()
@@ -161,7 +166,7 @@ def test_end_to_end_review_once(tmp_path, correction):
         asyncio.run(Orchestrator(providers).run(request(), out))
 
 
-def test_resume_after_correction_failure_reuses_review_and_prior_sections(tmp_path):
+def test_failed_repair_keeps_originals_and_completed_resume_does_not_retry(tmp_path):
     class InterruptComposer(Scripted):
         interrupted = True
 
@@ -178,18 +183,21 @@ def test_resume_after_correction_failure_reuses_review_and_prior_sections(tmp_pa
     providers["composer"] = composer
     payload = request().model_copy(update={"composer_concurrency": 1})
     out = tmp_path / "exam"
-    with pytest.raises(ProviderError):
-        asyncio.run(Orchestrator(providers).run(payload, out))
+    result = asyncio.run(Orchestrator(providers).run(payload, out))
+    failed = [q for q in result["question_repairs"]["questions"] if q["failure"]]
+    assert [q["question_id"] for q in failed] == [f"P2-{i}" for i in range(1, 5)]
+    assert all(q["before"] == q["after"] and q["status"] == "needs_review" for q in failed)
     assert len(providers["reviewer"].calls) == 1
     completed = [call["part"] for call in composer.calls if call.get("feedback")]
-    assert "P1" in completed
+    assert "P3" in completed
     assert "P2" not in completed
     composer.interrupted = False
     result = asyncio.run(Orchestrator(providers).run(payload, out, resume=True))
     assert result["execution_status"] == "completed"
     assert len(providers["reviewer"].calls) == 1
     resumed = [call["part"] for call in composer.calls if call.get("feedback")]
-    assert sorted(resumed) == ["P1", "P2", "P3"]
+    assert sorted(resumed) == ["P3"]
+    assert result["question_repairs"] == json.loads((out / "bao_cao_sua_cau.json").read_bytes())
     changed = request().model_copy(deep=True)
     changed.requirements.append("Different matrix requirements")
     with pytest.raises(ValueError, match="same input"):

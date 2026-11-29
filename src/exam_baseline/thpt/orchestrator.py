@@ -30,8 +30,9 @@ from exam_baseline.thpt.agents import (
     SolverAgent,
 )
 from exam_baseline.thpt.metrics import summarize_calls
-from exam_baseline.thpt.models import Illustrations, Request, Solutions
+from exam_baseline.thpt.models import Illustrations, QuestionReviewIssue, Request, Solutions
 from exam_baseline.thpt.rendering import render, student_view
+from exam_baseline.thpt.repairs import repair_flagged, repair_markdown
 from exam_baseline.thpt.runtime import ContractError, RecordingProvider
 
 
@@ -505,12 +506,77 @@ class Orchestrator:
                             f"{mismatch['question_id']}: Composer key ({mismatch['composer']}) "
                             f"disagrees with independent Solver ({mismatch['solver']})."
                         )
+                    if stream_sections and agreement["unparsed"]:
+                        review.decision = "needs_revision"
+                        review.issues.append(
+                            "Independent answers need clarification: "
+                            + ", ".join(agreement["unparsed"])
+                        )
+                    if stream_sections:
+                        independent = {s.question_id: s for s in solutions.entries}
+                        for q in questions:
+                            if q.id.startswith("P3-") and (
+                                q.calculation is None or independent[q.id].calculation is None
+                            ):
+                                review.decision = "needs_revision"
+                                message = (
+                                    "Thiếu phép tính chính xác để kiểm tra làm tròn cuối cùng."
+                                )
+                                review.issues.append(f"{q.id}: {message}")
+                                review.question_issues.append(
+                                    QuestionReviewIssue(
+                                        question_id=q.id,
+                                        kind="precision",
+                                        message=message,
+                                    )
+                                )
                     save(folder / "review.json", review.model_dump())
                     report["review_issues"] = review.issues
                     if revision < self.max_revisions and review.decision == "needs_revision":
-                        feedback = self.feedback_data(review, questions, sections)
-                        report["reviewer_feedback_sent"] = True
-                        continue
+                        if stream_sections:
+                            questions, drawings, solutions, repairs = await repair_flagged(
+                                self,
+                                call,
+                                request,
+                                questions,
+                                drawings,
+                                solutions,
+                                review,
+                                revision + 1,
+                            )
+                            report["question_repairs"] = repairs.model_dump()
+                            save(output / "bao_cao_sua_cau.json", repairs.model_dump())
+                            (output / "bao_cao_sua_cau.md").write_text(
+                                repair_markdown(repairs), encoding="utf-8"
+                            )
+                            if repairs.questions:
+                                report["reviewer_feedback_sent"] = True
+                                revision += 1
+                                folder = internal / f"revision_{revision}"
+                                folder.mkdir(exist_ok=resume)
+                                sections = [
+                                    type(section).model_validate(
+                                        {
+                                            "questions": [
+                                                q.model_dump()
+                                                for q in questions
+                                                if q.id.startswith(part + "-")
+                                            ]
+                                        }
+                                    )
+                                    for part, section in zip(parts, sections, strict=True)
+                                ]
+                                for part, section in zip(parts, sections, strict=True):
+                                    save(folder / f"{part}.json", section.model_dump())
+                                source = self.render_source(questions, drawings, request, sections)
+                                save(folder / "illustrations.json", drawings.model_dump())
+                                save(folder / "solver.json", solutions.model_dump())
+                                (folder / "candidate.tex").write_bytes(source)
+                                report["solver_agreement"] = compare_answers(questions, solutions)
+                        else:
+                            feedback = self.feedback_data(review, questions, sections)
+                            report["reviewer_feedback_sent"] = True
+                            continue
                 # A final revision always requires human inspection.
                 (output / "de_thi.tex").write_bytes(source)
                 save(
@@ -520,6 +586,11 @@ class Orchestrator:
                         "revision": revision,
                         "composer": [q.model_dump() for q in questions],
                         "independent_solver": solutions.model_dump(),
+                        **(
+                            {"question_repairs": report["question_repairs"]}
+                            if "question_repairs" in report
+                            else {}
+                        ),
                         **self.extra_output(sections),
                     },
                 )
@@ -546,6 +617,12 @@ class Orchestrator:
                         entry.answer,
                         entry.reasoning,
                         "",
+                    ]
+                if "question_repairs" in report:
+                    from exam_baseline.thpt.models import RepairReport
+
+                    lines += [
+                        repair_markdown(RepairReport.model_validate(report["question_repairs"]))
                     ]
                 (output / "loi_giai.md").write_text("\n".join(lines), encoding="utf-8")
                 report.update(

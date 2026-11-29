@@ -1,0 +1,31 @@
+# Contract số học: chỉ làm tròn kết quả cuối
+
+Cho người phát triển tool và agent ASTRA. Quy tắc có phiên bản nằm tại
+[`numerical_precision_v1.json`](../../src/exam_baseline/resources/contracts/numerical_precision_v1.json).
+Tool và các prompt dùng cùng nguồn này; không sửa `AGENTS.md` để cấu hình phép tính.
+
+- Giữ phân số, biểu thức và dữ kiện thập phân chính xác trong mọi bước trung gian.
+- Chỉ làm tròn đại lượng được hỏi sau khi hoàn tất phép tính, đổi đơn vị và đổi phần trăm.
+- Dùng đúng hàng đề yêu cầu; không cắt số cho vừa ô đáp án. Đề yêu cầu chính xác thì không làm tròn.
+- Đúng nửa bước dùng quy tắc ra xa 0. Quy tắc khác cần kiểm chứng riêng.
+- Reviewer phải báo lỗi làm tròn sớm, kể cả Composer và Solver đồng ý.
+
+Ví dụ: `A = B = 1.0004`. Tính chính xác `A+B = 2.0008`, rồi làm tròn ba
+chữ số thập phân thành `2.001`. Làm tròn mỗi số thành `1.000` rồi cộng thành `2.000` là sai.
+
+`calculation` là chứng cứ riêng của người soạn hoặc Solver: `schema_version`,
+`inputs` chứa chuỗi số chính xác, `steps` theo thứ tự, và `expression` cuối.
+Mỗi bước có `name`, `expression`, `claimed_exact` tùy chọn. Máy chủ thực thi
+phép tính bằng `Fraction`, kiểm tra giá trị trung gian được khai báo, rồi đối chiếu
+đáp án với kết quả chỉ làm tròn một lần. Không có hàm `round` trong biểu thức.
+Ví dụ: `{"schema_version":"1.0","inputs":{"A":"1.0004","B":"1.0004"},"expression":"A+B"}`.
+
+Native THPT Math P3 thiếu chứng cứ của một trong hai bên sẽ được đưa vào lượt sửa.
+Sau lượt sửa, nếu vẫn thiếu thì giữ cảnh báo cần giáo viên xem, kể cả hai đáp án khớp.
+Chứng cứ không được gửi cho Blind Solver hoặc xuất trong đề học sinh.
+
+Tool hỗ trợ số hữu tỉ, `+ - * /` và lũy thừa nguyên có giới hạn. Căn, lượng giác,
+hằng số siêu việt chưa được kiểm chứng bằng tool này: agent trả `calculation=null`
+và giữ yêu cầu xem lại. Chứng cứ kiểm tra phép tính được cung cấp, không chứng minh
+biểu thức đó mô hình hóa đúng đề bài. Reviewer và giáo viên vẫn kiểm tra dữ kiện
+và lập luận; một biểu thức cuối đúng không chứng minh toàn bộ lời giải tự do không làm tròn sớm.
