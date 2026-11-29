@@ -321,13 +321,23 @@ test('all practice formats can be chosen in one turn or after a clarification', 
     assert.equal(followup.kind, 'practice', name);
     const info = understandLocal('Xem cấu trúc ' + name, context);
     assert.equal(info.kind, 'information');
-    assert.match(planMeaning(info.frame).text,/mặc định 10 câu/);
+    assert.match(planMeaning(info.frame).text,/cho chọn 4–20 câu/);
   }
+  const partial = {...context, practiceDraft:{...pending.intake, topic:'ACT Math', count:12, adjacentTopicId:'act'}};
+  assert.deepEqual(planMeaning(understandLocal('25',partial).frame).parameters,{topic:'ACT Math',minutes:25});
+  assert.deepEqual(planMeaning(understandLocal('Chủ đề phân số',partial).frame).parameters,
+    {topic:'ACT Math',requirements:'Tập trung vào phân số'});
+  assert.equal(planMeaning(understandLocal('tìm trên web',partial).frame).parameters.sourcePreference,'web');
+  assert.equal(understandLocal('25 phút',context).kind,'defer');
   const requirements = planMeaning(understandLocal('Tạo đề SAT Math, chủ đề phép tính tỷ lệ',context).frame);
   assert.equal(requirements.kind,'practice');
   assert.equal(requirements.parameters.topic,'SAT Math');
   assert.equal(requirements.parameters.requirements,'Tập trung vào phép tính tỷ lệ');
   assert.equal(understandLocal('Soạn đề SAT hay ACT',context).kind,'ambiguity');
+  const declared = planMeaning(understandLocal(
+    'Tạo đề freestyle dạng IELTS số câu 12 thời lượng 30 phút về môi trường', context).frame);
+  assert.deepEqual(declared.parameters,
+    {topic:'IELTS',count:12,minutes:30,requirements:'Tập trung vào môi trường'});
   assert.equal(understandLocal('IELTS?',pending).kind,'defer');
 });
 

@@ -17,7 +17,7 @@ from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import httpx
-from agent_capability_smoke import serve
+from agent_capability_smoke import serve, stop_fixture_server
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -60,6 +60,7 @@ def observe(base):
             "Soạn đề": "template_extras",
             "Tạo đề Tiếng Anh THPT": "template_extras",
             "Tạo đề": "practice",
+            "Tạo đề SAT Math 14 câu 35 phút, chủ đề phép tính tỷ lệ": "practice_complete",
         }
         cases.extend(("draft", message, None, False, None) for message in chat_stories)
         other_templates = {
@@ -281,9 +282,9 @@ def observe(base):
                 if message == "Soạn đề":
                     send(message, "Bạn muốn soạn theo mẫu nào?")
                     assert not submitted
-                    send("Tiếng Anh THPT", "Bạn muốn thêm yêu cầu gì không?")
+                    send("Tiếng Anh THPT", "Bạn có thể gửi yêu cầu bổ sung trước khi chốt.")
                 else:
-                    send(message, "Bạn muốn thêm yêu cầu gì không?")
+                    send(message, "Bạn có thể gửi yêu cầu bổ sung trước khi chốt.")
                 reply = page.locator(".chat-message-row.is-assistant").last.inner_text()
                 assert "Tiếng Anh THPT" in reply
                 assert "số câu" not in reply and "thời gian" not in reply and "phút" not in reply
@@ -298,12 +299,25 @@ def observe(base):
                 assert "Ưu tiên đọc hiểu" in submitted[0]["prompt"]
             elif story == "practice":
                 send(message, "Bạn muốn soạn theo mẫu nào?")
-                send("TOEIC 12 câu và 25 phút", "Nhắn “Xác nhận tạo đề”")
+                send("TOEIC 12 câu", "Bạn muốn bao nhiêu phút?")
+                reply = page.locator(".chat-message-row.is-assistant").last.inner_text()
+                assert "bao nhiêu câu" not in reply
+                send("25", "Nhắn “Xác nhận tạo đề”")
                 assert not submitted
                 send("Tạo luôn", "Yêu cầu soạn đề luyện tập đã được nhận")
                 assert len(submitted) == 1
                 assert submitted[0]["formatId"] == "adjacent-toeic"
                 assert (submitted[0]["itemCount"], submitted[0]["durationMinutes"]) == (12, 25)
+            elif story == "practice_complete":
+                send(message, "Nhắn “Xác nhận tạo đề”")
+                reply = page.locator(".chat-message-row.is-assistant").last.inner_text()
+                assert "14 câu" in reply and "35 phút" in reply and "bao nhiêu" not in reply
+                assert not submitted
+                send("Đồng ý", "Yêu cầu soạn đề luyện tập đã được nhận")
+                assert len(submitted) == 1
+                assert submitted[0]["formatId"] == "adjacent-sat"
+                assert (submitted[0]["itemCount"], submitted[0]["durationMinutes"]) == (14, 35)
+                assert "phép tính tỷ lệ" in submitted[0]["prompt"]
             elif story == "preset_consent":
                 send(message, "Dùng mẫu chuẩn và tạo đề")
                 send("Xác nhận tạo đề", "Mẫu chuẩn có thông số khác yêu cầu ban đầu")
@@ -323,9 +337,9 @@ def observe(base):
                 selected = next(format["id"] for format in formats if subject in format["subjects"])
                 if message in other_templates:
                     prompt = (
-                        "Bạn muốn bổ sung gì nữa không?"
+                        "Nhắn “Xác nhận tạo đề”"
                         if "ưu tiên" in message
-                        else "Bạn muốn thêm yêu cầu gì không?"
+                        else "Bạn có thể gửi yêu cầu bổ sung trước khi chốt."
                     )
                     expect(page.get_by_text(prompt, exact=False).last).to_be_visible()
                 expect(card.get_by_role("combobox", name="Chọn mẫu đề")).to_have_value(selected)
@@ -406,8 +420,7 @@ def main():
                     raise TimeoutError("No-inference fixture server did not start")
             observe(f"http://127.0.0.1:{port}")
         finally:
-            process.terminate()
-            process.wait(timeout=10)
+            stop_fixture_server(process)
 
 
 if __name__ == "__main__":

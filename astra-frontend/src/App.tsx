@@ -344,7 +344,9 @@ export const App: React.FC = () => {
     const messageId=crypto.randomUUID();
     const answer=(text:string)=>store.appendMessage(id,'assistant',text);
     let origin=store.getSnapshot().find(session=>session.id===id);
-    const immediate=understandLocal(content,{formats:catalogFormats,intake:origin?.intake});
+    const practiceDraft = origin?.status === 'draft' && origin.intake?.requestGeneration && origin.intake.adjacentTopicId
+      ? origin.intake : undefined;
+    const immediate=understandLocal(content,{formats:catalogFormats,intake:origin?.intake,practiceDraft});
     const support = immediate.kind === 'defer' ? chatSupport(content) : undefined;
     const currentGuide = guide.current?.workspaceId === id ? guide.current.progress : undefined;
     const guideFollowup = currentGuide && pending.current?.workspaceId !== id
@@ -393,7 +395,7 @@ export const App: React.FC = () => {
       if(!alive())return;
       if (!catalogFormats.length && formats.length) setCatalogFormats(formats);
       const local = immediate.kind === 'defer' && formats !== catalogFormats
-        ? understandLocal(content, { formats, intake: origin?.intake }) : immediate;
+        ? understandLocal(content, { formats, intake: origin?.intake, practiceDraft }) : immediate;
       origin=store.getSnapshot().find(session=>session.id===id);
       const nextGuide = guideFollowup ?? (!moved && currentGuide && continueGuide(currentGuide, content, formats));
       if (nextGuide && pending.current?.workspaceId !== id) {
@@ -502,11 +504,9 @@ export const App: React.FC = () => {
         const structure = frame.goals.some(goal => goal.goal === 'READ_EXAM_STRUCTURE' && !goal.prohibited)
           ? formatOverview(chosen) : '';
         const summary = [selected, redact(details), structure, ...draft.limitations, followupText].filter(Boolean).join('\n');
-        const askExtras = details
-          ? 'Bạn muốn bổ sung gì nữa không?'
-          : 'Bạn muốn thêm yêu cầu gì không? Bạn có thể nhắn chủ đề, độ khó hoặc yêu cầu riêng.';
+        const optionalNote = details ? '' : '\nBạn có thể gửi yêu cầu bổ sung trước khi chốt.';
         if (!next.requestGeneration) {
-          answer(summary + '\n' + askExtras + ' Khi muốn soạn, nhắn “Soạn đề”.');
+          answer(summary + optionalNote + '\nKhi muốn soạn, nhắn “Soạn đề”.');
           return;
         }
 
@@ -535,9 +535,9 @@ export const App: React.FC = () => {
             return {status: 'accepted', text: 'Yêu cầu đã được nhận. Mình sẽ cập nhật khi đề hoàn tất. Bạn có thể hỏi “đang soạn tới đâu?” ngay trong chat.'};
           },
         });
-        answer(summary + '\n' + (draft.hasMismatch
-          ? 'Nếu đồng ý dùng thông số của mẫu, nhắn “' + generationConfirmation(true) + '”.'
-          : askExtras + ' Nhắn “' + generationConfirmation() + '” để mình bắt đầu.'));
+        answer(summary + (draft.hasMismatch
+          ? '\nĐồng ý dùng cấu trúc mẫu thì nhắn “' + generationConfirmation(true) + '”.'
+          : optionalNote + '\nNhắn “' + generationConfirmation() + '” để bắt đầu.'));
         return;
       }
       if(plan.kind==='inspect'){
@@ -871,7 +871,7 @@ export const App: React.FC = () => {
         expires: Date.now() + CONFIRMATION_TTL_MS, run,
         ...(generation ? {generation: {requiresPresetConsent: false}} : {}),
       }, {workspaceId: current.id, label: text, confirmLabel});
-      const confirmation = generation ? ' Nhắn “Xác nhận tạo đề” khi đã chốt thông số.' :
+      const confirmation = generation ? ' Nhắn “Xác nhận tạo đề” để bắt đầu.' :
         ' Bấm “' + confirmLabel + '” bên dưới hoặc nhắn “Xác nhận”.';
       return {status: 'pending', text: text + confirmation};
     };
@@ -980,17 +980,28 @@ export const App: React.FC = () => {
       }
       case 'PREPARE_PRACTICE': {
         const topic=matchAdjacentTopic(String(intent.args.topic));
-        if(!current||!topic||current.status!=='draft'||editor)return failed('Cần đề nháp và một chủ đề luyện tập lân cận được hỗ trợ.');
-        const previous=current.intake?.adjacentTopicId===topic.id?current.intake:undefined;
+        if (!topic) return failed('Bài tự thiết lập hiện hỗ trợ SAT, IELTS, TOEIC, TOEFL và ACT. Bạn muốn chọn dạng nào?');
+        if (!current || current.status !== 'draft' || editor) return failed('Bạn cần mở đề nháp trước khi soạn bài luyện.');
+        const previous = current.intake?.adjacentTopicId === topic.id || current.intake?.missing === 'family'
+          ? current.intake : undefined;
         const preference=(intent.args.sourcePreference??current.intake?.sourcePreference??'default') as Intake['sourcePreference'];
         const web=preference==='web';
-        const count=Number(intent.args.count??previous?.count??topic.defaultCount),minutes=Number(intent.args.minutes??previous?.minutes??topic.defaultMinutes);
+        const count = typeof intent.args.count === 'number' ? intent.args.count : previous?.count;
+        const minutes = typeof intent.args.minutes === 'number' ? intent.args.minutes : previous?.minutes;
         const maxMinutes=web?PRACTICE_LIMITS.researchMinutesMax:PRACTICE_LIMITS.minutesMax;
         const difficulty=typeof intent.args.difficulty==='string'?intent.args.difficulty:previous?.difficulty;
-        const requirements=typeof intent.args.requirements==='string'?intent.args.requirements:previous?.requirements;
+        const requirements = typeof intent.args.requirements === 'string' ? intent.args.requirements :
+          previous?.requirements ?? (previous?.missing === 'family' ? previous.topic : undefined);
         const saveSpec=(validation?:Intake['validation'])=>flushSync(()=>store.setIntake(current.id,{sourceId:messageId,sourceIds:[...new Set([...(current.intake?.sourceIds??[]),messageId])],
           family:'custom',subject:topic.subject,formatId:topic.formatId,version:'1',adjacentTopicId:topic.id,topic:String(intent.args.topic),count,minutes,difficulty,requirements,
-          sourcePreference:preference,phase:'collecting',visible:false,validation}));
+          sourcePreference:preference,phase:'collecting',visible:false,validation,requestGeneration:!intent.args.prepareOnly}));
+        if (count === undefined || minutes === undefined) {
+          saveSpec();
+          const missing = count === undefined && minutes === undefined ? 'bao nhiêu câu và bao nhiêu phút'
+            : count === undefined ? 'bao nhiêu câu' : 'bao nhiêu phút';
+          return {...succeeded('Bài luyện ' + topic.label + '. Bạn muốn ' + missing + '?'),
+            expectedAfter:runtimeRef.current!.binding()};
+        }
         if(count<PRACTICE_LIMITS.countMin||count>PRACTICE_LIMITS.countMax||minutes<PRACTICE_LIMITS.minutesMin||minutes>maxMinutes){
           saveSpec('failed');return failed(`Luyện tập hỗ trợ ${PRACTICE_LIMITS.countMin}–${PRACTICE_LIMITS.countMax} câu, ${PRACTICE_LIMITS.minutesMin}–${maxMinutes} phút${web?' khi tìm web':''}. Yêu cầu đang là ${count} câu, ${minutes} phút; chưa tự đổi thông số.`);
         }
@@ -1002,9 +1013,13 @@ export const App: React.FC = () => {
           if(!validTurn()||runtimeRef.current!.binding()!==expected)return failed('Cấu hình đã đổi.');
           saveSpec();
           if(intent.args.prepareOnly)return {...succeeded(`Đã lưu cấu hình ${intent.args.topic} · ${count} câu · ${minutes} phút. Chưa chuẩn bị lệnh sinh đề vì yêu cầu không tạo nội dung mới đang có hiệu lực.`),expectedAfter:runtimeRef.current!.binding()};
+          store.suggestTitle(current.id, 'Bài luyện ' + topic.label, messageId, 3);
           const params:ExamRequestParams={formatId:topic.formatId,formatVersion:'1',adjacentTopicId:topic.id,subject:topic.subject as Subject,grade:12,examType:'CUSTOM',
             durationMinutes:minutes,itemCount:count,prompt:[message||`Luyện tập ${topic.label}`,`Chủ đề luyện tập: ${intent.args.topic}`,difficulty?`Độ khó: ${difficulty}`:'',requirements?`Yêu cầu bổ sung: ${requirements}`:''].filter(Boolean).join('\n'),uploadedFiles:[],...(research?{webSources:research.sources}:{})};
-          return prepare(`${topic.label} · ${count} câu · ${minutes} phút. ${research?research.searchMode==='live_web'?'Đã tìm nguồn web.':'Tìm web chưa có dữ liệu trực tuyến; dùng cấu trúc tích hợp.':'Không tìm mạng; dùng cấu trúc tích hợp.'} Tạo nội dung mới sẽ dùng AI.`,async()=>{
+          const recap = [topic.label + ' · ' + count + ' câu · ' + minutes + ' phút.',
+            requirements && redact(requirements) + '.',
+            research && (research.searchMode === 'live_web' ? 'Đã tìm được nguồn trên web.' : 'Chưa tìm được nguồn web, có thể dùng cấu trúc bài luyện có sẵn.')].filter(Boolean);
+          return prepare(recap.join(' '),async()=>{
             const job=await store.generate(current.id,params);
             return job?{status:'accepted',text:'Yêu cầu soạn đề luyện tập đã được nhận.'}:failed('Chưa nhận được công việc.');
           },'Tạo đề ngay',true);
