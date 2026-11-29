@@ -59,3 +59,15 @@ so sánh toàn bộ hệ số hữu tỉ theo bậc tăng, bổ sung hệ số 0
 không lấy một điểm mẫu để chứng minh đồng nhất thức. Phép đối chiếu phải mô tả
 chính mệnh đề trong đề: một đẳng thức không thỏa vẫn dùng `eq` và kết luận false,
 không đổi thành `ne` để chứng minh phủ định rồi trả kết luận khác kết quả tool.
+
+## Phản hồi sửa chứng cứ và trạng thái Solver
+
+Tool tiếp tục từ các giá trị tính chính xác để chẩn đoán mọi bước phụ thuộc và
+kết quả cuối trước làm tròn, rồi vẫn từ chối toàn bộ chứng cứ có giá trị khai báo sai.
+Phản hồi lệch đáp án ghi giá trị chính xác, đáp án theo hàng đề yêu cầu và đáp án đã gửi.
+Agent phải sửa đồng thời các bước phụ thuộc, trường đáp án và lời giải, giữ nguyên dữ kiện;
+tool không tự thay đáp án hoặc chấp nhận một chứng cứ còn sai.
+
+Solver phải trả `status` riêng trong từng `entries[i]`, không ở gốc phản hồi.
+Lượt hiệu chỉnh nhận schema trạng thái và danh sách ID yêu cầu; không tự điền `solved`
+cho trường bị thiếu. Sau giới hạn hiệu chỉnh, phản hồi vẫn sai bị từ chối như trước.

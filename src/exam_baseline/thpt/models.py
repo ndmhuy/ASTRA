@@ -173,7 +173,10 @@ class Solution(Model):
     question_id: str
     reasoning: Text
     answer: Text
-    status: Literal["solved", "ambiguous", "unsolvable"]
+    status: Literal["solved", "ambiguous", "unsolvable"] = Field(
+        description="Required inside EACH entry, never at the root. Assess this question "
+        "independently; use ambiguous/unsolvable when a checked solution is unavailable."
+    )
     calculation: Calculation | None = None
     statement_solutions: list[P2StatementSolve] = Field(default_factory=list)
 
