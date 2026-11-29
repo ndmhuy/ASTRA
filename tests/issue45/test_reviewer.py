@@ -207,10 +207,16 @@ def test_native_revision_bound_review_and_final_handoff(
         ("Synthetic café $x+1$.", "Synthetic cafe\u0301 $x+1$.", True),
         ("Synthetic $x+1$.", "Ｓynthetic $x+1$.", True),
         ("Synthetic $x+1$.", "Synthetic $x-1$.", False),
+        ("Synthetic x!", "Synthetic x", False),
+        ("Synthetic x!!", "Synthetic x!", False),
+        ("Synthetic x!.", "Synthetic x.", False),
+        ("Synthetic x\uff01", "Synthetic x", False),
+        ("Synthetic $x!$", "Synthetic $x$", False),
+        ("Synthetic x!", "Synthetic x!", True),
+        ("Synthetic x!", "  SYNTHETIC   x\uff01. ", True),
     ],
 )
 def test_native_duplicate_gate_uses_shared_normalization(tmp_path, first, second, duplicate):
-    assert (normalized_text(first) == normalized_text(second)) is duplicate
     providers = native_providers(stems={"P1-1": first, "P2-1": second})
     # This test isolates duplicate detection from the Reviewer's r1 content sentinel.
     providers["reviewer"] = Scripted(
@@ -230,3 +236,7 @@ def test_native_duplicate_gate_uses_shared_normalization(tmp_path, first, second
     else:
         assert asyncio.run(operation)["execution_status"] == "completed"
         assert len(providers["reviewer"].requests) == 1
+        answers = json.loads((output / "dap_an_va_loi_giai.json").read_bytes())
+        delivered = {q["id"]: q["stem"] for q in answers["composer"]}
+        assert delivered["P1-1"] == first and delivered["P2-1"] == second
+    assert (normalized_text(first) == normalized_text(second)) is duplicate

@@ -85,6 +85,74 @@ def test_normalization_preserves_math_and_detects_whitespace():
     assert normalized_text("x+1") != normalized_text("x-1")
 
 
+@pytest.mark.parametrize(
+    "first,second,duplicate",
+    [
+        ("x!", "x", False),
+        ("x!!", "x!", False),
+        ("x!.", "x.", False),
+        ("x!?", "x?", False),
+        ("x\uff01", "x", False),
+        ("$x!$", "$x$", False),
+        ("$x!$", "x!", False),
+        ("x*x", "x^2", False),
+        ("Stop!", "Stop", False),
+        ("x!", "x!", True),
+        ("  SYNTHETIC   x\uff01. ", "synthetic x!", True),
+        ("Same question.?", "same question", True),
+    ],
+)
+def test_normalization_factorial_and_lexical_boundaries(first, second, duplicate):
+    assert (normalized_text(first) == normalized_text(second)) is duplicate
+
+
+FACTORIAL_STEM_PAIRS = [
+    ("Synthetic x!", "Synthetic x", False),
+    ("Synthetic x!", "  SYNTHETIC   x\uff01. ", True),
+]
+
+
+@pytest.mark.parametrize("first,second,duplicate", FACTORIAL_STEM_PAIRS)
+def test_validator_factorial_duplicate_check(exam, request_model, first, second, duplicate):
+    exam.questions[0].stem, exam.questions[1].stem = first, second
+    report = ExamValidator().validate(exam, request_model)
+    check = next(c for c in report.checks if c.code == "duplicate_stems")
+    assert check.passed is (not duplicate)
+
+
+@pytest.mark.parametrize("first,second,duplicate", FACTORIAL_STEM_PAIRS)
+def test_loader_factorial_duplicate_warning(request_model, first, second, duplicate):
+    bank = request_model.question_bank.questions
+    bank[0].stem, bank[1].stem = first, second
+    context = JsonContextLoader().prepare(request_model)
+    warning = "Question bank contains lexically duplicate stems; all IDs are retained."
+    assert (warning in context.warnings) is duplicate
+    assert [q.id for q in context.request.question_bank.questions] == [q.id for q in bank]
+    assert [q.stem for q in context.request.question_bank.questions] == [first, second]
+
+
+@pytest.mark.parametrize("first,second,duplicate", FACTORIAL_STEM_PAIRS)
+def test_factorial_change_is_not_faithful_bank_reuse(exam, request_model, first, second, duplicate):
+    original = request_model.question_bank.questions[0]
+    assert exam.questions[0].source_question_id == original.id
+    original.stem, exam.questions[0].stem = first, second
+    report = ExamValidator().validate(exam, request_model)
+    check = next(c for c in report.checks if c.code == "faithful_source_reuse")
+    assert check.actual == ([] if duplicate else [exam.questions[0].id])
+
+
+@pytest.mark.parametrize("first,second,duplicate", FACTORIAL_STEM_PAIRS)
+def test_factorial_distinction_in_bank_reference_check(
+    exam, request_model, first, second, duplicate
+):
+    request_model.question_bank.questions[0].stem = first
+    exam.questions[0].stem = second
+    exam.questions[0].source_question_id = None
+    report = ExamValidator().validate(exam, request_model)
+    check = next(c for c in report.checks if c.code == "bank_copy_has_reference")
+    assert check.actual == ([exam.questions[0].id] if duplicate else [])
+
+
 def test_loader_warns_without_dropping_bank_questions(request_model):
     copied = request_model.question_bank.questions[0].model_copy(deep=True)
     copied.id = "duplicate-content"
