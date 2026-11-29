@@ -57,6 +57,8 @@ def observe(base):
         chat_stories = {
             "Soạn đề THPT, 40 câu và 50 phút rồi mở đáp án": "missing_subject",
             "Soạn đề Toán THPT, 20 câu và 30 phút": "preset_consent",
+            "Soạn đề": "template_extras",
+            "Tạo đề Tiếng Anh THPT": "template_extras",
         }
         cases.extend(("draft", message, None, False, None) for message in chat_stories)
         for state, message, subject, fresh, model in cases:
@@ -263,6 +265,25 @@ def observe(base):
                     timeout=10000
                 )
                 send("Xác nhận tạo đề", "Chưa có cấu hình đang chờ xác nhận")
+            elif story == "template_extras":
+                if message == "Soạn đề":
+                    send(message, "Bạn muốn soạn theo mẫu nào?")
+                    assert not submitted
+                    send("Tiếng Anh THPT", "Bạn muốn thêm yêu cầu gì không?")
+                else:
+                    send(message, "Bạn muốn thêm yêu cầu gì không?")
+                reply = page.locator(".chat-message-row.is-assistant").last.inner_text()
+                assert "Tiếng Anh THPT" in reply
+                assert "số câu" not in reply and "thời gian" not in reply and "phút" not in reply
+                assert not submitted
+                send("Yêu cầu bổ sung: Ưu tiên đọc hiểu", "Yêu cầu thêm Ưu tiên đọc hiểu")
+                send("Không thêm gì", "Mình giữ yêu cầu đã ghi nhận")
+                assert not submitted
+                send("Không, tạo luôn", "Yêu cầu đã được nhận")
+                assert len(submitted) == 1
+                assert submitted[0]["formatId"] == "thpt-english"
+                assert (submitted[0]["itemCount"], submitted[0]["durationMinutes"]) == (40, 50)
+                assert "Ưu tiên đọc hiểu" in submitted[0]["prompt"]
             elif story == "preset_consent":
                 send(message, "Dùng mẫu chuẩn và tạo đề")
                 send("Xác nhận tạo đề", "Mẫu chuẩn có thông số khác yêu cầu ban đầu")

@@ -7,6 +7,9 @@ import type { InputDocument } from '../services/inputDocuments.ts';
 import { fold } from './language.ts';
 import type { ExamSession } from '../state/examSessions.ts';
 
+export const generationConfirmation = (presetDiffers = false) =>
+  presetDiffers ? 'Dùng mẫu chuẩn và tạo đề' : 'Xác nhận tạo đề';
+
 export function generationBinding(session?: ExamSession): string {
   return JSON.stringify([
     session?.status, session?.jobId, session?.generationId, session?.stoppedJobId,

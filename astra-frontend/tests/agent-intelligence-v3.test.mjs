@@ -238,6 +238,51 @@ test('chat distinguishes explicit generation consent from ordinary acknowledgeme
   assert.equal(wantsThpt.proposal.family, 'thpt');
 });
 
+test('named templates use preset structure and accept scoped additional requirements', () => {
+  for (const [message, formatId] of [
+    ['Tạo đề Tiếng Anh THPT', 'thpt-english'],
+    ['Soạn đề theo mẫu Tiếng Anh THPT', 'thpt-english'],
+    ['Tạo đề thi thử THPT môn Anh', 'thpt-english'],
+    ['Chọn mẫu V-ACT', 'vact'],
+  ]) {
+    const local = understandLocal(message, context);
+    assert.equal(local.kind, 'resolved', message);
+    const plan = planMeaning(local.frame);
+    assert.equal(plan.kind, 'intake', message);
+    const template = formats.find(format => format.id === formatId);
+    const draft = reduceSpec(undefined, plan.proposal, formats, 'u1');
+    assert.equal(draft.formatId, template.id);
+    assert.equal(draft.missing, undefined);
+    assert.equal(specDraft(draft, formats).hasMismatch, false);
+    const {params} = paramsForSpec(draft, formats, []);
+    assert.deepEqual([params.itemCount, params.durationMinutes], [template.totalQuestions, template.durationMinutes]);
+  }
+
+  const intake = reduceSpec(undefined, {family:'thpt', subject:'Tiếng Anh', mode:'request'}, formats, 'u1');
+  const note = 'Ưu tiên đọc hiểu';
+  assert.equal(understandLocal(note, context).kind, 'defer');
+  const selected = {...context, intake};
+  const followup = planMeaning(understandLocal(note, selected).frame);
+  assert.equal(followup.kind, 'intake');
+  assert.equal(followup.proposal.requirements, note);
+  assert.equal(followup.start, false);
+  const withNote = {...context, intake:{...reduceSpec(intake, followup.proposal, formats, 'u2'), requestGeneration:true}};
+  const more = planMeaning(understandLocal('Thêm câu về từ vựng', withNote).frame);
+  assert.equal(more.proposal.requirements, note + '\nThêm câu về từ vựng');
+  assert.notEqual(understandLocal('Thêm tài liệu', selected).frame?.goals[0]?.goal, 'PREPARE_EXAM');
+  assert.equal(understandLocal('Thêm câu về từ vựng và xóa đề cũ', withNote).kind, 'defer');
+  const noExtra = planMeaning(understandLocal('Không thêm gì', withNote).frame);
+  assert.equal(noExtra.kind, 'text');
+  assert.match(noExtra.text, /Xác nhận tạo đề/);
+  assert.equal(examConsent('Không, tạo luôn'), 'generate');
+
+  const unclear = planMeaning(understandLocal('Soạn đề THPT', context).frame);
+  assert.equal(reduceSpec(undefined, unclear.proposal, formats, 'u1').missing, 'subject');
+  const custom = planMeaning(understandLocal('Tạo đề freestyle', context).frame);
+  assert.equal(custom.kind, 'text');
+  assert.match(custom.text, /chưa hỗ trợ/);
+});
+
 test('ordered local navigation retains each requested view', () => {
   const local = understandLocal('Xem đề này rồi xem đáp án', context);
   assert.equal(local.kind, 'resolved');

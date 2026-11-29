@@ -11,6 +11,7 @@ import { quickRead, productOverview } from './quickRead.ts';
 import { guideQuestion, type GuideTopic } from './guide.ts';
 import { shortSubjectIntake, mentionedFamilies, matchAdjacentTopic, familyFor } from './knowledge.ts';
 import { sectionId } from './examActions.ts';
+import { generationConfirmation, specDraft } from './examSpec.ts';
 
 export const SEMANTIC_VERSION = registry.schemaVersion;
 export const GOALS = registry.goals;
@@ -23,13 +24,14 @@ const examFieldLabels: Record<string, string> = {
   family: 'dạng đề', subject: 'môn học', count: 'số câu', minutes: 'thời gian', grade: 'khối lớp',
   topic: 'chủ đề', difficulty: 'độ khó', requirements: 'yêu cầu thêm', sourcePreference: 'nguồn tài liệu',
 };
+const freeformHelp = 'ASTRA chưa hỗ trợ tự đặt cấu trúc đề ngoài danh mục. Bạn muốn chọn mẫu THPT theo môn, mẫu V-ACT, hay một bài luyện SAT, IELTS, TOEIC, TOEFL hoặc ACT?';
 const approvalGoals = new Set<GoalId>(['APPROVE_EXAM', 'EXPORT_EXAM', 'EXPORT_DOCUMENT', 'EXPORT_ARTIFACT']);
 
 export function examConsent(message: string): 'generate' | 'preset' | 'general' | undefined {
   if (/[?？]\s*$/.test(message)) return;
   const text = requestText(message);
   if (/^(?:dung mau chuan va (?:tao|soan) de|dong y tao theo mau chuan)$/.test(text)) return 'preset';
-  if (/^(?:(?:xac nhan|dong y|bat dau) (?:tao|soan|sinh) de(?: thi)?|dong y bat dau)$/.test(text)) return 'generate';
+  if (/^(?:(?:xac nhan|dong y|bat dau) (?:tao|soan|sinh) de(?: thi)?|dong y bat dau|(?:(?:khong|khong them gi)[,;]? )?(?:tao|soan) (?:de )?luon)$/.test(text)) return 'generate';
   if (/^(?:xac nhan|dong y)$/.test(text)) return 'general';
 }
 
@@ -129,9 +131,26 @@ function classifyLocal(message: string, context: LocalContext, compose = true): 
   const reads = compoundRead(text);
   if (reads) return done(reads);
   if (/\bsau do\b/.test(text)) return {kind:'defer'};
-  if (context.intake?.visible && context.intake.requestGeneration && !/[?？]\s*$/.test(message)) {
-    const options = examDetails(message.replace(/^(?:đổi|chỉnh|sửa|doi|chinh|sua) (?:thành |sang |thanh )?/iu, ''));
-    if (options) return done(meaning('PREPARE_EXAM', options, 'CORRECT'));
+  if (context.intake?.visible && !/[?？]\s*$/.test(message)) {
+    const spec = context.intake;
+    const standard = spec.formatId && (spec.family === 'thpt' || spec.family === 'vact');
+    if (standard && /^(?:khong|khong co|khong can(?: them gi)?|khong them(?: gi| yeu cau)?|dung nguyen mau|giu nguyen mau|dung mau mac dinh)$/.test(text)) {
+      const command = spec.requestGeneration
+        ? generationConfirmation(specDraft(spec, context.formats)?.hasMismatch)
+        : 'Soạn đề';
+      return done(parseCanonical({schemaVersion: SEMANTIC_VERSION, dialogueAct: 'CONVERSATION',
+        reply: 'Mình giữ yêu cầu đã ghi nhận. Khi muốn bắt đầu, nhắn “' + command + '”.'}));
+    }
+    const detail = message.replace(/^(?:đổi|chỉnh|sửa|doi|chinh|sua) (?:thành |sang |thanh )?/iu, '');
+    const options = spec.requestGeneration ? examDetails(detail) : undefined;
+    // Choosing a template can also be followed by an explicit note before asking to start.
+    const extra = options ?? (standard ? templateSupplement(detail) : undefined);
+    if (extra) {
+      if (typeof extra.requirements === 'string' && spec.requirements && /^(?:bo sung|them) /.test(text)) {
+        extra.requirements = [spec.requirements, extra.requirements].join('\n');
+      }
+      return done(meaning('PREPARE_EXAM', extra, 'CORRECT'));
+    }
   }
   const item = questionRead(text);
   if (item) return done(meaning('INSPECT_QUESTION', item, 'QUESTION'));
@@ -152,6 +171,10 @@ function classifyLocal(message: string, context: LocalContext, compose = true): 
     return done(meaning('READ_PROGRESS',{},/roi$/.test(statusText)?'INFORM':'QUESTION'));
   if (!/[?？]\s*$/.test(message) && /^(?:dong y|xac nhan(?: lam)?|ok(?: lam)?|uh lam|roi lam)$/.test(text)) return done(parseCanonical({schemaVersion:SEMANTIC_VERSION,dialogueAct:'CONFIRM'}));
   if(/^(?:huy tac vu|huy yeu cau|thoi dung lai)$/.test(text)) return done(parseCanonical({schemaVersion:SEMANTIC_VERSION,dialogueAct:'CANCEL'}));
+  if (/^(?:tao|soan|ra|gen|chuan bi)(?: (?:mot|1))? de(?: thi)? (?:tu do|tuy chinh|ngau nhien|freestyle|khong theo mau)\b/.test(text)
+      && !matchAdjacentTopic(message)) {
+    return done(parseCanonical({schemaVersion: SEMANTIC_VERSION, dialogueAct: 'UNSUPPORTED', reply: freeformHelp}));
+  }
   const noGeneration = /^(?:dung|khong(?: can)?|chua(?: can)?) (?:tao|sinh|soan) de[,;]? (?:co |toi |minh )?chi (?:muon )?/.test(text);
   const reading = noGeneration ? text.replace(/^(?:dung|khong(?: can)?|chua(?: can)?) (?:tao|sinh|soan) de[,;]? (?:co |toi |minh )?chi (?:muon )?/,'') : text;
   if (!noGeneration && (/đừng/iu.test(message) || /\b(?:khong|ko|chua)\b/.test(text))) {
@@ -192,10 +215,11 @@ function classifyLocal(message: string, context: LocalContext, compose = true): 
   }
   if(structure || request) {
     const rawTail = request?.[2] ?? reading.replace(/^(?:xem cau truc|cau truc)\s*/, '').replace(/^(?:de )?/,'').replace(/\s+(?:co )?bao nhieu cau\??$/,'');
-    let tail = rawTail;
+    let tail = rawTail.replace(/^(?:(?:theo |tu )?mau|thi thu|thu)(?:\s+|$)/, '');
     const parameters: Slots = {};
     const families = mentionedFamilies(tail);
     if(families.length>1) return {kind:'defer'};
+    if(families[0]==='custom') return done(parseCanonical({schemaVersion:SEMANTIC_VERSION,dialogueAct:'UNSUPPORTED',reply:freeformHelp}));
     if(families.length) {
       parameters.family=families[0];
       for(const term of domain.families[families[0]].terms.slice().sort((a,b)=>b.length-a.length)) {
@@ -275,10 +299,22 @@ function examDetails(clause: string): Slots | undefined {
   if (quantity) return {[quantity[2] === 'cau' ? 'count' : 'minutes']: Number(quantity[1])};
   const grade = /^lop ([1-9]\d?)$/.exec(plain);
   if (grade) return {grade: Number(grade[1])};
-  const detail = /^(chủ đề|chuyên đề|chu de|chuyen de|độ khó|do kho|yêu cầu thêm|yeu cau them)\s*:?\s+(.+)$/iu.exec(clause);
-  if (!detail) return;
-  const label = fold(detail[1]);
-  return {[label === 'do kho' ? 'difficulty' : label === 'yeu cau them' ? 'requirements' : 'topic']: detail[2]};
+  return templateSupplement(clause);
+}
+
+function templateSupplement(clause: string): Slots | undefined {
+  const text = requestText(clause);
+  if (/\b(?:roi|sau do|dong thoi|va (?:tao|mo|sua|xoa|duyet|xuat|tai))\b/.test(text)) return;
+  const detail = /^(chủ đề|chuyên đề|chu de|chuyen de|độ khó|do kho|yêu cầu thêm|yeu cau them|yêu cầu bổ sung|yeu cau bo sung|tập trung vào|tap trung vao|tập trung|tap trung)\s*(?::\s*|\s+)(.+)$/iu.exec(clause);
+  if (detail) {
+    const label = fold(detail[1]);
+    return {[label === 'do kho' ? 'difficulty' : label.startsWith('yeu cau') ? 'requirements' : 'topic']: detail[2]};
+  }
+  // A request like "ưu tiên từ vựng" is a note. Accessory actions remain full-turn interpretation.
+  if (/^(?:uu tien|bo sung|them) (?!(?:de|mau|tai lieu|tep|file|cai dat)(?: |$))\S/.test(text)
+      && !/\b(?:tai len|dinh kem|yeu cau gi|bao nhieu)\b/.test(text)) {
+    return {requirements: clause};
+  }
 }
 
 function compoundExam(message: string, context: LocalContext): Frame | undefined {
@@ -404,6 +440,7 @@ export function planMeaning(frame:Frame,recent?:{number:number;part?:string},mis
       if(parameters[key]!==undefined && parameters[key]!==val)return stop(`Thông tin về ${examFieldLabels[key] ?? 'cấu hình'} chưa thống nhất. Bạn muốn giữ yêu cầu nào?`);
       parameters[key]=val;
     }
+    if (parameters.family === 'custom') return stop(freeformHelp);
     const information=frame.dialogueAct==='QUESTION'||intake.every(goal=>goal.goal==='READ_EXAM_STRUCTURE');
     if(!information&&frame.dialogueAct==='INFORM'&&!missing)return stop('Em đã ghi nhận thông tin. Thầy cô muốn xem cấu trúc hay chuẩn bị một đề mới? Chưa có bước cấu hình đang chờ để điền thông tin này.');
     const after = tail.filter(goal => goal.goal === 'VIEW_EXAM').map(goal => goal.parameters.view as ExamView);

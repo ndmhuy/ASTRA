@@ -13,7 +13,7 @@ import { needsConnectionState, needsGenerationState, supportReply } from './agen
 import { readConnection } from './services/connection';
 import { continueGuide, guideContext, startGuide, type GuideProgress } from './agent/guide';
 import { GOALS, PRACTICE_LIMITS, understandLocal, decisionMeaning, guardInferredMeaning, planMeaning, examConsent, type ExamView } from './agent/intelligence';
-import { reduceSpec, specDraft, patchSpec, specSummary, paramsForSpec, generationBinding } from './agent/examSpec';
+import { reduceSpec, specDraft, patchSpec, specSummary, paramsForSpec, generationBinding, generationConfirmation } from './agent/examSpec';
 import { familyFor, formatOverview, matchAdjacentTopic, mentionedFamilies, resolveIntake } from './agent/knowledge';
 import { AlertCircle, AlertTriangle, LoaderCircle, PanelLeftClose, PanelLeftOpen, RefreshCw, Settings2 } from 'lucide-react';
 import { WorkspaceStart } from './components/WorkspaceStart';
@@ -375,7 +375,7 @@ export const App: React.FC = () => {
         const awaiting = pending.current;
         const isPending = awaiting?.workspaceId === id && awaiting.expires >= Date.now();
         const confirmInChat = isPending && awaiting?.generation
-          ? awaiting.generation.requiresPresetConsent ? 'Dùng mẫu chuẩn và tạo đề' : 'Xác nhận tạo đề'
+          ? generationConfirmation(awaiting.generation.requiresPresetConsent)
           : undefined;
         answer(supportReply(support, {
           session, live: live?.current, liveUnavailable: refreshState && !live?.current, connection,
@@ -476,19 +476,17 @@ export const App: React.FC = () => {
         flushSync(() => store.setIntake(id, next));
         const draft = specDraft(next, formats)!;
         if (!chosen || !next.formatId) {
-          const available = formats.filter(format => format.available &&
-            (!next.family || familyFor(format) === next.family)).map(format => format.displayName);
           const question = next.subject
-            ? 'Chưa có mẫu khớp với môn ' + next.subject + '. Bạn muốn đổi môn hay đổi dạng đề?'
-            : next.family
+            ? 'Mình chưa tìm thấy mẫu phù hợp cho môn ' + next.subject + '. Bạn muốn thử môn nào khác?'
+            : next.family === 'thpt'
               ? 'Bạn muốn ra đề môn nào? Gửi tên môn là được.'
-              : 'Bạn muốn đề môn nào và theo dạng nào? Ví dụ “Tiếng Anh THPT” hoặc “V-ACT”.';
-          answer(question + (available.length ? '\nMẫu đang có gồm ' + available.join(', ') + '.' : ''));
+              : 'Bạn muốn soạn theo mẫu nào? Ví dụ “Tiếng Anh THPT” hoặc “V-ACT”.';
+          answer(question);
           return;
         }
 
         store.suggestTitle(id, 'Đề ' + chosen.displayName, messageId, 3);
-        const selected = [chosen.displayName, chosen.totalQuestions + ' câu', chosen.durationMinutes + ' phút'].join(' · ');
+        const selected = 'Mình sẽ dùng mẫu ' + chosen.displayName + '.';
         const details = [
           next.topic && 'Chủ đề ' + next.topic,
           next.difficulty && 'Độ khó ' + next.difficulty,
@@ -500,9 +498,12 @@ export const App: React.FC = () => {
         ].filter(Boolean).join('\n');
         const structure = frame.goals.some(goal => goal.goal === 'READ_EXAM_STRUCTURE' && !goal.prohibited)
           ? formatOverview(chosen) : '';
-        const summary = [selected + '.', details, structure, ...draft.limitations, followupText].filter(Boolean).join('\n');
+        const summary = [selected, redact(details), structure, ...draft.limitations, followupText].filter(Boolean).join('\n');
+        const askExtras = details
+          ? 'Bạn muốn bổ sung gì nữa không?'
+          : 'Bạn muốn thêm yêu cầu gì không? Bạn có thể nhắn chủ đề, độ khó hoặc yêu cầu riêng.';
         if (!next.requestGeneration) {
-          answer(summary + '\nMình đã chuẩn bị cấu hình. Khi muốn bắt đầu, nhắn “Soạn đề”.');
+          answer(summary + '\n' + askExtras + ' Khi muốn soạn, nhắn “Soạn đề”.');
           return;
         }
 
@@ -532,8 +533,8 @@ export const App: React.FC = () => {
           },
         });
         answer(summary + '\n' + (draft.hasMismatch
-          ? 'Nếu đồng ý chuyển sang thông số trên, nhắn “Dùng mẫu chuẩn và tạo đề”.'
-          : 'Đúng ý bạn chưa? Nhắn “Xác nhận tạo đề” để mình bắt đầu, hoặc nói phần bạn muốn đổi.'));
+          ? 'Nếu đồng ý dùng thông số của mẫu, nhắn “' + generationConfirmation(true) + '”.'
+          : askExtras + ' Nhắn “' + generationConfirmation() + '” để mình bắt đầu.'));
         return;
       }
       if(plan.kind==='inspect'){
