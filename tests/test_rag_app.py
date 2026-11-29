@@ -1,5 +1,5 @@
 import json
-import select
+import selectors
 import threading
 import unittest
 from http.client import HTTPConnection
@@ -97,7 +97,9 @@ class AppTests(unittest.TestCase):
             connection.putheader("Content-Length", "2")
             connection.endheaders()
             # Deliver headers and body separately, as urllib can do on Windows.
-            readable, _, _ = select.select([connection.sock], [], [], 0.1)
+            with selectors.DefaultSelector() as selector:
+                selector.register(connection.sock, selectors.EVENT_READ)
+                readable = selector.select(timeout=0.1)
             self.assertEqual(readable, [], "The rejection must account for the queued request body")
             connection.send(b"{}")
             response = connection.getresponse()
