@@ -4,10 +4,10 @@ import csv
 import hashlib
 import io
 import json
-from pathlib import Path, PurePosixPath
 import re
 import subprocess
 import tarfile
+from pathlib import Path, PurePosixPath
 
 from .models import CONFIG, CorpusDocument, Gap, RetrievalRequest, RetrievalResponse
 from .query_parser import parse
@@ -183,7 +183,7 @@ def _load_snapshot(ref, repo):
     }
 
 
-def search_existing(payload, documents, snapshot, corpus_sha256=None):
+def search_existing(payload, documents, snapshot, corpus_sha256=None, search_params=None):
     response = RetrievalResponse(corpus_snapshot=snapshot)
     response.corpus_sha256 = corpus_sha256 or collection_fingerprint(documents)
     try:
@@ -220,6 +220,7 @@ def search_existing(payload, documents, snapshot, corpus_sha256=None):
             request.top_k,
             mode=request.mode,
             accented=scope.accented_keywords,
+            search_params=search_params,
         )
         response.status = "success"
     except Gap as exc:

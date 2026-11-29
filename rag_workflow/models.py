@@ -1,8 +1,8 @@
 """Single definitions for the request, corpus passage and response contracts."""
 
-from dataclasses import asdict, dataclass, field
 import hashlib
 import json
+from dataclasses import asdict, dataclass, field
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -38,7 +38,8 @@ class RetrievalRequest:
             not isinstance(self.edition, str) or not self.edition.strip()
         ):
             raise Gap("invalid_request", "edition must be a nonempty string.")
-        if not isinstance(self.mode, str) or self.mode not in CONFIG["modes"]:
+        allowed_modes = set(CONFIG["modes"]) | set(CONFIG.get("benchmark_modes", ()))
+        if not isinstance(self.mode, str) or self.mode not in allowed_modes:
             raise Gap(
                 "invalid_request",
                 f"mode must be one of {', '.join(CONFIG['modes'])}.",
@@ -327,6 +328,7 @@ class MatrixRetrievalRequest:
     max_examples: int = CONFIG["default_max_examples_per_question"]
     max_curriculum_units: int = CONFIG["default_max_curriculum_units_per_question"]
     mode: str = CONFIG["default_mode"]
+    pack_ranker: str = "structured"
     schema_version: str = VERSION
 
     def __post_init__(self):
@@ -373,6 +375,12 @@ class MatrixRetrievalRequest:
                 )
         if self.mode not in CONFIG["modes"]:
             raise Gap("invalid_request", f"mode must be one of {', '.join(CONFIG['modes'])}.")
+        allowed_pack_rankers = {"structured", *CONFIG.get("benchmark_modes", CONFIG["modes"])}
+        if self.pack_ranker not in allowed_pack_rankers:
+            raise Gap(
+                "invalid_request",
+                f"pack_ranker must be one of {', '.join(sorted(allowed_pack_rankers))}.",
+            )
 
 
 @dataclass

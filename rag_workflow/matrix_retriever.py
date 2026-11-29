@@ -1,20 +1,24 @@
 """Exam-matrix and per-question Topic-Pack retriever for MAS Orchestrator & Composer."""
 
-from collections import defaultdict
 import re
+from collections import defaultdict
 from typing import Any
 
 from .mas_adapter import build_mas_intake_rag_entries, render_reference_material
 from .models import (
     CONFIG,
+    CorpusDocument,
     Gap,
     MatrixQuestionSpec,
     MatrixRetrievalRequest,
     MatrixRetrievalResponse,
     QuestionContext,
+    RetrievalRequest,
 )
 from .profile_pack import get_topic_pack, load_profile_release
 from .query_parser import normalize
+from .query_parser import parse as parse_query
+from .search_index import PassageIndex
 
 GENERIC_MATH_TOKENS = frozenset(
     {
@@ -54,15 +58,11 @@ GENERIC_MATH_TOKENS = frozenset(
         "ban",
         "thuc",
         "te",
-        "thuc",
         "tien",
         "cong",
-        "thuc",
         "quy",
         "tac",
-        "dinh",
         "nghia",
-        "tinh",
         "chat",
         "dang",
         "so",
@@ -288,8 +288,58 @@ def _distinctive_tokens(text: str) -> set[str]:
     }
 
 
+_TOPIC_PACK_INDEX_CACHE: dict[str, PassageIndex] = {}
+
+
+def _get_topic_pack_index(release: dict[str, Any]) -> PassageIndex:
+    fp = release.get("release_fingerprint") or "default"
+    cached = _TOPIC_PACK_INDEX_CACHE.get(fp)
+    if cached is not None:
+        return cached
+    snapshot = release.get("release_info", {}).get("corpus_snapshot") or "local"
+    docs: list[CorpusDocument] = []
+    for tp_id, pack in sorted(release["topic_packs_by_id"].items()):
+        obs_parts = [
+            f"{o.get('topic', '')} {o.get('task', '')}"
+            for o in (pack.get("construction_observations") or [])[:12]
+        ]
+        curr_parts = [
+            f"{c.get('title', '')} {' '.join(c.get('keywords_vi') or [])}"
+            for c in (pack.get("curriculum_units") or [])[:6]
+        ]
+        content = "\n".join(
+            [
+                pack["display_topic"],
+                " ".join(pack.get("raw_topics") or []),
+                *obs_parts,
+                *curr_parts,
+            ]
+        ).strip()
+        docs.append(
+            CorpusDocument(
+                document_id=tp_id,
+                subject=release.get("release_info", {}).get("subject") or "toan",
+                grade=None,
+                chapter=None,
+                lesson=None,
+                semester=None,
+                title=pack["display_topic"],
+                content=content or pack["display_topic"],
+                content_kind="curriculum",
+                source_locator=pack["provenance"]["source_locator"],
+                source_version=snapshot,
+                approval_status="agent-reviewed",
+                evidence_class="third_party",
+                provenance=pack["provenance"],
+            )
+        )
+    idx = PassageIndex(docs)
+    _TOPIC_PACK_INDEX_CACHE[fp] = idx
+    return idx
+
+
 def _resolve_candidate_topic_packs(
-    release: dict[str, Any], q_spec: MatrixQuestionSpec
+    release: dict[str, Any], q_spec: MatrixQuestionSpec, *, pack_ranker: str = "structured"
 ) -> list[dict[str, Any]]:
     """Resolve one or more Topic Packs for a question specification."""
     by_id: dict[str, dict[str, Any]] = release["topic_packs_by_id"]
@@ -300,6 +350,34 @@ def _resolve_candidate_topic_packs(
     for forbidden in OUT_OF_CURRICULUM_PHRASES:
         if forbidden in topic_norm:
             return []
+
+    if pack_ranker != "structured":
+        query_text = f"{q_spec.topic} {q_spec.learning_objective or ''}".strip()
+        try:
+            scope = parse_query(RetrievalRequest(query_text=query_text, mode=pack_ranker))
+        except Gap:
+            return []
+        idx = _get_topic_pack_index(release)
+        ranked = idx.ranked_detailed(
+            scope.keywords, accented=scope.accented_keywords, mode=pack_ranker
+        )
+        if not ranked:
+            return []
+        top_score = ranked[0][0]
+        if top_score <= 0:
+            return []
+        selected: list[dict[str, Any]] = []
+        seen_tp: set[str] = set()
+        for score, _, _, doc, _, _ in ranked:
+            if doc.document_id in seen_tp:
+                continue
+            if len(selected) >= 3:
+                break
+            if len(selected) >= 1 and score < top_score * 0.45:
+                break
+            seen_tp.add(doc.document_id)
+            selected.append(by_id[doc.document_id])
+        return selected
 
     candidate_ids: list[str] = []
 
@@ -621,7 +699,7 @@ def _retrieve_single_question(
         "curriculum_unit_ids": list(q_spec.curriculum_unit_ids),
     }
 
-    matched_packs = _resolve_candidate_topic_packs(release, q_spec)
+    matched_packs = _resolve_candidate_topic_packs(release, q_spec, pack_ranker=req.pack_ranker)
     if not matched_packs:
         gaps.append(
             {
@@ -1063,6 +1141,7 @@ def parse_matrix_request(payload: dict[str, Any]) -> MatrixRetrievalRequest:
             "max_curriculum_units", CONFIG["default_max_curriculum_units_per_question"]
         ),
         "mode": payload.get("mode", CONFIG["default_mode"]),
+        "pack_ranker": payload.get("pack_ranker", "structured"),
         "schema_version": payload.get("schema_version", CONFIG["schema_version"]),
     }
     return MatrixRetrievalRequest(**req_kwargs)

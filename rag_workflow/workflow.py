@@ -1,6 +1,7 @@
 """The public retrieval entry point; failures have explicit machine-readable gaps."""
 
 from pathlib import Path
+
 from .document_loader import load_documents
 from .existing_corpus import search_existing
 from .models import CONFIG, Gap, RetrievalRequest, RetrievalResponse
@@ -13,15 +14,17 @@ def run(payload: dict, corpus_path: Path) -> RetrievalResponse:
 
 
 def run_documents(
-    payload: dict, documents, corpus_sha256: str, corpus_info=None
+    payload: dict, documents, corpus_sha256: str, corpus_info=None, search_params=None
 ) -> RetrievalResponse:
     """Use the same pipeline with an in-memory local collection."""
     if corpus_info is not None:
-        return search_existing(payload, documents, corpus_info["snapshot"], corpus_sha256)
-    return _run(payload, lambda: (documents, corpus_sha256))
+        return search_existing(
+            payload, documents, corpus_info["snapshot"], corpus_sha256, search_params=search_params
+        )
+    return _run(payload, lambda: (documents, corpus_sha256), search_params=search_params)
 
 
-def _run(payload, loader) -> RetrievalResponse:
+def _run(payload, loader, search_params=None) -> RetrievalResponse:
     response = RetrievalResponse()
     try:
         if not isinstance(payload, dict):
@@ -40,7 +43,11 @@ def _run(payload, loader) -> RetrievalResponse:
         response.resolved_scope = parse(request)
         documents, response.corpus_sha256 = loader()
         response.documents = retrieve(
-            documents, response.resolved_scope, request.top_k, mode=request.mode
+            documents,
+            response.resolved_scope,
+            request.top_k,
+            mode=request.mode,
+            search_params=search_params,
         )
         response.status = "success"
     except Gap as exc:

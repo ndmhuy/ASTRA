@@ -1,0 +1,37 @@
+{
+  "schema_version": "rag-ablation-v1",
+  "name": "ASTRA Toán THPT Controlled OFAT RAG Ablation (has_rag: False vs True)",
+  "corpus_ref": "8b8fb7b09182b3d9d1eee0b95818027f52ab004d",
+  "arms": ["rag_off", "rag_on"],
+  "replicates": 3,
+  "usd_to_vnd_rate": 26000.0,
+  "cases": [
+    {
+      "id": "case_01_scoped_calculus",
+      "title": "Chuyên đề hẹp: Ứng dụng đạo hàm, Nguyên hàm & Tích phân",
+      "request": "requests/case_01_scoped_calculus.json",
+      "forbidden_scope_patterns": [
+        "oxyz",
+        "mặt cầu",
+        "mặt phẳng (p)",
+        "cấp số cộng",
+        "cấp số nhân",
+        "xác suất có điều kiện",
+        "công thức bayes",
+        "mẫu số liệu ghép nhóm",
+        "khoảng tứ phân vị",
+        "logarit",
+        "lôgarit",
+        "phương trình mũ",
+        "hình chóp",
+        "khối lăng trụ"
+      ]
+    },
+    {
+      "id": "case_02_general_thpt2026",
+      "title": "Đề tổng hợp chuẩn Toán THPT 2026 (22 câu)",
+      "request": "requests/case_02_general_thpt2026.json",
+      "forbidden_scope_patterns": []
+    }
+  ]
+}
