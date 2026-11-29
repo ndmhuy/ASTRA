@@ -2,6 +2,7 @@
 
 from exam_baseline.core.contracts import ProviderError
 from exam_baseline.thpt.agents import QuestionRepairAgent, SectionSolverAgent
+from exam_baseline.thpt.duplicates import validate_unique_questions
 from exam_baseline.thpt.models import Illustrations, QuestionRepair, RepairReport, Solutions
 from exam_baseline.thpt.rendering import student_view
 from exam_baseline.thpt.runtime import ContractError
@@ -84,9 +85,7 @@ async def repair_flagged(engine, call, request, questions, drawings, solutions, 
                 part=part,
             )
             candidate = {**current, **updated}
-            stems = [q.stem.casefold().strip() for q in candidate.values()]
-            if len(set(stems)) != len(stems):
-                raise ValueError("Repair introduced duplicate question stems")
+            validate_unique_questions(candidate.values())
             engine.render_source(
                 list(candidate.values()),
                 Illustrations(drawings=list(candidate_figures.values())),
