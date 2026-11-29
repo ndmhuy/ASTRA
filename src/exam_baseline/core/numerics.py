@@ -55,8 +55,15 @@ def evaluate(expression, values):
         raise ValueError("Calculation expression too complex")
 
     def visit(node):
-        if isinstance(node, ast.Name) and node.id in values:
-            return values[node.id]
+        if isinstance(node, ast.Name):
+            if node.id in values:
+                return values[node.id]
+            raise ValueError(
+                f"Unbound calculation variable {node.id!r}. Every name must be an exact "
+                "numeric input or a prior numeric step. Put symbolic functions in reasoning; "
+                "substitute the original numeric bounds in each executable calculation step. "
+                "Do not assign an arbitrary value just to bind a symbolic variable."
+            )
         if isinstance(node, ast.Constant) and type(node.value) in (int, float):
             return exact_number(ast.get_source_segment(expression, node))
         if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
@@ -101,20 +108,28 @@ class Calculation(Model):
 
     def exact(self):
         values = {name: exact_number(value) for name, value in self.inputs.items()}
+        mismatches = []
         for step in self.steps:
             if step.name in values:
                 raise ValueError("Calculation cannot overwrite an exact input or step")
             result = evaluate(step.expression, values)
             if step.claimed_exact is not None and exact_number(step.claimed_exact) != result:
-                raise ValueError(
-                    "Intermediate value was rounded or calculated incorrectly: "
+                mismatches.append(
                     f"step {step.name!r}, expression {step.expression!r} evaluates exactly "
-                    f"to {result}, not claimed {step.claimed_exact}. "
-                    "Recompute from original givens and check coefficients/powers; "
-                    "do not round or change only claimed_exact to bypass the error."
+                    f"to {result}, not claimed {step.claimed_exact}"
                 )
             values[step.name] = result
-        return evaluate(self.expression, values)
+        final = evaluate(self.expression, values)
+        if mismatches:
+            raise ValueError(
+                "Intermediate value was rounded or calculated incorrectly: "
+                + "; ".join(mismatches)
+                + f". Final expression {self.expression!r} evaluates exactly to {final} "
+                "before any final rounding. Recompute from original givens and check "
+                "coefficients/powers; update ALL dependent steps, answer and written solution "
+                "together. Do not round, discard evidence or change only claimed_exact."
+            )
+        return final
 
     @model_validator(mode="after")
     def valid_exact_trace(self):
@@ -150,6 +165,14 @@ def finalize(value: Fraction, places: int | None) -> str:
 def verify_final(calculation: Calculation, stem: str, answer: str) -> None:
     from exam_baseline.thpt.short_answers import rounding_places
 
-    result = finalize(calculation.exact(), rounding_places(stem))
+    exact = calculation.exact()
+    places = rounding_places(stem)
+    result = finalize(exact, places)
     if exact_number(answer.replace(",", ".")) != exact_number(result.replace(",", ".")):
-        raise ValueError("Answer differs from exact calculation rounded only at the final step")
+        raise ValueError(
+            "Answer differs from exact calculation rounded only at the final step: "
+            f"answer={answer!r}, exact final value={exact}, required answer={result!r}, "
+            f"rounding places={places!r} (None means exact, no rounding). "
+            "Recompute from original givens; update answer and written solution together "
+            "with all dependent steps. Do not change the givens or remove calculation."
+        )

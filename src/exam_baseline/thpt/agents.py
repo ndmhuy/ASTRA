@@ -2,6 +2,7 @@
 
 import json
 from copy import deepcopy
+from typing import get_args
 
 from pydantic import BaseModel, Field, ValidationError, create_model
 
@@ -16,6 +17,7 @@ from exam_baseline.thpt.models import (
     Review,
     Section,
     ShortAnswerSection,
+    SingleAnswerSolution,
     SingleQuestionSolutions,
     Solution,
     Solutions,
@@ -108,6 +110,13 @@ class Agent:
     def targeted_correction(self, data, schema, text, fields):
         return None
 
+    def contract_feedback(self, data, text, fields):
+        return {
+            "fields": fields,
+            "previous_response": text,
+            "instruction": "Return the full corrected JSON; preserve question IDs.",
+        }
+
     async def run(self, provider: LLMProvider, data: dict):
         contract = self.contract(data)
         schema = contract.model_json_schema()
@@ -147,11 +156,7 @@ class Agent:
                     {"location": list(e["loc"]), "type": e["type"], "message": e["msg"]}
                     for e in exc.errors(include_input=False, include_url=False)
                 ]
-                feedback = {
-                    "fields": fields,
-                    "previous_response": completion.text,
-                    "instruction": "Return the full corrected JSON; preserve question IDs.",
-                }
+                feedback = self.contract_feedback(data, completion.text, fields)
                 if hasattr(provider, "record_contract"):
                     provider.record_contract("invalid_contract", fields, normalized)
                 if attempt == 0 and attempts > 1:
@@ -201,7 +206,11 @@ Return an object with a questions array in slots order. Return one question per
 supplied slot, even when that is only one question. Keep the slot ID, topic,
 objective, level and curriculum_unit_ids. Ground the repair in matching evidence
 when supplied. Follow the supplied output_schema. Ensure the question,
-answer, and private solution agree. For multiple choice, use A/B/C/D exactly.
+answer, and private solution agree. For numerical feedback, preserve the original exact
+mathematical givens and quantity asked. Recompute ALL dependent steps, the answer field,
+and the written solution together; a corrected calculation with a stale answer is invalid.
+Use only numeric decimal/fraction strings in Calculation inputs, never symbolic functions.
+For multiple choice, use A/B/C/D exactly.
 """
         + QUESTION_FORMAT
     )
@@ -345,15 +354,31 @@ The server places and draws all signs, arrows and lines."""
         return super().contract(data)
 
 
+def solver_entry_type(data):
+    if all(q["id"].startswith("P2-") for q in data["questions"]):
+        return P2Solution
+    if not any(q["id"].startswith("P2-") for q in data["questions"]):
+        return SingleAnswerSolution
+    return Solution
+
+
 class SolverAgent(Agent):
     role = "solver"
     response = Solutions
     instruction = """Independently solve every student question from its content and drawings.
+The root JSON object has only entries. EVERY entry must contain its OWN status, based on
+that question's independent reasoning: solved, ambiguous or unsolvable. Never put status
+at the root, and never omit entry statuses even if all questions share one status.
 You do not receive Composer answers. For P1 return one option letter (A, B, C, or D) in answer.
-For P2 handle labels a,b,c,d in order. Legacy schemas without statement_solutions
-use a labeled verdict for every statement with detailed reasoning; no preset verdict pattern.
-When statement_solutions is in output_schema, return ordered labels a,b,c,d. For each,
-method describes only the mathematical reduction: no Đúng/Sai/true/false verdict words.
+For P1 and P3 use reasoning, answer, status and optional calculation, never label,
+method or statement_solutions. A symbolic primitive belongs in reasoning, not in an
+executable Calculation step: every name there must already have an exact numeric value.
+For question IDs starting P2 ONLY, handle labels a,b,c,d in order.
+Legacy schemas without statement_solutions use a labeled verdict for every statement
+with detailed reasoning; no preset verdict pattern.
+Only for question IDs starting P2 with statement_solutions in output_schema,
+return labels a,b,c,d. For each, method describes only the mathematical reduction:
+no Đúng/Sai/true/false verdict words.
 For numeric checks use kind=numeric with lhs/rhs Calculation objects and relation eq/ne/lt/le/gt/ge.
 For polynomial identities use kind=polynomial, lhs_coefficients and rhs_coefficients as exact
 number strings in ASCENDING degree order (constant first), and relation=eq. For example,
@@ -380,13 +405,32 @@ For P3 return only the final numeric answer using a decimal comma (e.g. "10,7" o
 Check domains, units, rounding, uniqueness and diagrams.
 Mark ambiguous/unsolvable explicitly; never guess a missing condition."""
 
+    def contract_feedback(self, data, text, fields):
+        feedback = super().contract_feedback(data, text, fields)
+        feedback["instruction"] += (
+            " The root object contains ONLY entries, never a root status. Every entries[i] "
+            "must include its own status field using entry_status_schema. Preserve every "
+            "requested question_id and its order. Decide each status from that question's "
+            "own reasoning; do not guess solved or copy a batch status."
+        )
+        feedback["entry_status_schema"] = Solution.model_json_schema()["properties"]["status"]
+        feedback["required_question_ids"] = [q["id"] for q in data["questions"]]
+        entry_type = get_args(self.contract(data).model_fields["entries"].annotation)[0]
+        feedback["entry_allowed_fields"] = list(entry_type.model_json_schema()["properties"])
+        feedback["instruction"] += (
+            " Use ONLY entry_allowed_fields at entry level. P2 label/method belong inside "
+            "statement_solutions only, never on a P1/P3 entry. Symbolic expressions belong "
+            "in reasoning; Calculation steps must use the original numeric givens/bounds."
+        )
+        return feedback
+
     def contract(self, data):
-        if self.response is Solutions and all(q["id"].startswith("P2-") for q in data["questions"]):
+        if self.response is Solutions:
             count = len(data["questions"])
             return create_model(
-                "P2Solutions",
+                "NativeSolutions",
                 __base__=Solutions,
-                entries=(list[P2Solution], Field(min_length=count, max_length=count)),
+                entries=(list[solver_entry_type(data)], Field(min_length=count, max_length=count)),
             )
         return SingleQuestionSolutions if len(data["questions"]) == 1 else self.response
 
@@ -397,12 +441,7 @@ class SectionSolverAgent(SolverAgent):
         return create_model(
             "SectionSolutions",
             __base__=Solutions,
-            entries=(
-                list[P2Solution]
-                if all(q["id"].startswith("P2-") for q in data["questions"])
-                else list[Solution],
-                Field(min_length=count, max_length=count),
-            ),
+            entries=(list[solver_entry_type(data)], Field(min_length=count, max_length=count)),
         )
 
 

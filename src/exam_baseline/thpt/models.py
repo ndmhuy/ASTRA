@@ -1,7 +1,7 @@
 """An explicit per-question blueprint; cognitive levels are not inferred from difficulty."""
 
 import re
-from typing import Literal
+from typing import ClassVar, Literal
 
 from pydantic import Field, ValidationInfo, field_validator, model_validator
 
@@ -173,7 +173,10 @@ class Solution(Model):
     question_id: str
     reasoning: Text
     answer: Text
-    status: Literal["solved", "ambiguous", "unsolvable"]
+    status: Literal["solved", "ambiguous", "unsolvable"] = Field(
+        description="Required inside EACH entry, never at the root. Assess this question "
+        "independently; use ambiguous/unsolvable when a checked solution is unavailable."
+    )
     calculation: Calculation | None = None
     statement_solutions: list[P2StatementSolve] = Field(default_factory=list)
 
@@ -191,6 +194,18 @@ class Solution(Model):
             if question and self.question_id.startswith("P3-"):
                 verify_final(self.calculation, question["stem"], self.answer)
         return self
+
+
+class SingleAnswerSolution(Solution):
+    # Hide the inherited P2-only field from native P1/P3 schemas, retaining shared validators.
+    statement_solutions: ClassVar[list[P2StatementSolve]] = []
+
+    @model_validator(mode="before")
+    @classmethod
+    def legacy_empty_statements(cls, value):
+        if isinstance(value, dict) and value.get("statement_solutions") == []:
+            return {name: item for name, item in value.items() if name != "statement_solutions"}
+        return value
 
 
 class P2Solution(Solution):
@@ -226,7 +241,7 @@ class Review(Model):
 
     @model_validator(mode="after")
     def consistent(self):
-        if (self.decision == "needs_revision") != bool(self.issues):
+        if (self.decision == "needs_revision") != bool(self.issues or self.question_issues):
             raise ValueError("needs_revision requires actionable issues; approved requires none")
         if self.question_issues and self.decision != "needs_revision":
             raise ValueError("Question issues require needs_revision")
