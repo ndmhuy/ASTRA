@@ -127,7 +127,16 @@ class Scripted:
             result = dict(
                 entries=[
                     dict(
-                        question_id=q["id"], answer="A", reasoning="Test fixture.", status="solved"
+                        question_id=q["id"],
+                        answer=(
+                            "A"
+                            if q["id"].startswith("P1-")
+                            else "true true true true"
+                            if q["id"].startswith("P2-")
+                            else str(int(q["id"].split("-")[1]) + 1)
+                        ),
+                        reasoning="Test fixture.",
+                        status="solved",
                     )
                     for q in data["questions"]
                 ]
@@ -150,6 +159,8 @@ def test_end_to_end_review_once(tmp_path, correction):
     result = asyncio.run(Orchestrator(providers).run(request(), out))
     assert result["execution_status"] == "completed"
     assert result["human_review_required"] is True
+    assert result["solver_agreement"]["agreed_count"] == 22
+    assert result["solver_agreement"]["unparsed_count"] == 0
     assert result["reviewer_feedback_sent"] is correction
     assert len(providers["reviewer"].calls) == 1
     assert len(providers["composer"].calls) == (6 if correction else 3)

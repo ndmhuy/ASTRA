@@ -549,7 +549,7 @@ def test_retrieval_agents_teacher_approval_export_edit_and_reconnect(tmp_path):
         assert package["questions"][12]["questionType"] == "true_false"
         assert package["questions"][16]["questionType"] == "short_answer"
         assert package["questions"][0]["answerCheck"] == "matched"
-        assert package["questions"][12]["answerCheck"] == "needs_recheck"
+        assert all(q["answerCheck"] == "matched" for q in package["questions"])
         assert package["warnings"] and package["provenance"]["corpus_snapshot"] == "test-fixture"
         assert not package["approved"]
         assert len(providers["reviewer"].calls) == 1

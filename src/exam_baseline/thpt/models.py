@@ -6,6 +6,7 @@ from typing import Literal
 from pydantic import Field, ValidationInfo, field_validator, model_validator
 
 from exam_baseline.core.models import Identifier, Model, Text
+from exam_baseline.thpt.answer_format import _parse_p2_booleans
 from exam_baseline.thpt.content import choice_latex, content_latex
 from exam_baseline.thpt.fonts import DEFAULT_FONT_PROFILE, FontProfile
 from exam_baseline.thpt.short_answers import (
@@ -173,6 +174,30 @@ class Solution(Model):
 
 class Solutions(Model):
     entries: list[Solution] = Field(min_length=22, max_length=22)
+
+    @model_validator(mode="after")
+    def validate_student_binding(self, info: ValidationInfo):
+        context = info.context or {}
+        questions = context.get("questions")
+        if questions is not None and [e.question_id for e in self.entries] != [
+            q["id"] for q in questions
+        ]:
+            raise ValueError("Solver must cover every student question exactly once in order")
+        if context.get("check_solver_answer_format"):
+            unparsed = [
+                e.question_id
+                for e in self.entries
+                if e.question_id.startswith("P2-")
+                and e.status == "solved"
+                and _parse_p2_booleans(e.answer) is None
+            ]
+            if unparsed:
+                raise ValueError(
+                    "Return four booleans for "
+                    + ", ".join(unparsed)
+                    + "; use each label a/b/c/d exactly once or four bare booleans"
+                )
+        return self
 
 
 class SingleQuestionSolutions(Solutions):

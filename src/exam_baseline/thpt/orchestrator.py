@@ -29,6 +29,7 @@ from exam_baseline.thpt.agents import (
     SectionSolverAgent,
     SolverAgent,
 )
+from exam_baseline.thpt.answer_format import _parse_p2_booleans
 from exam_baseline.thpt.metrics import summarize_calls
 from exam_baseline.thpt.models import Illustrations, Request, Solutions
 from exam_baseline.thpt.rendering import render, student_view
@@ -37,10 +38,6 @@ from exam_baseline.thpt.runtime import ContractError, RecordingProvider
 
 def save(path: Path, data):
     atomic_json(path, data)
-
-
-_BOOL_TRUE = frozenset({"đúng", "dung", "đ", "d", "true", "t"})
-_BOOL_FALSE = frozenset({"sai", "s", "false", "f"})
 
 
 def _parse_p1_letter(answer: str) -> str | None:
@@ -53,22 +50,6 @@ def _parse_p1_letter(answer: str) -> str | None:
         flags=re.IGNORECASE,
     )
     return match.group(1).upper() if match else None
-
-
-def _parse_p2_booleans(answer: str) -> list[bool] | None:
-    lowered = answer.casefold()
-    labeled = re.findall(
-        r"(?<![a-zà-ỹ])([a-d])\s*[):.\-=]\s*(đúng|dung|sai|true|false|đ|d|s|t|f)(?![a-zà-ỹ])",
-        lowered,
-    )
-    if labeled:
-        by_label = {label: token in _BOOL_TRUE for label, token in labeled}
-        if set(by_label) == {"a", "b", "c", "d"}:
-            return [by_label[k] for k in ("a", "b", "c", "d")]
-    tokens = re.findall(r"(?<![a-zà-ỹ])(đúng|dung|sai|true|false|đ|s|t|f)(?![a-zà-ỹ])", lowered)
-    if len(tokens) == 4:
-        return [tok in _BOOL_TRUE for tok in tokens]
-    return None
 
 
 def _parse_p3_decimal(answer: str) -> Decimal | None:
@@ -126,14 +107,28 @@ def compare_answers(questions, solutions) -> dict:
     agreed = 0
     mismatched: list[dict] = []
     unparsed: list[str] = []
+    unresolved: list[dict] = []
     for question in questions:
-        check, mismatch = compare_answer(question.model_dump(), by_id.get(question.id))
+        entry = by_id.get(question.id)
+        check, mismatch = compare_answer(question.model_dump(), entry)
         if check == "matched":
             agreed += 1
         elif mismatch is not None:
             mismatched.append(mismatch)
         else:
             unparsed.append(question.id)
+            unresolved.append(
+                dict(
+                    question_id=question.id,
+                    reason=(
+                        "missing_solver_entry"
+                        if entry is None
+                        else "answer_format"
+                        if entry["status"] == "solved"
+                        else entry["status"]
+                    ),
+                )
+            )
 
     return {
         "agreed_count": agreed,
@@ -141,6 +136,7 @@ def compare_answers(questions, solutions) -> dict:
         "unparsed_count": len(unparsed),
         "mismatched": mismatched,
         "unparsed": unparsed,
+        "unresolved": unresolved,
     }
 
 
@@ -194,11 +190,23 @@ class Orchestrator:
         )
 
     def review_data(self, request, questions, drawings, solutions, source, sections):
+        solver = solutions.model_dump()
+        if type(request) is Request:
+            by_id = {q.id: q.model_dump() for q in questions}
+            for index, entry in enumerate(solutions.entries):
+                if (
+                    entry.status == "solved"
+                    and compare_answer(by_id[entry.question_id], entry.model_dump())[0]
+                    == "needs_recheck"
+                ):
+                    solver["entries"][index] = dict(
+                        question_id=entry.question_id, status="unparsed"
+                    )
         data = dict(
             matrix=request.model_dump(exclude={"rag_evidence"}),
             questions=[q.model_dump() for q in questions],
             drawings=drawings.model_dump(),
-            solver=solutions.model_dump(),
+            solver=solver,
             student_latex=source.decode("utf-8"),
         )
         if isinstance(request, Request) and request.rag_evidence:
@@ -520,6 +528,7 @@ class Orchestrator:
                         "revision": revision,
                         "composer": [q.model_dump() for q in questions],
                         "independent_solver": solutions.model_dump(),
+                        "solver_agreement": agreement,
                         **self.extra_output(sections),
                     },
                 )
