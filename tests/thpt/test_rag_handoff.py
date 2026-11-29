@@ -20,7 +20,7 @@ from exam_baseline.thpt.rag import (
 )
 from rag_workflow import retrieve_exam_context
 from tests.paths import ROOT
-from tests.thpt.test_generation import Scripted, question
+from tests.thpt.test_generation import Scripted, p2_solve_fixture, question
 
 CORPUS = "8b8fb7b09182b3d9d1eee0b95818027f52ab004d"
 
@@ -79,14 +79,21 @@ def test_real_rag_through_thpt_cli_and_resume(tmp_path, monkeypatch, capsys):
     assert all(p["source_version"] == CORPUS and p["source_ids"] for p in evidence.values())
     assert {i for i, p in evidence.items() if p["warnings"]} == {"P2-1", "P2-2"}
     assert len([call for call in replay["composer"].calls if not call.get("feedback")]) == 3
-    assert len([call for call in replay["composer"].calls if call.get("feedback")]) == 2
+    assert len([call for call in replay["composer"].calls if call.get("feedback")]) == 0
     for call in replay["composer"].calls:
         assert [
             text.split("question_id=", 1)[1].split(" ", 1)[0] for text in call["reference_material"]
         ] == [slot["id"] for slot in call["slots"]]
     assert len(replay["solver"].calls) == 5
     for solver_call in replay["solver"].calls:
-        assert set(solver_call) == {"questions", "drawings", "output_schema"}
+        expected_fields = {"questions", "drawings", "output_schema"}
+        if "solver_repair" in solver_call:
+            expected_fields.add("solver_repair")
+            assert set(solver_call["solver_repair"]) == {"previous_solver", "instruction"}
+            assert [s["question_id"] for s in solver_call["solver_repair"]["previous_solver"]] == [
+                q["id"] for q in solver_call["questions"]
+            ]
+        assert set(solver_call) == expected_fields
         assert all(
             set(q) == {"id", "stem", "choices", "statements"} for q in solver_call["questions"]
         )
@@ -131,7 +138,7 @@ def test_real_rag_through_thpt_cli_and_resume(tmp_path, monkeypatch, capsys):
         resume.setattr(cli, "retrieve_request", lambda *a, **kw: pytest.fail("resume queried RAG"))
         assert cli.main() == 0
     assert json.loads(capsys.readouterr().out)["rag_evidence"] == evidence
-    assert len(replay["composer"].calls) == 5
+    assert len(replay["composer"].calls) == 3
 
     unsupported = default_request()
     unsupported.slots[0].topic = unsupported.slots[0].objective = "zzqxjvv"
@@ -286,7 +293,9 @@ def test_orchestrator_passes_rag_scope_to_reviewer_and_gates_solver_mismatch(tmp
                 else:
                     ans = str(n + 1)
                 entries.append(
-                    dict(question_id=slot.id, answer=ans, reasoning="Solved.", status="solved")
+                    p2_solve_fixture(slot.id)
+                    if slot.part == "P2"
+                    else dict(question_id=slot.id, answer=ans, reasoning="Solved.", status="solved")
                 )
             return Completion(text=json.dumps({"entries": entries}), model=self.model)
 

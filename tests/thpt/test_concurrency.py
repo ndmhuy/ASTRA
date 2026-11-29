@@ -85,7 +85,7 @@ def test_concurrent_sections_keep_order_and_separate_trace_files(tmp_path, limit
     assert len(providers["reviewer"].calls) == 1
     traced = [c for c in report["calls"] if c["role"] == "composer"]
     paths = [c["response_file"] for c in traced]
-    assert len(set(paths)) == len(paths) == 5
+    assert len(set(paths)) == len(paths) == 3
     assert all(c["status"] == "validated" for c in traced)
     assert {json.loads(Path(p).read_text("utf-8"))["questions"][0]["id"] for p in paths} == {
         "P1-1",

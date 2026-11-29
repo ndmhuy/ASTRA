@@ -511,6 +511,20 @@ class Orchestrator:
                             "Independent answers need clarification: "
                             + ", ".join(agreement["unparsed"])
                         )
+                        for qid in agreement["unparsed"]:
+                            if not any(
+                                issue.question_id == qid for issue in review.question_issues
+                            ):
+                                review.question_issues.append(
+                                    QuestionReviewIssue(
+                                        question_id=qid,
+                                        kind="solution",
+                                        target="solver",
+                                        message=(
+                                        "Solver chưa có kết quả độc lập có thể kiểm chứng."
+                                        ),
+                                    )
+                                )
                     if stream_sections:
                         independent = {s.question_id: s for s in solutions.entries}
                         for q in questions:
@@ -527,6 +541,7 @@ class Orchestrator:
                                         question_id=q.id,
                                         kind="precision",
                                         message=message,
+                                        target="composer" if q.calculation is None else "solver",
                                     )
                                 )
                     save(folder / "review.json", review.model_dump())

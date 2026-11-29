@@ -40,6 +40,7 @@ export function getQuestionRepairLabel(question: QuestionItem): string {
   const repair = question.repair;
   if (!repair) return '';
   if (!repair.isCurrent) return 'Báo cáo lần sửa trước';
+  if (repair.repairTarget === 'solver' && repair.status !== 'needs_review') return 'Đã sửa Solver · Khớp đối chiếu lại';
   if (repair.status === 'changed_matched') return 'Đã sửa · Khớp đối chiếu lại';
   if (repair.status === 'unchanged_matched') return 'Giữ nguyên · Khớp đối chiếu lại';
   return repair.failed ? 'Chưa sửa được · Cần xem lại' : 'Sau sửa · Cần xem lại';

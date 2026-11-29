@@ -341,6 +341,7 @@ def _question_repair(job, raw, solved):
     payload = {
         "repair": {
             "status": item["status"],
+            "repairTarget": item.get("repair_target", "composer"),
             "before": item["before"],
             "after": item["after"],
             "beforeCheck": item["before_check"],

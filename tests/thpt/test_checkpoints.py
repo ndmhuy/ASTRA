@@ -42,7 +42,8 @@ def test_pause_preserves_valid_section_and_resume_skips_that_call(tmp_path):
     result = asyncio.run(Orchestrator(pool).run(payload, output, resume=True))
     assert result["execution_status"] == "completed"
     assert len([call for call in pool["composer"].calls if not call.get("feedback")]) == 3
-    assert [call["part"] for call in pool["composer"].calls if call.get("feedback")] == ["P2", "P3"]
+    assert [call["part"] for call in pool["composer"].calls if call.get("feedback")] == []
+    assert len(pool["solver"].calls) == 5
 
 
 def test_restart_before_first_result_and_config_or_output_tampering_fail_safely(tmp_path):

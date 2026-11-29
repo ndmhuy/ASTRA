@@ -6,9 +6,10 @@ from typing import Literal
 from pydantic import Field, ValidationInfo, field_validator, model_validator
 
 from exam_baseline.core.models import Identifier, Model, Text
-from exam_baseline.core.numerics import Calculation, verify_final
+from exam_baseline.core.numerics import LIMITS, Calculation, verify_final
 from exam_baseline.thpt.content import choice_latex, content_latex
 from exam_baseline.thpt.fonts import DEFAULT_FONT_PROFILE, FontProfile
+from exam_baseline.thpt.p2 import P2StatementSolve, assemble_p2
 from exam_baseline.thpt.short_answers import (
     MAX_ANSWER_CHARACTERS,
     NUMERIC_ANSWER_PATTERN,
@@ -174,6 +175,12 @@ class Solution(Model):
     answer: Text
     status: Literal["solved", "ambiguous", "unsolvable"]
     calculation: Calculation | None = None
+    statement_solutions: list[P2StatementSolve] = Field(default_factory=list)
+
+    @model_validator(mode="before")
+    @classmethod
+    def consistent_p2_summary(cls, value):
+        return assemble_p2(value)
 
     @model_validator(mode="after")
     def final_rounding(self, info: ValidationInfo):
@@ -184,6 +191,16 @@ class Solution(Model):
             if question and self.question_id.startswith("P3-"):
                 verify_final(self.calculation, question["stem"], self.answer)
         return self
+
+
+class P2Solution(Solution):
+    answer: Text = Field(
+        default="", description="Server-derived: omit; do not generate a separate answer"
+    )
+    reasoning: Text = Field(default="", description="Server-derived: omit the aggregate reasoning")
+    statement_solutions: list[P2StatementSolve] = Field(
+        min_length=LIMITS["p2_statements"], max_length=LIMITS["p2_statements"]
+    )
 
 
 class Solutions(Model):
@@ -198,6 +215,7 @@ class QuestionReviewIssue(Model):
     question_id: Identifier
     kind: Literal["answer", "options", "ambiguity", "solution", "scope", "precision"]
     message: Text
+    target: Literal["composer", "solver", "unknown"] = "unknown"
 
 
 class Review(Model):
@@ -229,6 +247,7 @@ class QuestionRepair(Model):
     reason: Text
     status: Literal["changed_matched", "unchanged_matched", "needs_review"]
     failure: str | None = None
+    repair_target: Literal["composer", "solver"] = "composer"
 
     @model_validator(mode="after")
     def bound_snapshots(self):

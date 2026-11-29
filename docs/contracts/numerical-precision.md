@@ -35,3 +35,21 @@ Biểu thức nhận cả `**` và `^` cho lũy thừa, kết hợp từ phải 
 Khi giá trị trung gian khai báo sai, phản hồi chỉ rõ bước, biểu thức, giá trị tính chính xác
 và giá trị đã khai báo. Agent phải tính lại từ dữ kiện, giữ đủ hệ số/lũy thừa và cập nhật
 mọi bước phụ thuộc; không xóa chứng cứ hay sửa riêng giá trị khai báo để vượt kiểm tra.
+
+## Kết luận P2 và nhánh sửa
+
+Native Math P2 Solver trả `statement_solutions` theo a, b, c, d, có phiên bản 1.0.
+Mỗi ý chứa `method` mô tả cách quy về phép đối chiếu, `checks` với hai biểu thức
+chính xác và quan hệ `eq/ne/lt/le/gt/ge`, cùng `conclusion`. Không đặt một kết luận
+Đúng/Sai tự do khác trong `method`. Tool kiểm tra kết luận bằng hội của các phép
+đối chiếu; server tạo chuỗi đáp án và kết luận hiển thị từ cùng dữ liệu này. Nếu
+model vẫn gửi chuỗi tổng mâu thuẫn, contract từ chối và yêu cầu hiệu chỉnh có giới hạn.
+Đây là kiểm tra chứng cứ số học được cung cấp, không chứng minh mọi lập luận toán
+tự do. Phép chứng minh chưa hỗ trợ phải để `conclusion=null`, `checks=[]`, trạng thái
+`ambiguous`, giữ cờ cho giáo viên; không dùng xấp xỉ làm chứng cứ.
+
+Reviewer ghi `target=solver/composer/unknown` cho từng lỗi. Chỉ khi có lỗi Writer
+được quy rõ mới sửa Writer; lỗi Solver hoặc chưa quy được nguồn được giải lại
+trên đúng nội dung học sinh. Nhánh Solver chỉ nhận bài và kết quả trước của chính
+nó, không nhận key/lời giải Writer hoặc văn bản Reviewer có thể chứa đáp án.
+Báo cáo lưu `repair_target` và trước/sau của Solver; sửa Solver không đổi câu hỏi.
