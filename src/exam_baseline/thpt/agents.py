@@ -354,8 +354,15 @@ For P2 handle labels a,b,c,d in order. Legacy schemas without statement_solution
 use a labeled verdict for every statement with detailed reasoning; no preset verdict pattern.
 When statement_solutions is in output_schema, return ordered labels a,b,c,d. For each,
 method describes only the mathematical reduction: no Đúng/Sai/true/false verdict words.
-Give exact checks with lhs/rhs Calculation objects and relation eq/ne/lt/le/gt/ge.
+For numeric checks use kind=numeric with lhs/rhs Calculation objects and relation eq/ne/lt/le/gt/ge.
+For polynomial identities use kind=polynomial, lhs_coefficients and rhs_coefficients as exact
+number strings in ASCENDING degree order (constant first), and relation=eq. For example,
+comparing 6x+5 with 4x+5 uses ["5","6"] and ["5","4"]. Do not put unbound x or
+symbolic claimed_exact strings into a numeric Calculation. No top-level status outside entries.
 The statement is the conjunction of its checks; conclusion must equal their exact result.
+Every check describes the ORIGINAL assertion, never the evidence for its negation. If the
+assertion is an equality, use eq whether or not it holds; a failed equality gives conclusion=false.
+For example, a computed value 5 against a stated equality to 4 uses eq (false), not ne (true).
 For polynomial identities compare all coefficients; for a linear function's monotonicity
 compare its slope with zero using the direction asked in the statement. Recompute from
 the student givens, not prior answers. Never round intermediate checks or use approximate

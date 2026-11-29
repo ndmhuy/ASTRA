@@ -6,10 +6,11 @@ from typing import Literal
 from pydantic import Field, model_validator
 
 from exam_baseline.core.models import Model, Text
-from exam_baseline.core.numerics import LIMITS, Calculation
+from exam_baseline.core.numerics import LIMITS, Calculation, exact_number
 
 
 class ExactComparison(Model):
+    kind: Literal["numeric"] = "numeric"
     lhs: Calculation
     relation: Literal["eq", "ne", "lt", "le", "gt", "ge"]
     rhs: Calculation
@@ -25,12 +26,45 @@ class ExactComparison(Model):
             "ge": left >= right,
         }[self.relation]
 
+    def describe(self):
+        return f"{self.lhs.exact()} {self.relation} {self.rhs.exact()}"
+
+
+class PolynomialComparison(Model):
+    kind: Literal["polynomial"] = "polynomial"
+    lhs_coefficients: list[str] = Field(
+        min_length=1, max_length=LIMITS["p2_polynomial_coefficients"]
+    )
+    rhs_coefficients: list[str] = Field(
+        min_length=1, max_length=LIMITS["p2_polynomial_coefficients"]
+    )
+    relation: Literal["eq", "ne"]
+
+    def result(self):
+        left = [exact_number(value) for value in self.lhs_coefficients]
+        right = [exact_number(value) for value in self.rhs_coefficients]
+        count = max(len(left), len(right))
+        equal = left + [0] * (count - len(left)) == right + [0] * (count - len(right))
+        return equal if self.relation == "eq" else not equal
+
+    @model_validator(mode="after")
+    def exact_coefficients(self):
+        self.result()
+        return self
+
+    def describe(self):
+        return (
+            f"Hệ số theo bậc tăng: {self.lhs_coefficients} {self.relation} {self.rhs_coefficients}"
+        )
+
 
 class P2StatementSolve(Model):
     schema_version: Literal["1.0"] = "1.0"
     label: Literal["a", "b", "c", "d"]
     method: Text
-    checks: list[ExactComparison] = Field(default_factory=list, max_length=LIMITS["p2_checks"])
+    checks: list[ExactComparison | PolynomialComparison] = Field(
+        default_factory=list, max_length=LIMITS["p2_checks"]
+    )
     conclusion: bool | None = Field(strict=True)
 
     @model_validator(mode="after")
@@ -46,7 +80,12 @@ class P2StatementSolve(Model):
                     "Supply exact checks or use conclusion=null for unverified evidence"
                 )
         elif self.conclusion != all(check.result() for check in self.checks):
-            raise ValueError(f"P2 {self.label}: conclusion contradicts exact per-statement checks")
+            raise ValueError(
+                f"P2 {self.label}: conclusion contradicts exact per-statement checks; "
+                f"checks evaluate to {[check.result() for check in self.checks]}. "
+                "Checks must express the ORIGINAL assertion, not its negation: "
+                "for an equality use eq even when it is false. Recompute from the student text."
+            )
         return self
 
 
@@ -71,10 +110,7 @@ def assemble_p2(raw):
     for s in statements:
         lines.append(f"{s.label}) {s.method}")
         for check in s.checks:
-            lines.append(
-                f"Kiểm chứng chính xác: {check.lhs.exact()} {check.relation} "
-                f"{check.rhs.exact()} → {words[check.result()]}."
-            )
+            lines.append(f"Kiểm chứng chính xác: {check.describe()} → {words[check.result()]}.")
         lines.append(f"Kết luận {s.label}: {words[s.conclusion]}.")
     reasoning = "\n".join(lines)
     if data.get("answer") and data["answer"] != answer:

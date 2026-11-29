@@ -53,3 +53,9 @@ Reviewer ghi `target=solver/composer/unknown` cho từng lỗi. Chỉ khi có l�
 trên đúng nội dung học sinh. Nhánh Solver chỉ nhận bài và kết quả trước của chính
 nó, không nhận key/lời giải Writer hoặc văn bản Reviewer có thể chứa đáp án.
 Báo cáo lưu `repair_target` và trước/sau của Solver; sửa Solver không đổi câu hỏi.
+
+Kiểm tra `numeric` dùng các biểu thức hữu tỉ chính xác. Kiểm tra `polynomial`
+so sánh toàn bộ hệ số hữu tỉ theo bậc tăng, bổ sung hệ số 0 ở cuối khi cần;
+không lấy một điểm mẫu để chứng minh đồng nhất thức. Phép đối chiếu phải mô tả
+chính mệnh đề trong đề: một đẳng thức không thỏa vẫn dùng `eq` và kết luận false,
+không đổi thành `ne` để chứng minh phủ định rồi trả kết luận khác kết quả tool.

@@ -9,6 +9,7 @@ from pydantic import ValidationError
 from exam_baseline.core.contracts import Completion
 from exam_baseline.thpt.models import Illustrations, P2Solution, Review, Solution, Solutions
 from exam_baseline.thpt.orchestrator import Orchestrator, compare_answer
+from exam_baseline.thpt.p2 import PolynomialComparison
 from exam_baseline.thpt.repairs import repair_flagged
 from tests.thpt.test_generation import p2_solve_fixture, question, request
 
@@ -116,3 +117,38 @@ def test_solver_only_repair_preserves_writer_and_blindness_and_is_bounded(unreso
             compare_answer(updated[12].model_dump(), solved.entries[12].model_dump())[0]
             == "matched"
         )
+
+
+def test_polynomial_identity_compares_all_exact_coefficients():
+    check = PolynomialComparison(
+        lhs_coefficients=["1.0004", "2/3"],
+        rhs_coefficients=["2501/2500", "4/6", "0"],
+        relation="eq",
+    )
+    assert check.result() is True
+    changed = check.model_copy(update={"rhs_coefficients": ["1", "2/3"]})
+    assert changed.result() is False  # no intermediate rounding of 1.0004
+    same_at_zero = PolynomialComparison(
+        lhs_coefficients=["5", "6"], rhs_coefficients=["5", "4"], relation="eq"
+    )
+    assert same_at_zero.result() is False
+
+
+def test_false_statement_uses_failed_original_equality_and_derived_summary():
+    entry = p2_solve_fixture("P2-1")
+    statement = entry["statement_solutions"][0]
+    statement["checks"] = [
+        dict(
+            kind="polynomial",
+            lhs_coefficients=["5", "6"],
+            rhs_coefficients=["5", "4"],
+            relation="eq",
+        )
+    ]
+    statement["conclusion"] = False
+    solved = P2Solution.model_validate(entry)
+    assert solved.answer.startswith("a: Sai;")
+    assert "Kết luận a: Sai" in solved.reasoning
+    statement["checks"][0]["relation"] = "ne"
+    with pytest.raises(ValidationError, match="contradicts exact"):
+        P2Solution.model_validate(entry)
