@@ -2,6 +2,7 @@
 
 from exam_baseline.core.contracts import ProviderError
 from exam_baseline.thpt.agents import QuestionRepairAgent, SectionSolverAgent
+from exam_baseline.thpt.duplicates import validate_unique_questions
 from exam_baseline.thpt.models import Illustrations, QuestionRepair, RepairReport, Solutions
 from exam_baseline.thpt.rendering import student_view
 from exam_baseline.thpt.runtime import ContractError
@@ -20,11 +21,64 @@ async def repair_flagged(engine, call, request, questions, drawings, solutions, 
     for issue in review.question_issues:
         issues.setdefault(issue.question_id, []).append(issue)
     targets = {qid for qid, check in checks.items() if check != "matched"} | set(issues)
+    repair_targets = {
+        qid: "solver"
+        if not any(issue.target == "composer" for issue in issues.get(qid, []))
+        else "composer"
+        for qid in targets
+    }
     current, solved = dict(originals), dict(initial_solvers)
     figures = {d.question_id: d for d in drawings.drawings}
     failures = {}
     for part in engine.parts(request):
-        ids = [q.id for q in questions if q.id in targets and q.id.startswith(part + "-")]
+        solver_ids = [
+            q.id
+            for q in questions
+            if q.id in targets and repair_targets[q.id] == "solver" and q.id.startswith(part + "-")
+        ]
+        if solver_ids:
+
+            def check_solver_ids(value, expected=solver_ids):
+                if [s.question_id for s in value.entries] != expected:
+                    raise ValueError(
+                        "Solver repair must preserve exactly the targeted IDs and order"
+                    )
+
+            try:
+                independent = await call(
+                    SectionSolverAgent(),
+                    dict(
+                        questions=student_view([originals[qid] for qid in solver_ids]),
+                        drawings={
+                            "drawings": [
+                                d.model_dump() for qid, d in figures.items() if qid in solver_ids
+                            ]
+                        },
+                        # Only its OWN prior output is visible. Reviewer prose saw Writer keys.
+                        solver_repair={
+                            "previous_solver": [
+                                initial_solvers[qid].model_dump() for qid in solver_ids
+                            ],
+                            "instruction": "Recompute from student givens. Repair your evidence "
+                            "and conclusions; previous output is not an oracle. No Writer key or "
+                            "Reviewer answer is provided. Check every P2 statement independently.",
+                        },
+                    ),
+                    revision,
+                    validate=check_solver_ids,
+                    part=part,
+                )
+                solved.update({s.question_id: s for s in independent.entries})
+            except (ContractError, ProviderError, ValueError) as exc:
+                for qid in solver_ids:
+                    failures[qid] = getattr(exc, "code", None) or str(exc)
+        ids = [
+            q.id
+            for q in questions
+            if q.id in targets
+            and repair_targets[q.id] == "composer"
+            and q.id.startswith(part + "-")
+        ]
         if not ids:
             continue
         agent = QuestionRepairAgent()
@@ -84,9 +138,7 @@ async def repair_flagged(engine, call, request, questions, drawings, solutions, 
                 part=part,
             )
             candidate = {**current, **updated}
-            stems = [q.stem.casefold().strip() for q in candidate.values()]
-            if len(set(stems)) != len(stems):
-                raise ValueError("Repair introduced duplicate question stems")
+            validate_unique_questions(candidate.values())
             engine.render_source(
                 list(candidate.values()),
                 Illustrations(drawings=list(candidate_figures.values())),
@@ -114,7 +166,8 @@ async def repair_flagged(engine, call, request, questions, drawings, solutions, 
         ]
         after_check = compare_answer(after.model_dump(), solved[qid].model_dump())[0]
         needs_content_review = any(
-            issue.kind not in {"answer", "precision"} for issue in issues.get(qid, [])
+            issue.kind not in {"answer", "precision"} and issue.target != "solver"
+            for issue in issues.get(qid, [])
         )
         if qid.startswith("P3-") and (after.calculation is None or solved[qid].calculation is None):
             needs_content_review = True
@@ -135,6 +188,7 @@ async def repair_flagged(engine, call, request, questions, drawings, solutions, 
                 if resolved
                 else "needs_review",
                 failure=failures.get(qid),
+                repair_target=repair_targets[qid],
             )
         )
     return (
@@ -158,8 +212,12 @@ def repair_markdown(report):
         "",
     ]
     for item in report.questions:
+        label = labels[item.status]
+        if item.repair_target == "solver" and item.status != "needs_review":
+            label = "Đã sửa kết quả Solver, khớp đối chiếu lại"
         lines += [
-            f"## {item.question_id}: {labels[item.status]}",
+            f"## {item.question_id}: {label}",
+            f"Nhánh sửa: {item.repair_target}",
             f"Lý do ban đầu: {item.reason}",
             f"Đối chiếu: {item.before_check} → {item.after_check}",
             f"Trường thay đổi: {', '.join(item.changed_fields) or 'không thay đổi'}",

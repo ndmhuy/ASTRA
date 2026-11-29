@@ -29,6 +29,7 @@ from exam_baseline.thpt.agents import (
     SectionSolverAgent,
     SolverAgent,
 )
+from exam_baseline.thpt.duplicates import validate_unique_questions
 from exam_baseline.thpt.metrics import summarize_calls
 from exam_baseline.thpt.models import Illustrations, QuestionReviewIssue, Request, Solutions
 from exam_baseline.thpt.rendering import render, student_view
@@ -469,9 +470,7 @@ class Orchestrator:
                     else:
                         sections = results
                 questions = [q for section in sections for q in section.questions]
-                stems = [q.stem.casefold().strip() for q in questions]
-                if len(set(stems)) != len(stems):
-                    raise ValueError("Duplicate question stems")
+                validate_unique_questions(questions)
                 if not stream_sections:
                     drawings = await self.illustrate(call, questions, revision)
                 report["active_stage"] = "rendering"
@@ -512,6 +511,20 @@ class Orchestrator:
                             "Independent answers need clarification: "
                             + ", ".join(agreement["unparsed"])
                         )
+                        for qid in agreement["unparsed"]:
+                            if not any(
+                                issue.question_id == qid for issue in review.question_issues
+                            ):
+                                review.question_issues.append(
+                                    QuestionReviewIssue(
+                                        question_id=qid,
+                                        kind="solution",
+                                        target="solver",
+                                        message=(
+                                            "Solver chưa có kết quả độc lập có thể kiểm chứng."
+                                        ),
+                                    )
+                                )
                     if stream_sections:
                         independent = {s.question_id: s for s in solutions.entries}
                         for q in questions:
@@ -528,6 +541,7 @@ class Orchestrator:
                                         question_id=q.id,
                                         kind="precision",
                                         message=message,
+                                        target="composer" if q.calculation is None else "solver",
                                     )
                                 )
                     save(folder / "review.json", review.model_dump())

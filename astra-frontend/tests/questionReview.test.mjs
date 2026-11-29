@@ -142,3 +142,11 @@ test('needs-recheck review controls use warning amber styling instead of forest 
   assert.match(css, /\.question-review\.needs-recheck summary\s*\{[^}]*color:\s*#b45309/i);
   assert.match(css, /\.question-status-badge\.is-needs_recheck\s*\{[^}]*background:\s*#fef3c7/i);
 });
+
+test('Solver repair labels preserve unresolved teacher review', () => {
+  const repair = { repairTarget: 'solver', status: 'unchanged_matched', isCurrent: true };
+  const q = sampleQuestion({ repair });
+  assert.equal(getQuestionRepairLabel(q), 'Đã sửa Solver · Khớp đối chiếu lại');
+  assert.equal(getQuestionReviewState(q).kind, 'matched_unapproved');
+  assert.equal(getQuestionRepairLabel({ ...q, repair: { ...repair, status: 'needs_review', failed: true } }), 'Chưa sửa được · Cần xem lại');
+});

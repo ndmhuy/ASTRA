@@ -11,6 +11,7 @@ from exam_baseline.pipeline.runtime import normalize_json
 from exam_baseline.thpt.models import (
     Illustrations,
     MultipleChoiceSection,
+    P2Solution,
     Request,
     Review,
     Section,
@@ -349,13 +350,44 @@ class SolverAgent(Agent):
     response = Solutions
     instruction = """Independently solve every student question from its content and drawings.
 You do not receive Composer answers. For P1 return one option letter (A, B, C, or D) in answer.
-For P2 solve all four statements and format answer as "a: Đúng; b: Sai; c: Đúng; d: Sai"
-with detailed reasoning.
+For P2 handle labels a,b,c,d in order. Legacy schemas without statement_solutions
+use a labeled verdict for every statement with detailed reasoning; no preset verdict pattern.
+When statement_solutions is in output_schema, return ordered labels a,b,c,d. For each,
+method describes only the mathematical reduction: no Đúng/Sai/true/false verdict words.
+For numeric checks use kind=numeric with lhs/rhs Calculation objects and relation eq/ne/lt/le/gt/ge.
+For polynomial identities use kind=polynomial, lhs_coefficients and rhs_coefficients as exact
+number strings in ASCENDING degree order (constant first), and relation=eq. For example,
+comparing 6x+5 with 4x+5 uses ["5","6"] and ["5","4"]. Do not put unbound x or
+symbolic claimed_exact strings into a numeric Calculation. For a polynomial c0+c1*x+c2*x**2,
+its coefficients are [c0,c1,c2]; never prepend zero unless its constant is zero.
+To check a proposed antiderivative, first differentiate its coefficient vector exactly:
+derivative coefficient at degree k is (k+1)*c[k+1]. Compare this derivative with f(x).
+No top-level status outside entries.
+The statement is the conjunction of its checks; conclusion must equal their exact result.
+Every check describes the ORIGINAL assertion, never the evidence for its negation. If the
+assertion is an equality, use eq whether or not it holds; a failed equality gives conclusion=false.
+For example, a computed value 5 against a stated equality to 4 uses eq (false), not ne (true).
+For polynomial identities compare all coefficients; for a linear function's monotonicity
+compare its slope with zero using the direction asked in the statement: increasing uses gt,
+decreasing uses lt, even when that relation fails. Do not check the opposite direction and
+then negate only conclusion. On contract feedback, repair ALL listed checks and conclusions.
+Recompute from
+the student givens, not prior answers. Never round intermediate checks or use approximate
+substitutes for symbolic quantities. For unsupported proof use checks=[], conclusion=null
+and status=ambiguous. Otherwise status=solved. Omit aggregate answer and reasoning: the
+server derives both from these checked conclusions. Never copy an example verdict pattern.
 For P3 return only the final numeric answer using a decimal comma (e.g. "10,7" or "-2").
 Check domains, units, rounding, uniqueness and diagrams.
 Mark ambiguous/unsolvable explicitly; never guess a missing condition."""
 
     def contract(self, data):
+        if self.response is Solutions and all(q["id"].startswith("P2-") for q in data["questions"]):
+            count = len(data["questions"])
+            return create_model(
+                "P2Solutions",
+                __base__=Solutions,
+                entries=(list[P2Solution], Field(min_length=count, max_length=count)),
+            )
         return SingleQuestionSolutions if len(data["questions"]) == 1 else self.response
 
 
@@ -365,7 +397,12 @@ class SectionSolverAgent(SolverAgent):
         return create_model(
             "SectionSolutions",
             __base__=Solutions,
-            entries=(list[Solution], Field(min_length=count, max_length=count)),
+            entries=(
+                list[P2Solution]
+                if all(q["id"].startswith("P2-") for q in data["questions"])
+                else list[Solution],
+                Field(min_length=count, max_length=count),
+            ),
         )
 
 
@@ -381,9 +418,14 @@ requirements, or assesses a different topic or learning objective than its slot.
 Compare independent Solver results with Composer's private answers and detailed solutions.
 Any solver disagreement or unsolved/ambiguous result requires needs_revision with actionable issues.
 Also check template content fit and LaTeX content syntax. Do not rewrite the template.
-This review happens exactly once; actionable feedback goes to Composer at most once.
+This review happens exactly once; a bounded repair pass routes attributed defects to their stage.
 Human visual inspection is mandatory after any correction.
 Put actionable item defects in question_issues with a single question_id, kind and message.
+Set target=solver when the independent solve or its conclusion contradicts its own reasoning;
+set target=composer for a defective student question, Writer key, or Writer solution.
+Use target=unknown when evidence cannot attribute the defect. Do not blame Composer merely
+because answers differ. Separate issues with different targets. Never send Writer keys or
+Reviewer-proposed correct answers to the Blind Solver.
 Do not put positive acknowledgements in issues or question_issues. General feedback without
 an actionable question ID is reserved for the teacher and must not trigger rewriting every item.
 student_latex is the server-rendered document: its immutable template preamble, packages and

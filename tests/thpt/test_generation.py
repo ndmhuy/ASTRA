@@ -40,6 +40,32 @@ def question(slot):
     return Question.model_validate(data)
 
 
+def p2_solve_fixture(qid, *, unknown=False):
+    """Synthetic fixture: each generated assertion is the true equality n+i=n+i."""
+    n = int(qid.split("-")[1])
+    return dict(
+        question_id=qid,
+        status="ambiguous" if unknown else "solved",
+        statement_solutions=[
+            dict(
+                label=label,
+                method="Đối chiếu phép cộng chính xác.",
+                checks=[]
+                if unknown
+                else [
+                    dict(
+                        lhs=dict(expression=f"{n}+{i}"),
+                        relation="eq",
+                        rhs=dict(expression=str(n + i)),
+                    )
+                ],
+                conclusion=None if unknown else True,
+            )
+            for i, label in enumerate("abcd", 1)
+        ],
+    )
+
+
 def test_template_frame_is_byte_identical():
     raw = original()
     assert sha256(raw).hexdigest() == TEMPLATE_SHA256
@@ -126,7 +152,9 @@ class Scripted:
             )
             result = dict(
                 entries=[
-                    dict(
+                    p2_solve_fixture(q["id"], unknown=True)
+                    if q["id"].startswith("P2-")
+                    else dict(
                         question_id=q["id"], answer="A", reasoning="Test fixture.", status="solved"
                     )
                     for q in data["questions"]
@@ -137,6 +165,17 @@ class Scripted:
                 checked_ids=ids,
                 decision="needs_revision" if self.correction else "approved",
                 issues=["Raise cognitive demand."] if self.correction else [],
+                question_issues=[
+                    dict(
+                        question_id=f"P2-{i}",
+                        kind="scope",
+                        target="composer",
+                        message="Raise cognitive demand for this item.",
+                    )
+                    for i in range(1, 5)
+                ]
+                if self.correction
+                else [],
             )
         return Completion(text=json.dumps(result), model=self.model)
 
@@ -150,11 +189,11 @@ def test_end_to_end_review_once(tmp_path, correction):
     result = asyncio.run(Orchestrator(providers).run(request(), out))
     assert result["execution_status"] == "completed"
     assert result["human_review_required"] is True
-    # This fixture intentionally returns unparseable P2/P3 answers. Both kinds
+    # This fixture intentionally returns unverified P2 and unparseable P3 answers. Both kinds
     # of Reviewer decision must now trigger bounded repair of those ten items.
     assert result["reviewer_feedback_sent"] is True
     assert len(providers["reviewer"].calls) == 1
-    assert len(providers["composer"].calls) == 5
+    assert len(providers["composer"].calls) == (4 if correction else 3)
     assert len(providers["solver"].calls) == 5
     assert {q["question_id"] for q in result["question_repairs"]["questions"]} == {
         s.id for s in request().slots if s.part in {"P2", "P3"}
@@ -189,14 +228,14 @@ def test_failed_repair_keeps_originals_and_completed_resume_does_not_retry(tmp_p
     assert all(q["before"] == q["after"] and q["status"] == "needs_review" for q in failed)
     assert len(providers["reviewer"].calls) == 1
     completed = [call["part"] for call in composer.calls if call.get("feedback")]
-    assert "P3" in completed
+    assert completed == []
     assert "P2" not in completed
     composer.interrupted = False
     result = asyncio.run(Orchestrator(providers).run(payload, out, resume=True))
     assert result["execution_status"] == "completed"
     assert len(providers["reviewer"].calls) == 1
     resumed = [call["part"] for call in composer.calls if call.get("feedback")]
-    assert sorted(resumed) == ["P3"]
+    assert resumed == []
     assert result["question_repairs"] == json.loads((out / "bao_cao_sua_cau.json").read_bytes())
     changed = request().model_copy(deep=True)
     changed.requirements.append("Different matrix requirements")

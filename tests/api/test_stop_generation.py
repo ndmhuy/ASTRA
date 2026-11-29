@@ -302,7 +302,7 @@ def test_continue_reuses_finished_part_in_same_job_and_rejects_stale_controls(tm
         assert continued.json()["executionVersion"] == 2
         assert client.post(url + "/resume", json={"executionVersion": 1}).json()["jobId"] == new
         assert wait(client, new)["status"] == "completed"
-        assert parts == ["P1", "P2", "P2", "P3", "P2", "P3"]
+        assert parts == ["P1", "P2", "P2", "P3"]
         assert client.get(url + "/status").json()["status"] == "completed"
         assert client.post(url + "/pause", json={"executionVersion": 1}).status_code == 409
         assert len(app.state.ui_jobs.store.list_versions(old)) == 1

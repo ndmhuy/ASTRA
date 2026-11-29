@@ -106,7 +106,7 @@ def test_pause_inflight_persists_response_and_restart_resumes_same_job_without_r
         assert first.json()["executionVersion"] == 2
         assert client.post(url + "/pause", json={"executionVersion": 1}).status_code == 409
         assert wait(client, job_id)["status"] == "completed"
-        assert [call["part"] for call in next_pool["composer"].calls] == ["P3", "P2", "P3"]
+        assert [call["part"] for call in next_pool["composer"].calls] == ["P3"]
         assert {call["questions"][0]["id"] for call in next_pool["solver"].calls} == {
             "P2-1",
             "P3-1",
@@ -234,4 +234,5 @@ def test_bounded_provider_failures_pause_and_manual_retry_finishes_same_job(tmp_
         response = client.post(f"/api/exams/{job_id}/retry", json={"executionVersion": 1})
         assert response.json()["jobId"] == job_id
         assert wait(client, job_id)["status"] == "completed"
-        assert len(pool["composer"].calls) == 5  # Includes bounded P2/P3 clarification.
+        assert len(pool["composer"].calls) == 3  # P2/P3 clarification now repairs Solver only.
+        assert len(pool["solver"].calls) == 5

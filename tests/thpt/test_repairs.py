@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from exam_baseline.core.contracts import Completion, ProviderError
 from exam_baseline.thpt.models import QuestionRepair, Slot
 from exam_baseline.thpt.orchestrator import Orchestrator
-from tests.thpt.test_generation import question, request
+from tests.thpt.test_generation import p2_solve_fixture, question, request
 
 
 class RepairFixture:
@@ -47,7 +47,9 @@ class RepairFixture:
             )
             response = {
                 "entries": [
-                    dict(
+                    p2_solve_fixture(q["id"])
+                    if q["id"].startswith("P2-")
+                    else dict(
                         question_id=q["id"],
                         status="solved",
                         calculation=dict(expression=f"{int(q['id'].split('-')[1])}+1")
@@ -71,6 +73,19 @@ class RepairFixture:
                 if self.positive_only
                 else [],
             )
+            if not self.positive_only:
+                response.update(
+                    decision="needs_revision",
+                    issues=["P1-1 Writer key needs repair."],
+                    question_issues=[
+                        dict(
+                            question_id="P1-1",
+                            kind="answer",
+                            target="composer",
+                            message="Recompute the Writer key from the question.",
+                        )
+                    ],
+                )
         else:
             response = {"drawings": []}
         return Completion(text=json.dumps(response), model=self.model)
@@ -151,7 +166,12 @@ def test_structured_content_defect_stays_flagged_even_when_answers_match(tmp_pat
                     decision="needs_revision",
                     issues=["P1-2 assesses a different topic."],
                     question_issues=[
-                        dict(question_id="P1-2", kind="scope", message="Wrong topic.")
+                        dict(
+                            question_id="P1-2",
+                            kind="scope",
+                            message="Wrong topic.",
+                            target="composer",
+                        )
                     ],
                 )
             ),

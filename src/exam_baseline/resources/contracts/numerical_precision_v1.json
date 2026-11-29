@@ -3,7 +3,7 @@
   "id": "final-rounding-only",
   "default_tie_rule": "half_away_from_zero",
   "expression_syntax": {"power_alias": "^", "power_operator": "**", "power_associativity": "right", "bitwise_operations": false},
-  "limits": {"expression_characters": 1000, "ast_nodes": 100, "integer_bits": 4096, "power": 100, "steps": 30, "inputs": 30, "name_characters": 50, "decimal_places": 12},
+  "limits": {"expression_characters": 1000, "ast_nodes": 100, "integer_bits": 4096, "power": 100, "steps": 30, "inputs": 30, "name_characters": 50, "decimal_places": 12, "p2_checks": 8, "p2_statements": 4, "p2_polynomial_coefficients": 12},
   "instructions": [
     "Keep exact fractions, symbolic expressions and exact decimal givens throughout all intermediate calculations. Never substitute a displayed rounded approximation into a later calculation.",
     "Only round the final requested quantity, after all arithmetic, unit conversions and percentage conversions, exactly to the place required by the question. Do not truncate or round merely to fit answer cells.",
