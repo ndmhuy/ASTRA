@@ -1103,14 +1103,9 @@ class JobManager:
             / filename
         )
         try:
-            item = json.loads(path.read_text(encoding="utf-8"))
-            if (item["examId"], item["revision"], item["contentHash"]) != (
-                f"exam-{job['jobId']}",
-                job["revision"],
-                job["contentHash"],
-            ):
-                raise ValueError("Saved artifact is from another revision")
-        except (OSError, ValueError, KeyError) as exc:
+            paper, key = contract_artifacts.read_bundle(path.parent, job)
+            item = paper if filename == contract_artifacts.STUDENT else key
+        except (OSError, ValueError, KeyError, TypeError, ValidationError) as exc:
             raise UiError(
                 "artifact_changed", "Tệp JSON không khớp với phiên bản đề đã lưu.", 409
             ) from exc
@@ -1893,6 +1888,8 @@ class JobManager:
                     "stale_hash",
                     "Nội dung đề thi đã thay đổi. Thầy cô vui lòng tải lại trước khi duyệt.",
                 )
+            if job.get("contractExport"):
+                self._contract_file(job, contract_artifacts.STUDENT)
             job["approval"] = {**payload.model_dump(), "approvedAt": now()}
             self.store.save(job)
             return self.package(job_id)
@@ -2247,6 +2244,8 @@ class JobManager:
                 )
             source = self._verify_source(job)
             root = self.root / job_id
+            if job.get("contractExport"):
+                self._contract_file(job, contract_artifacts.STUDENT)
             if kind == "STUDENT_EXAM" and file_format == "tex":
                 return (
                     root / SOURCE_NAME,
@@ -2281,7 +2280,10 @@ class JobManager:
                     if kind == "STUDENT_EXAM"
                     else contract_artifacts.TEACHER
                 )
-                return self._contract_file(job, filename)[0], "application/json", None
+                path, item = self._contract_file(job, filename)
+                # Serve the bytes we validated, even if the disk file changes later.
+                data = json.dumps(item, ensure_ascii=False, indent=2).encode("utf-8")
+                return path, "application/json", data
             if kind == "TEACHER_KEY" and file_format == "json":
                 path = root / "reviewed_answers.json"
                 exported = {

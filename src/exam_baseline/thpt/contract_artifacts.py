@@ -224,6 +224,40 @@ def snapshot_path(directory: Path, revision: int, digest: str) -> Path:
     return directory / "_internal" / f"c{revision}-{digest[:16]}"
 
 
+def read_bundle(directory: Path, job: dict) -> tuple[dict, dict]:
+    """Validate both artifacts against the trusted, persisted revision snapshot."""
+    paper, key = (
+        json.loads((directory / filename).read_text(encoding="utf-8"))
+        for filename in (STUDENT, TEACHER)
+    )
+    for validator, item in zip(validators(), (paper, key), strict=True):
+        validator.validate(item)
+    binding = {
+        "examId": f"exam-{job['jobId']}",
+        "revision": job["revision"],
+        "contentHash": job["contentHash"],
+    }
+    if any(artifact[name] != value for artifact in (paper, key) for name, value in binding.items()):
+        raise ValueError("Saved artifacts are from another revision")
+    if content_hash(paper) != binding["contentHash"]:
+        raise ValueError("Saved student paper content changed")
+    # The public paper hash intentionally excludes private teacher content. Rebuild
+    # that projection from the stored revision so a changed key cannot reuse it.
+    questions = {q["id"].lower(): q for q in job["rawQuestions"]}
+    expected_key = {
+        **binding,
+        "schemaVersion": "astra-thpt-teacher-key-v1",
+        "entries": [
+            _key(questions[item["id"]], item["type"], item["id"])
+            for section in paper["sections"]
+            for item in section["items"]
+        ],
+    }
+    if content_hash(key) != content_hash(expected_key):
+        raise ValueError("Saved teacher key content changed")
+    return paper, key
+
+
 def write_bundle(directory: Path, paper: dict, key: dict) -> None:
     for validator, item in zip(validators(), (paper, key), strict=True):
         validator.validate(item)
