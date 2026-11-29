@@ -1,6 +1,6 @@
 import guide from '../../../src/exam_baseline/resources/agent/app-guide.json' with { type: 'json' };
 import type { ExamFormat } from '../types/exam.ts';
-import { familyFor, shortSubjectIntake } from './knowledge.ts';
+import { familyFor, namedTemplate } from './knowledge.ts';
 import { fold } from './language.ts';
 import { polite, requestText } from './local.ts';
 
@@ -21,9 +21,8 @@ export function guideQuestion(text: string, formats: ExamFormat[]): { helpTopic:
   if (!subject) return;
   if (!subject[1]) return { helpTopic: 'create' };
   const name = subject[1].replace(/ (?:nhu the nao|the nao|sao vay)$/, '');
-  if (/^(?:v-?act|dgnl|danh gia nang luc)$/.test(name)) return { helpTopic: 'create', family: 'vact' };
-  const known = shortSubjectIntake(name.replace(/ thpt$/, ''), formats)?.subject;
-  if (known) return { helpTopic: 'create', subject: known };
+  const choice = namedTemplate(name, formats);
+  if (choice && choice.family !== 'custom') return { helpTopic: 'create', ...choice };
 }
 
 function findFormat(raw: string, formats: ExamFormat[], family?: string) {
@@ -32,11 +31,13 @@ function findFormat(raw: string, formats: ExamFormat[], family?: string) {
     .replace(/^(?:mon |mau )/, '');
   const exact = formats.find(format => fold(format.displayName) === text);
   if (exact) return exact;
-  if (/^(?:v-?act|dgnl|danh gia nang luc)$/.test(text) || family === 'vact') {
-    return formats.find(format => familyFor(format) === 'vact');
-  }
-  const subject = shortSubjectIntake(text.replace(/ thpt$/, ''), formats)?.subject;
-  const matches = formats.filter(format => format.subjects.some(candidate => candidate === subject));
+  const named = namedTemplate(text, formats);
+  const selectedFamily = family ?? named?.family;
+  const subject = named?.subject;
+  const matches = formats.filter(format =>
+    (!selectedFamily || familyFor(format) === selectedFamily) &&
+    (!subject || format.subjects.some(candidate => candidate === subject)));
+  if (!selectedFamily && !subject) return;
   return matches.length === 1 ? matches[0] : undefined;
 }
 

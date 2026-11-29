@@ -26,7 +26,8 @@ export function listAdjacentTopics(): AdjacentTopicConfig[] {
 }
 
 export function matchAdjacentTopic(message: string): AdjacentTopicConfig | undefined {
-  return listAdjacentTopics().find(topic => topic.terms.some(term => contains(message, term)));
+  const matches = listAdjacentTopics().filter(topic => topic.terms.some(term => contains(message, term)));
+  return matches.length === 1 ? matches[0] : undefined;
 }
 
 export const familyFor = (format: ExamFormat) =>
@@ -63,6 +64,25 @@ export function mentionedFamilies(message: string) {
   return (Object.entries(domain.families) as Array<[keyof typeof domain.families, { terms: string[] }]>)
     .filter(([, family]) => family.terms.some(term => contains(message, term)))
     .map(([key]) => key);
+}
+
+export function namedTemplate(message: string, formats: ExamFormat[]): Pick<ExamIntake, 'family' | 'subject'> | undefined {
+  const text = fold(message.replace(/[,.;:!?()]/g, ' ').replace(/[–—‑]/g, '-'));
+  const families = mentionedFamilies(text);
+  if (families.length > 1) return;
+  const family = families[0];
+  let name = text;
+  if (family) {
+    const terms = domain.families[family].terms.map(fold).sort((a, b) => b.length - a.length);
+    for (const term of terms) {
+      const escaped = term.replace(/[.*+?^$(){}|[\]\\]/g, '\\$&');
+      name = name.replace(new RegExp('(^|\\s)' + escaped + '(?=\\s|$)', 'g'), ' ');
+    }
+  }
+  name = name.replace(/\s+/g, ' ').trim();
+  const subject = shortSubjectIntake(name, formats)?.subject;
+  if ((name && !subject) || (!subject && !family)) return;
+  return {...(family ? {family} : {}), ...(subject ? {subject} : {})};
 }
 
 export function formatOverview(format: ExamFormat) {

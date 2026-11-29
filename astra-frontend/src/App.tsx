@@ -476,11 +476,14 @@ export const App: React.FC = () => {
         flushSync(() => store.setIntake(id, next));
         const draft = specDraft(next, formats)!;
         if (!chosen || !next.formatId) {
+          const availableSubjects = formats.filter(format => format.available && familyFor(format) === 'thpt')
+            .flatMap(format => format.subjects);
+          const subjects = availableSubjects.length ? ' Các môn hiện có là ' + availableSubjects.join(', ') + '.' : '';
           const question = next.subject
-            ? 'Mình chưa tìm thấy mẫu phù hợp cho môn ' + next.subject + '. Bạn muốn thử môn nào khác?'
+            ? 'Mình chưa có mẫu cho môn ' + next.subject + '. Bạn muốn thử môn nào khác?' + subjects
             : next.family === 'thpt'
-              ? 'Bạn muốn ra đề môn nào? Gửi tên môn là được.'
-              : 'Bạn muốn soạn theo mẫu nào? Ví dụ “Tiếng Anh THPT” hoặc “V-ACT”.';
+              ? 'Bạn muốn ra đề môn nào?' + subjects
+              : 'Bạn muốn soạn theo mẫu nào? Ví dụ “Toán THPT”, “V-ACT” hoặc “Bài luyện IELTS”.';
           answer(question);
           return;
         }
@@ -983,8 +986,8 @@ export const App: React.FC = () => {
         const web=preference==='web';
         const count=Number(intent.args.count??previous?.count??topic.defaultCount),minutes=Number(intent.args.minutes??previous?.minutes??topic.defaultMinutes);
         const maxMinutes=web?PRACTICE_LIMITS.researchMinutesMax:PRACTICE_LIMITS.minutesMax;
-        const difficulty=typeof intent.args.difficulty==='string'?intent.args.difficulty:current.intake?.difficulty;
-        const requirements=typeof intent.args.requirements==='string'?intent.args.requirements:current.intake?.requirements;
+        const difficulty=typeof intent.args.difficulty==='string'?intent.args.difficulty:previous?.difficulty;
+        const requirements=typeof intent.args.requirements==='string'?intent.args.requirements:previous?.requirements;
         const saveSpec=(validation?:Intake['validation'])=>flushSync(()=>store.setIntake(current.id,{sourceId:messageId,sourceIds:[...new Set([...(current.intake?.sourceIds??[]),messageId])],
           family:'custom',subject:topic.subject,formatId:topic.formatId,version:'1',adjacentTopicId:topic.id,topic:String(intent.args.topic),count,minutes,difficulty,requirements,
           sourcePreference:preference,phase:'collecting',visible:false,validation}));

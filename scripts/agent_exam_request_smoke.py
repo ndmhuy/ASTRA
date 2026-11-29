@@ -59,8 +59,20 @@ def observe(base):
             "Soạn đề Toán THPT, 20 câu và 30 phút": "preset_consent",
             "Soạn đề": "template_extras",
             "Tạo đề Tiếng Anh THPT": "template_extras",
+            "Tạo đề": "practice",
         }
         cases.extend(("draft", message, None, False, None) for message in chat_stories)
+        other_templates = {
+            "Tạo đề Vật Lí THPT ưu tiên dao động": "Vật Lý",
+            "Tạo đề Hóa THPT": "Hóa Học",
+            "Tạo đề Sinh THPT": "Sinh Học",
+            "Tạo đề THPT môn Sử": "Lịch Sử",
+            "Tạo đề Địa lí THPT": "Địa Lý",
+            "Tạo đề V ACT": "Tổng hợp",
+        }
+        cases.extend(
+            ("draft", message, subject, False, None) for message, subject in other_templates.items()
+        )
         for state, message, subject, fresh, model in cases:
             story = chat_stories.get(message)
             submitted = []
@@ -284,6 +296,14 @@ def observe(base):
                 assert submitted[0]["formatId"] == "thpt-english"
                 assert (submitted[0]["itemCount"], submitted[0]["durationMinutes"]) == (40, 50)
                 assert "Ưu tiên đọc hiểu" in submitted[0]["prompt"]
+            elif story == "practice":
+                send(message, "Bạn muốn soạn theo mẫu nào?")
+                send("TOEIC 12 câu và 25 phút", "Nhắn “Xác nhận tạo đề”")
+                assert not submitted
+                send("Tạo luôn", "Yêu cầu soạn đề luyện tập đã được nhận")
+                assert len(submitted) == 1
+                assert submitted[0]["formatId"] == "adjacent-toeic"
+                assert (submitted[0]["itemCount"], submitted[0]["durationMinutes"]) == (12, 25)
             elif story == "preset_consent":
                 send(message, "Dùng mẫu chuẩn và tạo đề")
                 send("Xác nhận tạo đề", "Mẫu chuẩn có thông số khác yêu cầu ban đầu")
@@ -299,7 +319,15 @@ def observe(base):
             elif subject:
                 card = page.get_by_role("region", name="Cấu hình đề thi từ yêu cầu")
                 expect(card).to_be_visible()
-                selected = "thpt-english" if subject == "Tiếng Anh" else "thpt-math"
+                formats = page.request.get(f"{base}/api/exam-formats").json()["formats"]
+                selected = next(format["id"] for format in formats if subject in format["subjects"])
+                if message in other_templates:
+                    prompt = (
+                        "Bạn muốn bổ sung gì nữa không?"
+                        if "ưu tiên" in message
+                        else "Bạn muốn thêm yêu cầu gì không?"
+                    )
+                    expect(page.get_by_text(prompt, exact=False).last).to_be_visible()
                 expect(card.get_by_role("combobox", name="Chọn mẫu đề")).to_have_value(selected)
                 expect(card.get_by_role("button", name="Tạo đề ngay", exact=True)).to_be_enabled()
                 expect(page.get_by_role("dialog")).to_have_count(0)
