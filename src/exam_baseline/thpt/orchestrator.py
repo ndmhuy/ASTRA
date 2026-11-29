@@ -56,18 +56,20 @@ def _parse_p1_letter(answer: str) -> str | None:
 
 
 def _parse_p2_booleans(answer: str) -> list[bool] | None:
-    lowered = answer.casefold()
-    labeled = re.findall(
-        r"(?<![a-zà-ỹ])([a-d])\s*[):.\-=]\s*(đúng|dung|sai|true|false|đ|d|s|t|f)(?![a-zà-ỹ])",
-        lowered,
-    )
-    if labeled:
-        by_label = {label: token in _BOOL_TRUE for label, token in labeled}
-        if set(by_label) == {"a", "b", "c", "d"}:
-            return [by_label[k] for k in ("a", "b", "c", "d")]
-    tokens = re.findall(r"(?<![a-zà-ỹ])(đúng|dung|sai|true|false|đ|s|t|f)(?![a-zà-ỹ])", lowered)
-    if len(tokens) == 4:
-        return [tok in _BOOL_TRUE for tok in tokens]
+    """Accept a complete answer; malformed labels cannot become positional answers."""
+    boolean = r"(?:đúng|dung|sai|true|false|đ|d|s|t|f)"
+    separator = r"(?:\s*[,;]\s*|\s+)"
+    labeled = rf"([a-d])\s*[):.\-=]\s*({boolean})"
+    lowered = answer.strip().casefold()
+    if re.search(r"[a-d]\s*[):.\-=]", lowered):
+        if not re.fullmatch(rf"{labeled}(?:{separator}{labeled}){{3}}[.;]?", lowered):
+            return None
+        by_label = {label: token in _BOOL_TRUE for label, token in re.findall(labeled, lowered)}
+        if len(by_label) == 4:
+            return [by_label[label] for label in "abcd"]
+        return None
+    if re.fullmatch(rf"{boolean}(?:{separator}{boolean}){{3}}[.;]?", lowered):
+        return [token in _BOOL_TRUE for token in re.findall(boolean, lowered)]
     return None
 
 
