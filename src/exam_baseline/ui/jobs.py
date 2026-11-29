@@ -2001,9 +2001,31 @@ class JobManager:
                     "invalid_solver_response", "Kết quả Solver chưa đúng câu cần kiểm tra.", 502
                 )
             solutions = _current_solutions(job)
+            before = _question_verification(raw, solutions.get(stable_id), False)["status"]
             solutions[stable_id] = entry.model_dump()
+            after = _question_verification(raw, solutions[stable_id], False)["status"]
             job.update(solutions={"entries": list(solutions.values())}, solverResultsVersion=1)
-            self.store.save(job)
+            if before == after:
+                self.store.save(job)
+            else:
+                # A changed public verdict needs a fresh teacher decision. Keep the
+                # prior version and its approval bound to the prior snapshot.
+                job.update(revision=revision + 1, approval=None)
+                job.setdefault("questionApprovals", {}).pop(stable_id, None)
+                source = self._render_source(job)
+                if not job.get("contractExport"):
+                    job["contentHash"] = fingerprint(
+                        {
+                            "content": job["contentHash"],
+                            "verification": {
+                                q["id"]: _question_verification(q, solutions.get(q["id"]), False)[
+                                    "status"
+                                ]
+                                for q in job["rawQuestions"]
+                            },
+                        }
+                    )
+                await self._save_version(job, "verified", question_id=question_id, source=source)
             return self.package(job_id)
 
     async def regenerate(
