@@ -1,12 +1,14 @@
 """Bounded local Agent admission with replay and one active turn per workspace."""
 
+import re
 import unicodedata
 from collections import OrderedDict, deque
 from time import monotonic
 
 from fastapi import HTTPException
 
-from .contracts import Decision, Turn
+from .contracts import INPUT_POLICY, Turn
+from .v3 import Interpretation
 
 
 class Admission:
@@ -24,9 +26,9 @@ class Admission:
         self.recent: deque[tuple[float, str]] = deque()
         self.active: dict[str, str] = {}
         self.inflight: set[tuple[str, str]] = set()
-        self.cached: OrderedDict[tuple[str, str], tuple[float, str, Decision]] = OrderedDict()
+        self.cached: OrderedDict[tuple[str, str], tuple[float, str, Interpretation]] = OrderedDict()
 
-    def enter(self, peer: str, turn: Turn, fingerprint: str) -> Decision | None:
+    def enter(self, peer: str, turn: Turn, fingerprint: str) -> Interpretation | None:
         now = monotonic()
         while self.recent and now - self.recent[0][0] >= self.WINDOW:
             self.recent.popleft()
@@ -61,20 +63,58 @@ class Admission:
         self.active.pop(turn.workspaceId, None)
         self.inflight.discard((peer, turn.clientMessageId))
 
-    def finish(self, peer: str, turn: Turn, fingerprint: str, decision: Decision) -> None:
+    def finish(self, peer: str, turn: Turn, fingerprint: str, decision: Interpretation) -> None:
         self.cached[(peer, turn.clientMessageId)] = (monotonic(), fingerprint, decision)
         if len(self.cached) > self.REPLAY_CAP:
             self.cached.popitem(last=False)
 
 
+_REPETITION = INPUT_POLICY["repetition"]
+_DIRECTIVES = tuple(re.compile(pattern) for pattern in INPUT_POLICY["bypassDirectives"])
+_ALLOWED_CONTROLS = {"\n", "\r", "\t", "\u200c", "\u200d"}
+
+
+def _fold(text: str) -> str:
+    decomposed = unicodedata.normalize("NFD", text.lower().replace("đ", "d"))
+    return " ".join(
+        "".join(
+            char for char in decomposed if not unicodedata.category(char).startswith("M")
+        ).split()
+    )
+
+
+def _repeats(values: str | list[str], max_unit: int) -> bool:
+    limit = min(max_unit, len(values) // _REPETITION["minCopies"])
+    return any(
+        len(values) % size == 0 and values[:size] * (len(values) // size) == values
+        for size in range(1, limit + 1)
+    )
+
+
 def normalize_message(message: str) -> str:
     text = unicodedata.normalize("NFC", message).strip()
-    if len(text.encode("utf-8")) > 24 * 1024:
-        raise HTTPException(413, "agent_message_limit")
     if (
-        not any(char.isalnum() for char in text)
-        or any(unicodedata.category(char) == "Cc" and char not in "\n\r\t" for char in text)
-        or (len(text) >= 12 and len(set(text)) == 1)
+        len(text) > INPUT_POLICY["maxCharacters"]
+        or len(text.encode("utf-8")) > INPUT_POLICY["maxBytes"]
+    ):
+        raise HTTPException(413, "agent_message_limit")
+    if not any(char.isalnum() for char in text) or any(
+        unicodedata.category(char) in {"Cc", "Cf"} and char not in _ALLOWED_CONTROLS
+        for char in text
     ):
         raise HTTPException(422, "agent_invalid_message")
+    normalized = _fold(text)
+    words = re.findall(r"[^\W_]+", normalized)
+    if len(text) >= _REPETITION["minCharacters"] and (
+        _repeats(normalized, _REPETITION["maxUnitCharacters"])
+        or _repeats(words, _REPETITION["maxUnitWords"])
+    ):
+        raise HTTPException(422, "agent_invalid_message")
+    clauses = (
+        clause.strip()
+        for line in re.split(r"[\n\r;]+", text)
+        for clause in re.split(r",\s+(?:roi|va)\s+", _fold(line))
+    )
+    if any(directive.search(clause) for clause in clauses for directive in _DIRECTIVES):
+        raise HTTPException(422, "agent_unsafe_input")
     return text

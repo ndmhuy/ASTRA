@@ -6,7 +6,18 @@ import {
   buildQuestionReviewSummary,
   formatQuestionLabel,
   getQuestionReviewState,
+  getQuestionRepairLabel,
 } from '../src/utils/questionReview.ts';
+
+test('repair reports retain resolved flags and distinguish old and unresolved checks', () => {
+  const q = sampleQuestion({ repair: { status: 'changed_matched', isCurrent: true } });
+  assert.equal(getQuestionRepairLabel(q), 'Đã sửa · Khớp đối chiếu lại');
+  assert.equal(getQuestionReviewState(q).kind, 'matched_unapproved');
+  assert.equal(buildQuestionReviewSummary([q]).answerIssueItems.length, 0);
+  assert.ok(q.repair);
+  assert.equal(getQuestionRepairLabel({ ...q, repair: { ...q.repair, isCurrent: false } }), 'Báo cáo lần sửa trước');
+  assert.equal(getQuestionRepairLabel({ ...q, repair: { ...q.repair, status: 'needs_review', failed: true } }), 'Chưa sửa được · Cần xem lại');
+});
 
 function sampleQuestion(overrides = {}) {
   return {

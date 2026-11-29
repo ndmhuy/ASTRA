@@ -70,7 +70,7 @@ def test_real_rag_through_thpt_cli_and_resume(tmp_path, monkeypatch, capsys):
                 return await replay["reviewer"].complete(prompt)
             return await replay["solver"].complete(prompt)
 
-    monkeypatch.setattr(cli, "ChatCompletionsProvider", lambda *_: ReplayProvider())
+    monkeypatch.setattr(cli, "http_provider", lambda *_: ReplayProvider())
     assert cli.main() == 0
     result = json.loads(capsys.readouterr().out)
     assert result["quality_decision"] == "pending_human_review"
@@ -78,12 +78,13 @@ def test_real_rag_through_thpt_cli_and_resume(tmp_path, monkeypatch, capsys):
     assert len(evidence) == 22
     assert all(p["source_version"] == CORPUS and p["source_ids"] for p in evidence.values())
     assert {i for i, p in evidence.items() if p["warnings"]} == {"P2-1", "P2-2"}
-    assert len(replay["composer"].calls) == 3
+    assert len([call for call in replay["composer"].calls if not call.get("feedback")]) == 3
+    assert len([call for call in replay["composer"].calls if call.get("feedback")]) == 2
     for call in replay["composer"].calls:
         assert [
             text.split("question_id=", 1)[1].split(" ", 1)[0] for text in call["reference_material"]
         ] == [slot["id"] for slot in call["slots"]]
-    assert len(replay["solver"].calls) == 3
+    assert len(replay["solver"].calls) == 5
     for solver_call in replay["solver"].calls:
         assert set(solver_call) == {"questions", "drawings", "output_schema"}
         assert all(
@@ -130,7 +131,7 @@ def test_real_rag_through_thpt_cli_and_resume(tmp_path, monkeypatch, capsys):
         resume.setattr(cli, "retrieve_request", lambda *a, **kw: pytest.fail("resume queried RAG"))
         assert cli.main() == 0
     assert json.loads(capsys.readouterr().out)["rag_evidence"] == evidence
-    assert len(replay["composer"].calls) == 3
+    assert len(replay["composer"].calls) == 5
 
     unsupported = default_request()
     unsupported.slots[0].topic = unsupported.slots[0].objective = "zzqxjvv"

@@ -12,17 +12,7 @@ const directCommand = (text: string) => text
   .replace(/ (?:giup|gium|ho) (?:co|thay|toi|minh|tao|t|em)(?: voi| nhe| nha)?$/, '')
   .replace(/ (?:voi|nhe|nha)$/, '');
 
-export function admit(value: string): { text: string; error?: string } {
-  const text = value.normalize('NFC').trim();
-  if ([...text].length > 4000 || new TextEncoder().encode(text).length > 24 * 1024) {
-    return { text, error: 'Tin nhắn quá dài. Thầy cô hãy chia nội dung thành từng phần dưới 4.000 ký tự.' };
-  }
-  if (!text || [...text].some(char => /\p{Cc}/u.test(char) && !['\n', '\r', '\t'].includes(char)) ||
-      !/[\p{Letter}\p{Number}]/u.test(text) || /^(.)\1{11,}$/su.test(text)) {
-    return { text, error: 'Thầy cô hãy nhập một yêu cầu ngắn để em có thể hỗ trợ.' };
-  }
-  return { text };
-}
+export { admit } from './inputPolicy.ts';
 
 type Local = { text: string } | { intents: Intent[] } | { intake: ExamIntake } | { confirm: boolean };
 const action = (id: IntentId, args: Intent['args'] = {}): Local => ({ intents: [{ id, args }] });
