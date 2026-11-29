@@ -312,6 +312,39 @@ def _question_verification(raw, solved, edited):
     return payload
 
 
+def _question_repair(job, raw, solved):
+    entries = (job.get("report") or {}).get("question_repairs", {}).get("questions", [])
+    item = next((entry for entry in entries if entry["question_id"] == raw["id"]), None)
+    if item is None:
+        return {}
+    current = item["after"] == raw and item["after_solver"] == solved
+    payload = {
+        "repair": {
+            "status": item["status"],
+            "before": item["before"],
+            "after": item["after"],
+            "beforeCheck": item["before_check"],
+            "afterCheck": item["after_check"],
+            "beforeSolverKey": (item.get("before_solver") or {}).get("answer"),
+            "afterSolverKey": (item.get("after_solver") or {}).get("answer"),
+            "changedFields": item["changed_fields"],
+            "reason": item["reason"],
+            "failed": bool(item.get("failure")),
+            "isCurrent": current,
+        }
+    }
+    if current and item["status"] == "needs_review" and item["after_check"] == "matched":
+        payload.update(
+            answerCheck="needs_recheck",
+            status="PENDING",
+            auditNotes=(
+                "Lượt sửa chưa được xác nhận đầy đủ; "
+                "giáo viên cần xem lại nhận xét và nội dung câu."
+            ),
+        )
+    return payload
+
+
 def now():
     return datetime.now(timezone.utc).isoformat()
 
@@ -1322,6 +1355,7 @@ class JobManager:
                     **_question_verification(
                         raw, solutions.get(raw["id"]), raw["id"] in job["manualEdits"]
                     ),
+                    **_question_repair(job, raw, solutions.get(raw["id"])),
                     "questionApproval": _serialize_question_approval(job, raw, index),
                     "sourceReference": web_ref
                     if adjacent
