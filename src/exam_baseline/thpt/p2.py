@@ -3,7 +3,7 @@
 import re
 from typing import Literal
 
-from pydantic import Field, model_validator
+from pydantic import Field, TypeAdapter, model_validator
 
 from exam_baseline.core.models import Model, Text
 from exam_baseline.core.numerics import LIMITS, Calculation, exact_number
@@ -33,10 +33,16 @@ class ExactComparison(Model):
 class PolynomialComparison(Model):
     kind: Literal["polynomial"] = "polynomial"
     lhs_coefficients: list[str] = Field(
-        min_length=1, max_length=LIMITS["p2_polynomial_coefficients"]
+        min_length=1,
+        max_length=LIMITS["p2_polynomial_coefficients"],
+        description="[c0,c1,c2,...] for c0+c1*x+c2*x**2+...; constant FIRST. "
+        "For a nonzero constant do not prepend zero. Exact rational strings only.",
     )
     rhs_coefficients: list[str] = Field(
-        min_length=1, max_length=LIMITS["p2_polynomial_coefficients"]
+        min_length=1,
+        max_length=LIMITS["p2_polynomial_coefficients"],
+        description="[c0,c1,c2,...] for c0+c1*x+c2*x**2+...; constant FIRST. "
+        "For a nonzero constant do not prepend zero. Exact rational strings only.",
     )
     relation: Literal["eq", "ne"]
 
@@ -80,9 +86,10 @@ class P2StatementSolve(Model):
                     "Supply exact checks or use conclusion=null for unverified evidence"
                 )
         elif self.conclusion != all(check.result() for check in self.checks):
+            results = [(check.describe(), check.result()) for check in self.checks]
             raise ValueError(
                 f"P2 {self.label}: conclusion contradicts exact per-statement checks; "
-                f"checks evaluate to {[check.result() for check in self.checks]}. "
+                f"checks evaluate to {results}. "
                 "Checks must express the ORIGINAL assertion, not its negation: "
                 "for an equality use eq even when it is false. Recompute from the student text."
             )
@@ -94,10 +101,7 @@ def assemble_p2(raw):
     if not isinstance(raw, dict) or not raw.get("statement_solutions"):
         return raw
     data = dict(raw)
-    statements = [
-        P2StatementSolve.model_validate(item) if isinstance(item, dict) else item
-        for item in data["statement_solutions"]
-    ]
+    statements = TypeAdapter(list[P2StatementSolve]).validate_python(data["statement_solutions"])
     if [s.label for s in statements] != list("abcd"):
         raise ValueError("P2 must cover a,b,c,d once in order")
     known = all(s.conclusion is not None for s in statements)

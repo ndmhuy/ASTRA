@@ -521,7 +521,7 @@ class Orchestrator:
                                         kind="solution",
                                         target="solver",
                                         message=(
-                                        "Solver chưa có kết quả độc lập có thể kiểm chứng."
+                                            "Solver chưa có kết quả độc lập có thể kiểm chứng."
                                         ),
                                     )
                                 )

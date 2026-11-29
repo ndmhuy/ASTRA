@@ -152,3 +152,14 @@ def test_false_statement_uses_failed_original_equality_and_derived_summary():
     statement["checks"][0]["relation"] = "ne"
     with pytest.raises(ValidationError, match="contradicts exact"):
         P2Solution.model_validate(entry)
+
+
+def test_p2_feedback_reports_every_contradicting_statement_with_exact_operands():
+    entry = p2_solve_fixture("P2-1")
+    for index in (0, 3):
+        entry["statement_solutions"][index]["conclusion"] = False
+    with pytest.raises(ValidationError) as error:
+        P2Solution.model_validate(entry)
+    messages = str(error.value)
+    assert "P2 a:" in messages and "P2 d:" in messages
+    assert "eq" in messages
