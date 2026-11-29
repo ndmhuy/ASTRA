@@ -24,6 +24,7 @@ interface QuestionCardProps {
 const REPAIR_CHANGE_LABELS: Record<string, string> = {
   stem: 'đề bài', choices: 'phương án', statements: 'các ý đúng/sai',
   answer: 'đáp án', solution: 'lời giải', illustration_request: 'yêu cầu hình',
+  calculation: 'phép tính chính xác',
 };
 
 function formatApprovalTime(value?: string): string {

@@ -17,6 +17,7 @@ from jsonschema import ValidationError
 from exam_baseline.agent.research import ADJACENT_TOPICS
 from exam_baseline.core.checkpoints import CheckpointError, GenerationPaused
 from exam_baseline.core.contracts import ProviderError
+from exam_baseline.core.numerics import Calculation, verify_final
 from exam_baseline.core.recovery import classify
 from exam_baseline.providers.http import http_provider
 from exam_baseline.providers.worker_mas import configured_worker_mas
@@ -256,7 +257,7 @@ def _serialize_question_approval(job: dict, raw: dict, index: int) -> dict | Non
     return record
 
 
-def _question_verification(raw, solved, edited):
+def _question_verification(raw, solved, edited, *, require_calculation=False):
     check, mismatch = compare_answer(raw, solved)
     notes = {
         "matched": "Đáp án khớp với kết quả giải độc lập.",
@@ -293,6 +294,25 @@ def _question_verification(raw, solved, edited):
         except ValueError:
             check = "needs_recheck"
             notes[check] = "Kiểm tra lại yêu cầu làm tròn và số chữ số của đáp án."
+        if require_calculation:
+            try:
+                if (
+                    raw.get("calculation") is None
+                    or not solved
+                    or solved.get("calculation") is None
+                ):
+                    raise ValueError("Missing exact calculation")
+                for record in (raw, solved):
+                    verify_final(
+                        Calculation.model_validate(record["calculation"]),
+                        raw["stem"],
+                        record["answer"],
+                    )
+            except ValueError:
+                check = "needs_recheck"
+                notes[check] = (
+                    "Chưa kiểm chứng được phép tính chính xác và việc làm tròn cuối cùng."
+                )
     writer_key = raw.get("answer") or (
         " / ".join("Đúng" if s["answer"] else "Sai" for s in raw["statements"])
         if raw.get("statements")
@@ -1099,7 +1119,12 @@ class JobManager:
         directory = self.root / job["jobId"]
         solutions = _current_solutions(job)
         states = {
-            q["id"].lower(): _question_verification(q, solutions.get(q["id"]), False)["status"]
+            q["id"].lower(): _question_verification(
+                q,
+                solutions.get(q["id"]),
+                False,
+                require_calculation=format_id == "thpt-math",
+            )["status"]
             for q in job["rawQuestions"]
         }
         try:
@@ -1238,7 +1263,10 @@ class JobManager:
                     "revisionCount": job["revision"] - 1,
                     "drawingLatex": drawings.get(raw["id"]),
                     **_question_verification(
-                        raw, solutions.get(raw["id"]), raw["id"] in job["manualEdits"]
+                        raw,
+                        solutions.get(raw["id"]),
+                        raw["id"] in job["manualEdits"],
+                        require_calculation=job["request"]["formatId"] == "thpt-math",
                     ),
                     "questionApproval": _serialize_question_approval(job, raw, index),
                 }
@@ -1353,7 +1381,10 @@ class JobManager:
                     "revisionCount": job["revision"] - 1,
                     "drawingLatex": drawings.get(raw["id"]),
                     **_question_verification(
-                        raw, solutions.get(raw["id"]), raw["id"] in job["manualEdits"]
+                        raw,
+                        solutions.get(raw["id"]),
+                        raw["id"] in job["manualEdits"],
+                        require_calculation=job["request"]["formatId"] == "thpt-math",
                     ),
                     **_question_repair(job, raw, solutions.get(raw["id"])),
                     "questionApproval": _serialize_question_approval(job, raw, index),
@@ -1952,6 +1983,7 @@ class JobManager:
                 raw,
                 _current_solutions(job).get(stable_id),
                 stable_id in job["manualEdits"],
+                require_calculation=job["request"]["formatId"] == "thpt-math",
             )
             reason = payload.reason.strip()
             if verification["answerCheck"] != "matched" and not reason:

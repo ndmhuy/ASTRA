@@ -6,6 +6,7 @@ from copy import deepcopy
 from pydantic import BaseModel, Field, ValidationError, create_model
 
 from exam_baseline.core.contracts import CompletionRequest, LLMProvider
+from exam_baseline.core.numerics import INSTRUCTION as NUMERICAL_INSTRUCTION
 from exam_baseline.pipeline.runtime import normalize_json
 from exam_baseline.thpt.models import (
     Illustrations,
@@ -38,6 +39,7 @@ Vietnamese prose outside math. Never use event names such as P(Lỗi) in math mo
 NB=nhận biết; TH=thông hiểu; VD=vận dụng; VDC=vận dụng cao. Meet each slot's
 topic, objective and cognitive level; do not merely label an easy question VDC.
 """
+COMMON += NUMERICAL_INSTRUCTION
 
 QUESTION_FORMAT = (
     r"""For THPT question content, use ordinary prose and inline $...$ formulas.

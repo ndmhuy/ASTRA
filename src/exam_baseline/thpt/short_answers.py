@@ -11,7 +11,7 @@ _ROUNDING = re.compile(
     r"(?:hàng\s+(?P<place>phần mười|phần trăm|phần nghìn|đơn vị|chục|trăm|nghìn)"
     r"|(?P<count>[0-5]|không|một|hai|ba|bốn|năm)\s+(?:chữ số\s+)?"
     r"(?:thập phân|sau dấu phẩy)"
-    r"|thập phân thứ\s+(?P<ordinal>[1-5]|nhất|hai|ba|tư|năm)"
+    r"|(?:số\s+)?thập phân thứ\s+(?P<ordinal>[1-5]|nhất|hai|ba|tư|năm)"
     r"|(?P<integer>số nguyên gần nhất))\b"
 )
 _PLACES = {
@@ -30,8 +30,16 @@ _PLACES = {
 }
 
 
-def validate_short_answer_precision(stem: str, answer: str) -> None:
+def rounding_places(stem: str) -> int | None:
     text = " ".join(stem.casefold().replace("$", "").split())
+    if re.search(r"banker|half[- ]?even|làm tròn[^.!?;]{0,100}(?:chẵn|về 0|xuống|lên)", text):
+        raise ValueError("Nonstandard rounding convention requires separate verification")
+    text = re.sub(
+        r"\bkhông làm tròn\s+(?:các (?:số|giá trị) |giá trị )?"
+        r"(?:trung gian|trong quá trình (?:tính|giải))\b",
+        "",
+        text,
+    )
     exact = bool(re.search(r"\b(?:không làm tròn|ghi kết quả chính xác)\b", text))
     rounding_text = text.replace("không làm tròn", "")
     places = {
@@ -41,12 +49,18 @@ def validate_short_answer_precision(stem: str, answer: str) -> None:
     if (exact and (places or "làm tròn" in rounding_text)) or len(places) > 1:
         raise ValueError("P3 has conflicting instructions for rounding the answer")
     if exact:
-        return
+        return None
     if not places:
         raise ValueError(
             "P3 must state 'không làm tròn' for an exact numeric result or specify a rounding place"
         )
-    digits = places.pop()
+    return places.pop()
+
+
+def validate_short_answer_precision(stem: str, answer: str) -> None:
+    digits = rounding_places(stem)
+    if digits is None:
+        return
     step = Decimal(1).scaleb(-digits)
     if len(answer.partition(",")[2]) > max(0, digits) or Decimal(answer.replace(",", ".")) % step:
         raise ValueError("P3 key has more precision than the rounding place specified in the stem")

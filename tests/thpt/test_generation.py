@@ -6,6 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from exam_baseline.core.contracts import Completion, ProviderError
+from exam_baseline.core.numerics import Calculation
 from exam_baseline.thpt.fonts import apply_font_profile
 from exam_baseline.thpt.models import Illustrations, Question, Request, Slot
 from exam_baseline.thpt.orchestrator import Orchestrator
@@ -35,6 +36,7 @@ def question(slot):
     else:
         data["stem"] += " Ghi kết quả chính xác, không làm tròn."
         data["answer"] = str(n + 1)
+        data["calculation"] = Calculation(expression=f"{n}+1")
     return Question.model_validate(data)
 
 

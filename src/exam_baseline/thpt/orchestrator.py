@@ -30,7 +30,7 @@ from exam_baseline.thpt.agents import (
     SolverAgent,
 )
 from exam_baseline.thpt.metrics import summarize_calls
-from exam_baseline.thpt.models import Illustrations, Request, Solutions
+from exam_baseline.thpt.models import Illustrations, QuestionReviewIssue, Request, Solutions
 from exam_baseline.thpt.rendering import render, student_view
 from exam_baseline.thpt.repairs import repair_flagged, repair_markdown
 from exam_baseline.thpt.runtime import ContractError, RecordingProvider
@@ -512,6 +512,24 @@ class Orchestrator:
                             "Independent answers need clarification: "
                             + ", ".join(agreement["unparsed"])
                         )
+                    if stream_sections:
+                        independent = {s.question_id: s for s in solutions.entries}
+                        for q in questions:
+                            if q.id.startswith("P3-") and (
+                                q.calculation is None or independent[q.id].calculation is None
+                            ):
+                                review.decision = "needs_revision"
+                                message = (
+                                    "Thiếu phép tính chính xác để kiểm tra làm tròn cuối cùng."
+                                )
+                                review.issues.append(f"{q.id}: {message}")
+                                review.question_issues.append(
+                                    QuestionReviewIssue(
+                                        question_id=q.id,
+                                        kind="precision",
+                                        message=message,
+                                    )
+                                )
                     save(folder / "review.json", review.model_dump())
                     report["review_issues"] = review.issues
                     if revision < self.max_revisions and review.decision == "needs_revision":

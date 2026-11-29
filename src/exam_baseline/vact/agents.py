@@ -2,6 +2,7 @@
 
 from pydantic import conlist, create_model, model_validator
 
+from exam_baseline.core.numerics import INSTRUCTION as NUMERICAL_INSTRUCTION
 from exam_baseline.thpt.agents import Agent
 from exam_baseline.thpt.agents import IllustratorAgent as BaseIllustrator
 from exam_baseline.thpt.models import Solution
@@ -30,6 +31,7 @@ Keep Vietnamese words outside math or inside \text{...}; prefer symbols for even
 No preamble, packages, font/layout commands, headings or external files in content fields.
 NB=nhận biết, TH=thông hiểu, VD=vận dụng, VDC=vận dụng cao; meet the supplied objectives.
 """
+COMMON += NUMERICAL_INSTRUCTION
 
 
 class VactAgent(Agent):
