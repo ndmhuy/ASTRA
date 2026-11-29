@@ -29,3 +29,9 @@ hằng số siêu việt chưa được kiểm chứng bằng tool này: agent t
 và giữ yêu cầu xem lại. Chứng cứ kiểm tra phép tính được cung cấp, không chứng minh
 biểu thức đó mô hình hóa đúng đề bài. Reviewer và giáo viên vẫn kiểm tra dữ kiện
 và lập luận; một biểu thức cuối đúng không chứng minh toàn bộ lời giải tự do không làm tròn sớm.
+
+Biểu thức nhận cả `**` và `^` cho lũy thừa, kết hợp từ phải sang trái.
+`^` không phải XOR. Ví dụ `2*2^4/4 = 8`, còn `2*2*2*2/4 = 4`.
+Khi giá trị trung gian khai báo sai, phản hồi chỉ rõ bước, biểu thức, giá trị tính chính xác
+và giá trị đã khai báo. Agent phải tính lại từ dữ kiện, giữ đủ hệ số/lũy thừa và cập nhật
+mọi bước phụ thuộc; không xóa chứng cứ hay sửa riêng giá trị khai báo để vượt kiểm tra.

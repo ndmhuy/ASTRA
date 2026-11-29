@@ -43,6 +43,10 @@ def bounded(value):
 def evaluate(expression, values):
     if len(expression) > LIMITS["expression_characters"]:
         raise ValueError("Calculation expression too long")
+    # This contract is mathematical arithmetic, never Python's bitwise XOR.
+    # Normalize before parsing so ^ has power precedence and right associativity.
+    syntax = POLICY["expression_syntax"]
+    expression = expression.replace(syntax["power_alias"], syntax["power_operator"])
     try:
         tree = ast.parse(expression, mode="eval")
     except (SyntaxError, RecursionError) as exc:
@@ -102,7 +106,13 @@ class Calculation(Model):
                 raise ValueError("Calculation cannot overwrite an exact input or step")
             result = evaluate(step.expression, values)
             if step.claimed_exact is not None and exact_number(step.claimed_exact) != result:
-                raise ValueError("Intermediate value was rounded or calculated incorrectly")
+                raise ValueError(
+                    "Intermediate value was rounded or calculated incorrectly: "
+                    f"step {step.name!r}, expression {step.expression!r} evaluates exactly "
+                    f"to {result}, not claimed {step.claimed_exact}. "
+                    "Recompute from original givens and check coefficients/powers; "
+                    "do not round or change only claimed_exact to bypass the error."
+                )
             values[step.name] = result
         return evaluate(self.expression, values)
 

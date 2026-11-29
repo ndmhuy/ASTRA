@@ -73,6 +73,71 @@ def test_rounded_intermediate_claims_and_overwrites_are_rejected():
 
 
 @pytest.mark.parametrize(
+    ("expression", "expected"),
+    [
+        ("2*2^4/4", "8"),
+        ("2*2**4/4", "8"),
+        ("2^3^2", "512"),
+        ("-2^2", "-4"),
+        ("2^-2", "1/4"),
+        ("2^3+1", "9"),
+    ],
+)
+def test_mathematical_power_alias_preserves_exact_precedence(expression, expected):
+    assert Calculation(expression=expression).exact() == Fraction(expected)
+
+
+@pytest.mark.parametrize("expression", ["2^101", "2^(1/2)", "True^2", "2^^3"])
+def test_power_alias_does_not_bypass_exact_arithmetic_limits(expression):
+    with pytest.raises(ValidationError):
+        Calculation(expression=expression)
+
+
+def test_seed101_intermediate_mismatch_is_rejected_with_actionable_exact_feedback():
+    with pytest.raises(ValidationError) as exc:
+        Calculation(
+            steps=[dict(name="term1", expression="2*2*2*2/4", claimed_exact="8")],
+            expression="term1",
+        )
+    message = str(exc.value)
+    assert "term1" in message and "evaluates exactly to 4, not claimed 8" in message
+    correct = Calculation(
+        steps=[dict(name="term1", expression="2*2^4/4", claimed_exact="8")], expression="term1"
+    )
+    assert correct.exact() == 8
+
+
+def test_agent_receives_exact_mismatch_and_recomputes_without_rounding():
+    item = question(request().slots[-1]).model_dump()
+    item.update(stem="Tính $2\\cdot 2\\cdot 2\\cdot 2/4$. Ghi kết quả chính xác, không làm tròn.")
+
+    class Responses:
+        calls = []
+
+        async def complete(self, prompt):
+            data = json.loads(prompt.user)
+            self.calls.append(data)
+            value = "8" if len(self.calls) == 1 else "4"
+            if len(self.calls) == 2:
+                assert (
+                    "evaluates exactly to 4, not claimed 8"
+                    in data["contract_feedback"]["fields"][0]["message"]
+                )
+            calculation = dict(
+                expression="term1",
+                steps=[dict(name="term1", expression="2*2*2*2/4", claimed_exact=value)],
+            )
+            return Completion(
+                json.dumps({"questions": [{**item, "answer": value, "calculation": calculation}]}),
+                "synthetic-power-repair",
+            )
+
+    provider = Responses()
+    output, _ = asyncio.run(ComposerAgent().run(provider, {}))
+    assert output.questions[0].answer == "4" and len(provider.calls) == 2
+
+
+@pytest.mark.parametrize(
     ("value", "digits", "expected"),
     [
         ("2.675", 2, "2,68"),
