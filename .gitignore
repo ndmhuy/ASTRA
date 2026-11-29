@@ -19,6 +19,7 @@ htmlcov/
 # Secrets: only the credential-free template belongs in Git
 .env*
 !.env.example
+.dev.vars*
 *.pem
 *.key
 *.p12
@@ -44,3 +45,53 @@ node_modules/
 *.zip
 data/raw/
 data/index/
+# Frontend-specific local resources and build outputs
+# Dependencies
+node_modules/
+**/node_modules/
+
+# Production build outputs
+dist/
+**/dist/
+dist-ssr/
+**/dist-ssr/
+
+# Logs
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Environment and local settings
+.env
+.env.local
+.env.*.local
+*.local
+
+# Editor and OS files
+.vscode/*
+!.vscode/extensions.json
+.idea/
+.DS_Store
+Thumbs.db
+
+# Project Resources & Local Plans
+Resource/
+Resource/*
+*.pdf
+*.jfif
+*.exe
+
+# Local design critique
+**/.dev.vars
+**/.dev.vars.*
+**/.wrangler/
+workers/**/node_modules/
+workers/**/build/
+workers/**/build-test/
+/review2.md
+
+# Local AI frontend design skill
+frontend-design_SKILL.md
+skills-uiuxdesign/

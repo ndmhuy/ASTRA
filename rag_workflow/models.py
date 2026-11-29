@@ -251,6 +251,7 @@ class MatrixQuestionSpec:
     statement_levels: dict[str, str] | None = None
     group_id: str | None = None
     needs: tuple[str, ...] = tuple(CONFIG["retrieval_needs"])
+    curriculum_unit_ids: tuple[str, ...] = ()
 
     def __post_init__(self):
         if not isinstance(self.question_id, str) or not self.question_id.strip():
@@ -301,6 +302,15 @@ class MatrixQuestionSpec:
                 f"needs must be a subset of {', '.join(CONFIG['retrieval_needs'])}.",
             )
         object.__setattr__(self, "needs", tuple(dict.fromkeys(self.needs)))
+        if (
+            not isinstance(self.curriculum_unit_ids, tuple)
+            or len(self.curriculum_unit_ids) > CONFIG["max_top_k"]
+            or any(
+                not isinstance(unit, str) or not unit.strip() for unit in self.curriculum_unit_ids
+            )
+            or len(set(self.curriculum_unit_ids)) != len(self.curriculum_unit_ids)
+        ):
+            raise Gap("invalid_request", "curriculum_unit_ids must contain distinct lesson IDs.")
 
 
 @dataclass(frozen=True)
@@ -312,6 +322,7 @@ class MatrixRetrievalRequest:
     matrix_id: str = "toan-thpt-matrix"
     vdc_policy: str = CONFIG["default_vdc_policy"]
     include_unknown_level: bool = False
+    allow_curriculum_only: bool = False
     max_observations: int = CONFIG["default_max_observations_per_question"]
     max_examples: int = CONFIG["default_max_examples_per_question"]
     max_curriculum_units: int = CONFIG["default_max_curriculum_units_per_question"]
@@ -351,6 +362,8 @@ class MatrixRetrievalRequest:
             )
         if type(self.include_unknown_level) is not bool:
             raise Gap("invalid_request", "include_unknown_level must be a boolean.")
+        if type(self.allow_curriculum_only) is not bool:
+            raise Gap("invalid_request", "allow_curriculum_only must be a boolean.")
         for field_name in ("max_observations", "max_examples", "max_curriculum_units"):
             val = getattr(self, field_name)
             if type(val) is not int or not 1 <= val <= CONFIG["max_top_k"]:
