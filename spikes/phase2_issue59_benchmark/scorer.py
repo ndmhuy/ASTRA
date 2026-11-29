@@ -29,6 +29,7 @@ RATES = (
     "completeness",
     "assessment_coverage",
     "answer_unit_assessment_coverage",
+    "answer_unit_key_coverage",
     "false_verification_rate",
 )
 
@@ -146,7 +147,15 @@ def load_protocol(path):
         "rubric hash mismatch",
     )
     analysis = protocol["analysis"]
-    fields(analysis, ("bootstrap_seed", "bootstrap_resamples", "confidence"), "analysis")
+    fields(
+        analysis,
+        ("bootstrap_seed", "bootstrap_resamples", "confidence", "weighting", "cluster_policy"),
+        "analysis",
+    )
+    require(analysis["weighting"] == "equal_case_after_equal_repeat", "unsupported weighting")
+    require(
+        analysis["cluster_policy"] == "source_family_within_matrix", "unsupported cluster policy"
+    )
     integer(analysis["bootstrap_seed"])
     integer(analysis["bootstrap_resamples"], 100)
     require(analysis["bootstrap_resamples"] <= 100_000, "excessive bootstrap resamples")
@@ -155,7 +164,7 @@ def load_protocol(path):
         "expected 95% percentile intervals",
     )
     require(type(protocol["cases"]) is list and bool(protocol["cases"]), "missing cases")
-    cases, matrices = {}, {}
+    cases, matrices, source_families = {}, {}, {}
     for case in protocol["cases"]:
         fields(
             case,
@@ -183,6 +192,11 @@ def load_protocol(path):
             case["matrix_id"] not in matrices or matrices[case["matrix_id"]] == group,
             "matrix cluster crosses cohort/family/source",
         )
+        require(
+            group not in source_families or source_families[group] == case["matrix_id"],
+            "source-family group crosses matrix clusters",
+        )
+        source_families[group] = case["matrix_id"]
         matrices[case["matrix_id"]] = group
         cases[case["case_id"]] = case
     return protocol, hashlib.sha256(raw).hexdigest()
@@ -338,12 +352,16 @@ def summarize(rows):
             strict = quality([item[d] for d in DIMENSIONS])
             non_key = [item[d] for d in DIMENSIONS if d != "key"]
             units = {unit: quality([*non_key, key]) for unit, key in item["unit_keys"].items()}
+            assessed_units = sum(
+                "unassessed" not in [*non_key, key] for key in item["unit_keys"].values()
+            )
             counts.update(
                 {
                     "planned_items": 1,
                     "planned_units": len(units),
                     "present_items": item["present"],
-                    "assessed_items": all(item[d] != "unassessed" for d in DIMENSIONS),
+                    "assessed_items": assessed_units == len(units),
+                    "assessed_units": assessed_units,
                     "assessed_unit_keys": sum(
                         key != "unassessed" for key in item["unit_keys"].values()
                     ),
@@ -360,9 +378,8 @@ def summarize(rows):
         "answer_unit_yield": ratio(counts["usable_units"], counts["planned_units"]),
         "completeness": ratio(counts["present_items"], counts["planned_items"]),
         "assessment_coverage": ratio(counts["assessed_items"], counts["planned_items"]),
-        "answer_unit_assessment_coverage": ratio(
-            counts["assessed_unit_keys"], counts["planned_units"]
-        ),
+        "answer_unit_assessment_coverage": ratio(counts["assessed_units"], counts["planned_units"]),
+        "answer_unit_key_coverage": ratio(counts["assessed_unit_keys"], counts["planned_units"]),
         "false_verification_rate": None
         if counts["acceptance_unassessed"] or counts["acceptance_unknown"]
         else ratio(counts["false_verified"], counts["accepted_items"]),
@@ -372,7 +389,7 @@ def summarize(rows):
     )
     return {
         "n_runs": len(rows),
-        "counts": dict(counts),
+        "counts": {name: int(value) for name, value in counts.items()},
         "status_counts": {
             status: sum(row["status"] == status for row in rows) for status in sorted(STATUSES)
         },
@@ -471,20 +488,41 @@ def score(protocol_path, ledger_path):
                 for case_id in case_ids
             }
             paired[name] = {
+                "weighting": protocol["analysis"]["weighting"],
+                "contrast": "B_minus_A",
                 "n_pairs": len(pairs),
                 "n_known_pairs": sum(pair["delta"][name] is not None for pair in pairs),
                 **clustered(values, cases, protocol["analysis"]),
             }
+        arms = {}
+        for arm in protocol["arms"]:
+            pooled = summarize([row for row in subset if row["arm"] == arm])
+            arms[arm] = {
+                **pooled,
+                "rate_weighting": protocol["analysis"]["weighting"],
+                "pooled_rates": {
+                    "weighting": "pooled_numerators_and_denominators",
+                    **{name: pooled[name] for name in RATES},
+                },
+            }
+            for name in RATES:
+                case_rates = [
+                    complete_mean(
+                        [
+                            indexed[case_id, repeat, arm]["scores"][name]
+                            for repeat in range(1, protocol["repeats"] + 1)
+                        ]
+                    )
+                    for case_id in case_ids
+                ]
+                arms[arm][name] = complete_mean(case_rates)
         cohorts[cohort] = {
-            "arms": {
-                arm: summarize([row for row in subset if row["arm"] == arm])
-                for arm in protocol["arms"]
-            },
+            "arms": arms,
             "pairs": pairs,
             "paired": paired,
         }
     return {
-        "schema_version": 1,
+        "schema_version": 2,
         "synthetic_only": True,
         "protocol_sha256": protocol_hash,
         "rubric_sha256": protocol["rubric_sha256"],

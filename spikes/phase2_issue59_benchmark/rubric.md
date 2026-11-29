@@ -38,6 +38,12 @@ ITT yield still uses every planned item/unit in its denominator: unassessed work
 does not contribute demonstrated usable output. Report assessment coverage beside
 this lower-bound yield; never describe it as an assessed-only accuracy rate.
 
+Full item assessment requires all four non-key labels and **every** planned unit
+key to be assessed. Full answer-unit assessment requires that unit's key and all
+four non-key labels to be assessed. A failed key rollup cannot hide unassessed
+keys. Report key-label coverage separately as `answer_unit_key_coverage`; a known
+failure can settle usability without completing assessment of the whole rubric.
+
 Record the system's **pre-edit** acceptance separately after blind adjudication.
 False verification means accepted with at least one known rubric failure. Accepted
 artifacts with unresolved usability have unknown false-verification status.
