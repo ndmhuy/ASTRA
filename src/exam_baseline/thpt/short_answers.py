@@ -66,10 +66,16 @@ def validate_short_answer_precision(stem: str, answer: str) -> None:
         raise ValueError("P3 key has more precision than the rounding place specified in the stem")
 
 
-def solver_numeric_answer(answer: str, stem: str) -> str:
-    """Strip a redundant percent unit only when the question explicitly requests percent."""
-    if answer.endswith("%") and re.search(
-        r"(?:dưới dạng|theo|đơn vị|bằng)\s+(?:đơn vị\s+)?(?:phần trăm|%)", stem.casefold()
-    ):
-        return answer[:-1].strip()
-    return answer
+def numeric_answer(answer: str) -> str:
+    """Drop a display unit; the question defines the numeric quantity and scale."""
+    if not isinstance(answer, str):
+        return answer
+    # One number followed by unit text, optional powers and compound units.
+    # Never evaluate an arithmetic expression or silently convert unit scales.
+    match = re.fullmatch(
+        r"\s*(-?\d+(?:,\d+)?)\s*"
+        r"([%°₫$€£A-Za-zÀ-ỹµμΩ]+(?:[²³]|\^[23])?"
+        r"(?:[ /·.%°₫$€£A-Za-zÀ-ỹµμΩ²³]|\^[23])*)\s*",
+        answer,
+    )
+    return match[1] if match else answer.strip()

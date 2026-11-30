@@ -105,6 +105,16 @@ khác vẫn dừng đúng chỗ và báo tên bước; không coi một đề ch
 Đây là phục hồi an toàn cho lỗi đã xác định, không cam kết dịch vụ AI không bao giờ lỗi.
 Quy tắc không làm tròn trung gian và yêu cầu giáo viên duyệt trước xuất đề không đổi.
 
-Solver P3 được bỏ hậu tố `%` thừa chỉ khi đề yêu cầu rõ đơn vị phần trăm và
-đáp án sau khi bỏ hậu tố vượt kiểm tra phép tính chính xác/làm tròn cuối. Không nhân
-hoặc chia 100 ngầm; “làm tròn đến hàng phần trăm” không phải yêu cầu đơn vị phần trăm.
+## Đơn vị trong đề, đáp án chỉ chứa số
+
+Đề P3 phải nêu đơn vị và thang đo của đại lượng được hỏi, kể cả phần trăm,
+hoặc nói rõ đại lượng không có đơn vị. Composer, Solver và Reviewer dùng cùng
+quy tắc này từ contract số học. “Làm tròn đến hàng phần trăm” chỉ là yêu cầu
+độ chính xác, không xác định đơn vị phần trăm.
+
+Đáp án Composer và Solver chỉ lưu số. Hậu tố đơn vị như `m²`, `km/h`, `triệu đồng`
+hay `%` được tách trước kiểm tra định dạng và số học, kể cả khi thiếu receipt.
+Không tự đổi đơn vị, nhân/chia 100 hay làm tròn khi tách hậu tố. Receipt phải tính
+đúng đại lượng trong đơn vị đề yêu cầu và vẫn vượt kiểm tra làm tròn cuối.
+Thiếu receipt vẫn giữ cờ theo chính sách hiện có; thiếu đơn vị trong đề là lỗi
+nội dung để Reviewer báo lại. Parser không diễn giải biểu thức hoặc nhiều đáp án.

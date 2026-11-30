@@ -13,7 +13,7 @@ from exam_baseline.thpt.p2 import P2StatementSolve, assemble_p2
 from exam_baseline.thpt.short_answers import (
     MAX_ANSWER_CHARACTERS,
     NUMERIC_ANSWER_PATTERN,
-    solver_numeric_answer,
+    numeric_answer,
     validate_short_answer_precision,
 )
 from exam_baseline.thpt.visuals import validate_table_source, visual_issues
@@ -87,6 +87,13 @@ class Question(Model):
     answer: str | None = None
     illustration_request: str | None = None
     calculation: Calculation | None = None
+
+    @field_validator("answer", mode="before")
+    @classmethod
+    def answer_without_unit(cls, value, info):
+        if str(info.data.get("id", "")).startswith("P3-"):
+            return numeric_answer(value)
+        return value
 
     @field_validator("stem", "solution")
     @classmethod
@@ -186,6 +193,13 @@ class Solution(Model):
     def consistent_p2_summary(cls, value):
         return assemble_p2(value)
 
+    @field_validator("answer", mode="before")
+    @classmethod
+    def answer_without_unit(cls, value, info):
+        if str(info.data.get("question_id", "")).startswith("P3-"):
+            return numeric_answer(value)
+        return value
+
     @model_validator(mode="after")
     def final_rounding(self, info: ValidationInfo):
         if self.calculation is not None and self.status == "solved" and info.context:
@@ -193,9 +207,7 @@ class Solution(Model):
                 (q for q in info.context.get("questions", []) if q["id"] == self.question_id), None
             )
             if question and self.question_id.startswith("P3-"):
-                answer = solver_numeric_answer(self.answer, question["stem"])
-                verify_final(self.calculation, question["stem"], answer)
-                self.answer = answer  # Only a verified representation change, never new arithmetic.
+                verify_final(self.calculation, question["stem"], self.answer)
         return self
 
 

@@ -415,6 +415,7 @@ For unsupported proof use checks=[], conclusion=null
 and status=ambiguous. Otherwise status=solved. Omit aggregate answer and reasoning: the
 server derives both from these checked conclusions. Never copy an example verdict pattern.
 For P3 return only the final numeric answer using a decimal comma (e.g. "10,7" or "-2").
+The stem defines the output unit/scale. Put units in reasoning, never in answer.
 Check domains, units, rounding, uniqueness and diagrams.
 Mark ambiguous/unsolvable explicitly; never guess a missing condition."""
 
