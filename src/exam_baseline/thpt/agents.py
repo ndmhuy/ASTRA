@@ -1,32 +1,58 @@
 """Section-based Composer adapted from the supplied composer.py contract."""
 
 import json
+import re
 from copy import deepcopy
+from decimal import Decimal, InvalidOperation
+from fractions import Fraction
 from typing import get_args
 
-from pydantic import BaseModel, Field, ValidationError, create_model
+from pydantic import BaseModel, Field, ValidationError, create_model, model_validator
 
 from exam_baseline.core.contracts import CompletionRequest, LLMProvider
 from exam_baseline.core.numerics import INSTRUCTION as NUMERICAL_INSTRUCTION
+from exam_baseline.core.numerics import finalize
+from exam_baseline.pipeline.rendering.syntax import validate_drawing_code
 from exam_baseline.pipeline.runtime import normalize_json
+from exam_baseline.thpt.content import (
+    _MATH_SPANS,
+    _TEXT_COMMAND,
+    content_latex,
+    normalize_subject_content,
+)
 from exam_baseline.thpt.mas_context import CONTEXT_POLICY, context_for_slots
 from exam_baseline.thpt.models import (
+    Drawing,
     Illustrations,
+    MultipleChoiceQuestion,
     MultipleChoiceSection,
     P2Solution,
     Request,
     Review,
     Section,
+    ShortAnswerQuestion,
     ShortAnswerSection,
     SingleAnswerSolution,
     SingleQuestionSolutions,
     Solution,
     Solutions,
+    TrueFalseQuestion,
     TrueFalseSection,
 )
 from exam_baseline.thpt.runtime import ContractError
-from exam_baseline.thpt.short_answers import MAX_ANSWER_CHARACTERS
-from exam_baseline.thpt.variation_table import IllustrationCandidates, is_variation_table
+from exam_baseline.thpt.short_answers import (
+    MAX_ANSWER_CHARACTERS,
+    NUMERIC_ANSWER_PATTERN,
+    rounding_places,
+    validate_short_answer_precision,
+)
+from exam_baseline.thpt.variation_table import (
+    IllustrationCandidate,
+    IllustrationCandidates,
+    is_variation_table,
+    render_variation_table,
+)
+from exam_baseline.thpt.visuals import RAW_TABLE, visual_issues
 
 COMMON = """Return JSON matching output_schema, without Markdown fences.
 Escape every LaTeX backslash correctly in JSON strings (double the backslash).
@@ -91,6 +117,333 @@ def _replace_questions(text, original, indices, stage):
     return json.dumps({"questions": merged}, ensure_ascii=False)
 
 
+def _replace_entries(text, original, indices, stage):
+    """Bind a small Solver correction to the original entry IDs before section validation."""
+    try:
+        replacements = json.loads(text)["entries"]
+        ids = [item["question_id"] for item in replacements]
+        expected_subset = [original[i]["question_id"] for i in indices]
+        full_ids = [item["question_id"] for item in original]
+        if not isinstance(replacements, list):
+            raise ValueError
+        if ids == expected_subset:
+            merged = list(original)
+            for index, replacement in zip(indices, replacements, strict=True):
+                merged[index] = replacement
+            return json.dumps({"entries": merged}, ensure_ascii=False)
+        if ids == full_ids:
+            merged = list(original)
+            for index in indices:
+                merged[index] = replacements[index]
+            return json.dumps({"entries": merged}, ensure_ascii=False)
+        raise ValueError
+    except (ValueError, KeyError, TypeError) as exc:
+        raise ContractError(
+            stage,
+            [
+                {
+                    "location": ["entries"],
+                    "type": "repair_binding",
+                    "message": "Return exactly the requested entry question_ids in order.",
+                }
+            ],
+        ) from exc
+
+
+_CONTROL_CHARS = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_VIET_WORD_IN_MATH = re.compile(r"[A-Za-zÀ-ỹ]*[À-ỹ][A-Za-zÀ-ỹ]*")
+_RAW_TABLE_BLOCK = re.compile(
+    r"\\begin\{(?:array|tabular\*?|longtable)\}[\s\S]*?\\end\{(?:array|tabular\*?|longtable)\}",
+    re.IGNORECASE,
+)
+
+
+def _wrap_vietnamese_in_math(value: str) -> str:
+    """Wrap bare Vietnamese words inside math spans with \\text{...} so LaTeX validates."""
+
+    def fix_span(match: re.Match) -> str:
+        span = match.group(0).replace("\t", " ")
+        protected: list[tuple[int, int]] = []
+        cursor = 0
+        while cmd := _TEXT_COMMAND.search(span, cursor):
+            depth = 1
+            end = len(span)
+            for brace in re.finditer(r"(?<!\\)[{}]", span[cmd.end() :]):
+                depth += 1 if brace[0] == "{" else -1
+                if depth == 0:
+                    end = cmd.end() + brace.end()
+                    break
+            protected.append((cmd.start(), end))
+            cursor = end
+
+        def wrap_outside(segment: str) -> str:
+            out: list[str] = []
+            pos = 0
+            for word in _VIET_WORD_IN_MATH.finditer(segment):
+                prefix = segment[pos : word.start()]
+                out.append(prefix)
+                prev = prefix[-1] if prefix else (out[-1][-1] if out and out[-1] else "")
+                wrapped = r"\text{" + word.group(0) + "}"
+                out.append("{" + wrapped + "}" if prev in {"_", "^"} else wrapped)
+                pos = word.end()
+            out.append(segment[pos:])
+            return "".join(out)
+
+        parts: list[str] = []
+        idx = 0
+        for start, end in protected:
+            parts.append(wrap_outside(span[idx:start]))
+            parts.append(span[start:end])
+            idx = end
+        parts.append(wrap_outside(span[idx:]))
+        return "".join(parts)
+
+    return _MATH_SPANS.sub(fix_span, value)
+
+
+def _sanitize_math_text(value: str, *, check_equations: bool = True) -> str:
+    cleaned = _CONTROL_CHARS.sub("", value)
+    try:
+        content_latex(cleaned, check_equations=check_equations)
+        return cleaned
+    except ValueError:
+        return _wrap_vietnamese_in_math(normalize_subject_content(cleaned))
+
+
+def _coerce_short_answer(raw_answer, stem: str) -> tuple[str, str | None]:
+    """Normalize a stubborn P3 answer into the 5-char numeric format with an explicit warning."""
+    if isinstance(raw_answer, (int, float)) and not isinstance(raw_answer, bool):
+        raw_text = str(raw_answer).replace(".", ",")
+    elif isinstance(raw_answer, str):
+        raw_text = raw_answer
+    else:
+        return (
+            "0",
+            f"Đáp án gốc ({raw_answer!r}) không hợp lệ; đã tạm điền '0' để giáo viên chỉnh sửa.",
+        )
+    stripped = _CONTROL_CHARS.sub("", raw_text).strip()
+    if re.fullmatch(NUMERIC_ANSWER_PATTERN, stripped) and len(stripped) <= MAX_ANSWER_CHARACTERS:
+        return stripped, None
+
+    value: Fraction | None = None
+    if frac_match := re.search(r"(-?\d+(?:[.,]\d+)?)\s*/\s*(-?\d+(?:[.,]\d+)?)", stripped):
+        try:
+            num = Fraction(Decimal(frac_match.group(1).replace(",", ".")))
+            den = Fraction(Decimal(frac_match.group(2).replace(",", ".")))
+            if den != 0:
+                value = num / den
+        except (InvalidOperation, ValueError, ZeroDivisionError):
+            value = None
+    elif num_match := re.search(r"(-?\d+(?:[.,]\d+)?)", stripped):
+        try:
+            value = Fraction(Decimal(num_match.group(1).replace(",", ".")))
+        except (InvalidOperation, ValueError):
+            value = None
+
+    if value is None:
+        return (
+            "0",
+            f"Đáp án gốc ({raw_text!r}) không đúng định dạng số; "
+            "đã tạm điền '0' để giáo viên chỉnh sửa.",
+        )
+
+    try:
+        places = rounding_places(stem)
+    except ValueError:
+        places = 2
+    if places is None:
+        candidates = [3, 2, 1, 0]
+    else:
+        candidates = [places, *(range(places - 1, -1, -1) if places > 0 else ())]
+    for digits in candidates:
+        formatted = finalize(value, digits)
+        if (
+            re.fullmatch(NUMERIC_ANSWER_PATTERN, formatted)
+            and len(formatted) <= MAX_ANSWER_CHARACTERS
+        ):
+            return (
+                formatted,
+                f"Đáp án gốc ({raw_text!r}) chưa đạt chuẩn P3; hệ thống tạm chuẩn hóa thành "
+                f"'{formatted}' và tắt cờ phép tính để giáo viên kiểm tra lại.",
+            )
+    return (
+        "0",
+        f"Đáp án gốc ({raw_text!r}) vượt quá {MAX_ANSWER_CHARACTERS} ký tự; "
+        "đã tạm điền '0' để giáo viên chỉnh sửa.",
+    )
+
+
+def sanitize_question_dict(raw_item: dict, *, part: str | None = None) -> tuple[dict, list[str]]:
+    """Apply minimal non-destructive formatting recovery to a single failing question dict."""
+    item = deepcopy(raw_item)
+    reasons: list[str] = []
+
+    if isinstance(item.get("stem"), str):
+        stem = item["stem"]
+        if RAW_TABLE.search(stem):
+            extra_table = "\n".join(_RAW_TABLE_BLOCK.findall(stem)) or stem
+            prev_req = (item.get("illustration_request") or "").strip()
+            item["illustration_request"] = (
+                f"{prev_req}\n{extra_table}".strip() if prev_req else extra_table
+            )
+            stem = _RAW_TABLE_BLOCK.sub("Dữ liệu được cho trong bảng minh họa.", stem)
+            stem = stem.replace(r"\hline", "")
+            reasons.append("chuyển bảng LaTeX từ đề bài sang yêu cầu vẽ hình")
+        lines = stem.splitlines()
+        if any(line.count("|") >= 3 for line in lines):
+            pipe_lines = [line for line in lines if line.count("|") >= 3]
+            prev_req = (item.get("illustration_request") or "").strip()
+            table_text = "\n".join(pipe_lines)
+            item["illustration_request"] = (
+                f"{prev_req}\n{table_text}".strip() if prev_req else table_text
+            )
+            stem = "\n".join(
+                "Dữ liệu được cho trong bảng minh họa." if line.count("|") >= 3 else line
+                for line in lines
+            )
+            reasons.append("chuyển bảng dạng ký tự | sang yêu cầu vẽ hình")
+        item["stem"] = _sanitize_math_text(stem, check_equations=True)
+
+    if isinstance(item.get("solution"), str):
+        item["solution"] = _sanitize_math_text(item["solution"], check_equations=False)
+
+    if isinstance(item.get("choices"), dict):
+        item["choices"] = {
+            k: _sanitize_math_text(v, check_equations=False) if isinstance(v, str) else v
+            for k, v in item["choices"].items()
+        }
+
+    if isinstance(item.get("statements"), list):
+        for stmt in item["statements"]:
+            if isinstance(stmt, dict):
+                if isinstance(stmt.get("text"), str):
+                    stmt["text"] = _sanitize_math_text(stmt["text"], check_equations=True)
+                if isinstance(stmt.get("solution"), str):
+                    stmt["solution"] = _sanitize_math_text(stmt["solution"], check_equations=False)
+
+    if isinstance(item.get("stem"), str):
+        v_issues = visual_issues(item["stem"], item.get("illustration_request"))
+        if any(issue.startswith("missing_illustration_request") for issue in v_issues):
+            item["illustration_request"] = (
+                "Vẽ hình minh họa hoặc bảng số liệu đầy đủ theo dữ kiện trong đề bài."
+            )
+            reasons.append("bổ sung yêu cầu vẽ hình còn thiếu")
+
+    resolved_part = part or (item.get("id") or "")[:2]
+    if resolved_part == "P3":
+        coerced, answer_note = _coerce_short_answer(item.get("answer"), item.get("stem") or "")
+        item["answer"] = coerced
+        if answer_note:
+            reasons.append(answer_note)
+            if item.get("calculation") is not None:
+                item["calculation"] = None
+        try:
+            validate_short_answer_precision(item.get("stem") or "", coerced)
+        except ValueError:
+            reasons.append("yêu cầu làm tròn/độ chính xác P3 cần giáo viên kiểm tra lại")
+
+    return item, reasons
+
+
+def recover_single_answer_entries(data, contract, text, validate):
+    """Shared soft recovery for single-answer / subject Solver batches."""
+    questions = data.get("questions") or []
+    if not questions:
+        return None
+    expected_ids = [q["id"] for q in questions]
+    by_id: dict[str, dict] = {}
+    if text:
+        try:
+            packet = json.loads(text)
+            if isinstance(packet, dict) and isinstance(packet.get("entries"), list):
+                for item in packet["entries"]:
+                    if isinstance(item, dict) and isinstance(item.get("question_id"), str):
+                        by_id.setdefault(item["question_id"], item)
+        except (ValueError, TypeError, AttributeError):
+            pass
+
+    recovered_entries = []
+    warnings: list[dict] = []
+    changed = False
+    for qid in expected_ids:
+        raw_entry = by_id.get(qid)
+        if raw_entry is not None:
+            try:
+                validated = SingleAnswerSolution.model_validate(raw_entry, context=data)
+                recovered_entries.append(validated.model_dump())
+                continue
+            except ValidationError:
+                pass
+            cleaned = deepcopy(raw_entry)
+            cleaned.pop("statement_solutions", None)
+            if cleaned.get("calculation") is not None:
+                cleaned["calculation"] = None
+            try:
+                validated = SingleAnswerSolution.model_validate(cleaned, context=data)
+                changed = True
+                recovered_entries.append(validated.model_dump())
+                warnings.append(
+                    {
+                        "code": "solver_unverified_calculation",
+                        "questionId": qid,
+                        "message": (
+                            f"Câu {qid}: Solver gặp lỗi định dạng/phép tính sau các lượt thử lại; "
+                            "hệ thống giữ lại đáp án độc lập nhưng bỏ dấu vết phép tính và đánh "
+                            "dấu cần giáo viên kiểm tra."
+                        ),
+                    }
+                )
+                continue
+            except ValidationError:
+                pass
+        changed = True
+        recovered_entries.append(
+            SingleAnswerSolution.model_validate(
+                {
+                    "question_id": qid,
+                    "status": "ambiguous",
+                    "answer": "Chưa xác định",
+                    "reasoning": (
+                        "Chưa hoàn tất kiểm chứng tự động cho câu này sau các lượt thử lại; "
+                        "cần giáo viên đối chiếu trực tiếp."
+                    ),
+                    "calculation": None,
+                },
+                context=data,
+            ).model_dump()
+        )
+        warnings.append(
+            {
+                "code": "solver_unverified_entry",
+                "questionId": qid,
+                "message": (
+                    f"Câu {qid}: Solver chưa trả về lời giải hợp lệ sau các lượt thử lại; "
+                    "câu được chuyển sang trạng thái chờ giáo viên đối chiếu."
+                ),
+            }
+        )
+
+    if not changed:
+        return None
+    try:
+        response = contract.model_validate({"entries": recovered_entries}, context=data)
+        if validate is not None:
+            validate(response)
+        return response, "solver_soft_recovery", warnings
+    except (ValidationError, ValueError):
+        return None
+
+
+def _placeholder_tikz(question_id: str) -> str:
+    safe_id = re.sub(r"[^A-Za-z0-9\- ]", "", question_id) or "Q"
+    return (
+        "\\begin{tikzpicture}\n"
+        "\\draw[dashed] (0,0) rectangle (7.5,2.4);\n"
+        f"\\node[align=center] at (3.75,1.2) {{Khung giu cho hinh ve ({safe_id})}};\n"
+        "\\end{tikzpicture}"
+    )
+
+
 class Agent:
     normalize_response = staticmethod(normalize_json)
     common = COMMON
@@ -111,6 +464,9 @@ class Agent:
     def targeted_correction(self, data, schema, text, fields):
         return None
 
+    def merge_targeted(self, text, original, indices):
+        return _replace_questions(text, original, indices, self.role)
+
     def contract_feedback(self, data, text, fields):
         return {
             "fields": fields,
@@ -125,14 +481,16 @@ class Agent:
         instruction = self.correction_instruction if correction else self.instruction
         return self.common + instruction + (CONTEXT_POLICY if "mas_context" in data else "")
 
-    async def run(self, provider: LLMProvider, data: dict):
+    async def run(self, provider: LLMProvider, data: dict, *, validate=None, max_attempts: int = 2):
         contract = self.contract(data)
         schema = contract.model_json_schema()
         feedback = None
         targeted = None
+        last_validation_error = None
+        last_text = None
         # Schema repair is separate from the once-only content review policy.
         # Reviewer itself is never called a second time, even for invalid JSON.
-        attempts = 1 if self.role == "reviewer" else 2
+        attempts = 1 if self.role == "reviewer" else max(1, max_attempts)
         for attempt in range(attempts):
             payload = {**data, "output_schema": schema}
             output_schema = self.prepare_schema(schema, data)
@@ -150,15 +508,19 @@ class Agent:
             text, normalized = self.normalize_response(completion.text)
             try:
                 if targeted:
-                    text = _replace_questions(text, original, indices, self.role)
+                    text = self.merge_targeted(text, original, indices)
+                last_text = text
                 response = contract.model_validate_json(
                     text, context={**data, "validate_short_answers": self.role == "composer"}
                 )
+                if validate is not None:
+                    validate(response)
             except ContractError as exc:
                 if hasattr(provider, "record_contract"):
                     provider.record_contract("invalid_contract", exc.fields, normalized)
                 raise
             except ValidationError as exc:
+                last_validation_error = None
                 fields = [
                     {"location": list(e["loc"]), "type": e["type"], "message": e["msg"]}
                     for e in exc.errors(include_input=False, include_url=False)
@@ -166,23 +528,48 @@ class Agent:
                 feedback = self.contract_feedback(data, completion.text, fields)
                 if hasattr(provider, "record_contract"):
                     provider.record_contract("invalid_contract", fields, normalized)
-                if attempt == 0 and attempts > 1:
+                if attempt < attempts - 1:
                     targeted = self.targeted_correction(data, schema, text, fields)
+            except ValueError as exc:
+                last_validation_error = exc
+                fields = [{"location": [], "type": "value_error", "message": str(exc)}]
+                feedback = self.contract_feedback(data, completion.text, fields)
+                targeted = None
+                if hasattr(provider, "record_contract"):
+                    provider.record_contract("invalid_contract", fields, normalized)
             else:
                 if hasattr(provider, "record_contract"):
                     provider.record_contract("validated", normalized=normalized)
                 return response, completion
-        recovered = self.recover_contract(data, text, contract)
+        recovered = self.recover_unverified(data, contract, last_text, validate)
         if recovered is not None:
+            response, recovery_code, warnings = recovered
+            if hasattr(provider, "record_recovery"):
+                provider.record_recovery(recovery_code, warnings)
+            return response, completion
+        fallback = self.recover_contract(data, last_text, contract)
+        if fallback is not None:
+            if validate is not None:
+                validate(fallback)
             if hasattr(provider, "record_recovery"):
                 provider.record_recovery("unverified_p2_evidence")
-            return recovered, completion
+            return fallback, completion
+        if last_validation_error is not None:
+            raise last_validation_error
         raise ContractError(self.role, fields)
+
+    def recover_unverified(self, data, contract, text, validate):
+        return None
 
 
 class ComposerAgent(Agent):
     role = "composer"
     response = Section
+    supports_soft_recovery = True
+
+    def __init__(self, *, allow_soft_recovery: bool = False):
+        self.allow_soft_recovery = allow_soft_recovery
+
     instruction = (
         """Compose only the requested section and ordered slot IDs.
 P1: twelve single-choice questions, exactly A/B/C/D with one correct option.
@@ -203,6 +590,9 @@ Change scenarios, mathematical givens, and reasoning steps; avoid merely substit
 numbers in repeated questions or copying synthetic examples.
 For diagrams, give an explicit mathematical illustration_request with coordinates,
 equations and relationships; do not generate TikZ yourself. Avoid ambiguous diagrams.
+Set illustration_request to null when all data is already stated in prose and no figure
+or drawn table is needed; only set illustration_request when a diagram, graph, variation
+table, or drawn data table should actually be rendered.
 Every reference to a figure, graph or variation/data table MUST have a nonempty
 illustration_request containing ALL its mathematical data. For a variation table, list the
 ordered x and f(x) values, derivative signs between points, and separate one-sided limits
@@ -219,10 +609,15 @@ supplied slot, even when that is only one question. Keep the slot ID, topic,
 objective, level and curriculum_unit_ids. Ground the repair in matching evidence
 when supplied. Follow the supplied output_schema. Ensure the question,
 answer, and private solution agree. For numerical feedback, preserve the original exact
-mathematical givens and quantity asked. Recompute ALL dependent steps, the answer field,
+mathematical givens and quantity asked (exception: if a P3 answer is a fraction like
+'16/169', nonterminating decimal, or exceeds 5 characters, add an explicit rounding place
+in the stem or adjust the givens/unit so the final decimal answer fits 5 characters; for
+square-root P3 answers like sqrt(162) or 15/sqrt(34), write the sqrt(...) expression directly in
+calculation.expression and omit claimed_exact on irrational steps; set calculation=null only for
+transcendental expressions like pi/sin/ln). Recompute ALL dependent steps, the answer field,
 and the written solution together; a corrected calculation with a stale answer is invalid.
-Use only numeric decimal/fraction strings in Calculation inputs, never symbolic functions.
-For multiple choice, use A/B/C/D exactly.
+Use only numeric decimal/fraction strings in Calculation inputs, never symbolic functions
+or tuples/vectors. For multiple choice, use A/B/C/D exactly.
 """
         + QUESTION_FORMAT
     )
@@ -307,6 +702,163 @@ For multiple choice, use A/B/C/D exactly.
             data.get("part"), Section
         )
 
+    def recover_unverified(self, data, contract, text, validate):
+        """After bounded retries exhaust, degrade non-fatal Composer issues into warnings."""
+        if not self.allow_soft_recovery or not text or not data.get("slots"):
+            return None
+        try:
+            packet = json.loads(text)
+            raw_questions = packet.get("questions")
+        except (ValueError, TypeError, AttributeError):
+            return None
+        if not isinstance(raw_questions, list):
+            return None
+        expected_ids = [slot["id"] for slot in data["slots"]]
+        by_id = {
+            item["id"]: item
+            for item in raw_questions
+            if isinstance(item, dict) and isinstance(item.get("id"), str)
+        }
+        if not all(qid in by_id for qid in expected_ids):
+            return None
+
+        question_models = {
+            "P1": MultipleChoiceQuestion,
+            "P2": TrueFalseQuestion,
+            "P3": ShortAnswerQuestion,
+        }
+        part = data.get("part")
+        q_model = question_models.get(part)
+        if q_model is None:
+            return None
+
+        recovered_questions = []
+        warnings: list[dict] = []
+        changed = False
+        for qid in expected_ids:
+            raw_item = by_id[qid]
+            try:
+                validated = q_model.model_validate(
+                    raw_item, context={**data, "validate_short_answers": True}
+                )
+                recovered_questions.append(validated.model_dump())
+                continue
+            except ValidationError:
+                pass
+
+            changed = True
+            item = deepcopy(raw_item)
+            reasons: list[str] = []
+
+            if isinstance(item.get("stem"), str):
+                stem = item["stem"]
+                if RAW_TABLE.search(stem):
+                    extra_table = "\n".join(_RAW_TABLE_BLOCK.findall(stem)) or stem
+                    prev_req = (item.get("illustration_request") or "").strip()
+                    item["illustration_request"] = (
+                        f"{prev_req}\n{extra_table}".strip() if prev_req else extra_table
+                    )
+                    stem = _RAW_TABLE_BLOCK.sub("Dữ liệu được cho trong bảng minh họa.", stem)
+                    stem = stem.replace(r"\hline", "")
+                    reasons.append("chuyển bảng LaTeX từ đề bài sang yêu cầu vẽ hình")
+                lines = stem.splitlines()
+                if any(line.count("|") >= 3 for line in lines):
+                    pipe_lines = [line for line in lines if line.count("|") >= 3]
+                    prev_req = (item.get("illustration_request") or "").strip()
+                    table_text = "\n".join(pipe_lines)
+                    item["illustration_request"] = (
+                        f"{prev_req}\n{table_text}".strip() if prev_req else table_text
+                    )
+                    stem = "\n".join(
+                        "Dữ liệu được cho trong bảng minh họa." if line.count("|") >= 3 else line
+                        for line in lines
+                    )
+                    reasons.append("chuyển bảng dạng ký tự | sang yêu cầu vẽ hình")
+                item["stem"] = _sanitize_math_text(stem, check_equations=True)
+
+            if isinstance(item.get("solution"), str):
+                item["solution"] = _sanitize_math_text(item["solution"], check_equations=False)
+
+            if isinstance(item.get("choices"), dict):
+                item["choices"] = {
+                    k: _sanitize_math_text(v, check_equations=False) if isinstance(v, str) else v
+                    for k, v in item["choices"].items()
+                }
+
+            if isinstance(item.get("statements"), list):
+                for stmt in item["statements"]:
+                    if isinstance(stmt, dict):
+                        if isinstance(stmt.get("text"), str):
+                            stmt["text"] = _sanitize_math_text(stmt["text"], check_equations=True)
+                        if isinstance(stmt.get("solution"), str):
+                            stmt["solution"] = _sanitize_math_text(
+                                stmt["solution"], check_equations=False
+                            )
+
+            if isinstance(item.get("stem"), str):
+                v_issues = visual_issues(item["stem"], item.get("illustration_request"))
+                if any(issue.startswith("missing_illustration_request") for issue in v_issues):
+                    item["illustration_request"] = (
+                        "Vẽ hình minh họa hoặc bảng số liệu đầy đủ theo dữ kiện trong đề bài."
+                    )
+                    reasons.append("bổ sung yêu cầu vẽ hình còn thiếu")
+
+            if part == "P3":
+                coerced, answer_note = _coerce_short_answer(
+                    item.get("answer"), item.get("stem") or ""
+                )
+                item["answer"] = coerced
+                if answer_note:
+                    reasons.append(answer_note)
+                    if item.get("calculation") is not None:
+                        item["calculation"] = None
+                try:
+                    validate_short_answer_precision(item.get("stem") or "", coerced)
+                except ValueError:
+                    reasons.append("yêu cầu làm tròn/độ chính xác P3 cần giáo viên kiểm tra lại")
+
+            try:
+                validated = q_model.model_validate(
+                    item, context={**data, "validate_short_answers": False}
+                )
+            except ValidationError:
+                if item.get("calculation") is None:
+                    return None
+                item["calculation"] = None
+                reasons.append("bỏ dấu vết phép tính tự động chưa hợp lệ")
+                try:
+                    validated = q_model.model_validate(
+                        item, context={**data, "validate_short_answers": False}
+                    )
+                except ValidationError:
+                    return None
+
+            recovered_questions.append(validated.model_dump())
+            detail = "; ".join(reasons) if reasons else "một số ràng buộc định dạng chưa đạt chuẩn"
+            warnings.append(
+                {
+                    "code": "composer_soft_recovery",
+                    "questionId": qid,
+                    "message": (
+                        f"Câu {qid}: Composer chưa đạt hết ràng buộc sau các lượt thử lại "
+                        f"({detail}). Câu đã được giữ lại ở trạng thái cần giáo viên rà soát."
+                    ),
+                }
+            )
+
+        if not changed:
+            return None
+        try:
+            response = contract.model_validate(
+                {"questions": recovered_questions},
+                context={**data, "validate_short_answers": False},
+            )
+            if validate is not None:
+                validate(response)
+            return response, "composer_soft_recovery", warnings
+        except (ValidationError, ValueError):
+            return None
+
 
 class QuestionRepairAgent(ComposerAgent):
     instruction = (
@@ -334,11 +886,19 @@ valid, retain it. Return only the supplied slots, preserving their IDs and order
 class IllustratorAgent(Agent):
     role = "illustrator"
     response = Illustrations
-    instruction = """Return exactly the requested question IDs. For ordinary drawings, use
+    supports_soft_recovery = True
+
+    def __init__(self, *, allow_soft_recovery: bool = False):
+        self.allow_soft_recovery = allow_soft_recovery
+
+    instruction = """Return exactly the requested question IDs: EVERY item in requests MUST
+have its own entry in drawings with matching question_id. NEVER return drawings=[] when
+requests is non-empty, even if the stem also mentions the data in prose — always draw the
+requested TikZ diagram, graph, or grid data table. For ordinary drawings, use
 one self-contained TikZ picture in latex and only the existing libraries (arrows.meta,
 positioning, patterns). No external files, images, shell commands, definitions or layout
 changes. For ordinary data tables, preserve every header, unit and cell in a drawn grid.
-Do not use a LaTeX array or tabular. Return drawings=[] when no drawings are requested.
+Do not use a LaTeX array or tabular. Return drawings=[] ONLY when requests is empty.
 If variation_table_question_ids is supplied, use variation_table and omit latex for
 those IDs. Send ordered points with x labels and one interval sign: +, -, 0, or gap.
 Use endpoint at the ends and either side of a domain gap, stationary for a zero
@@ -348,7 +908,31 @@ needs left_limit and right_limit, and no value. Use bare math labels with escape
 backslashes, e.g. +\\infty, without dollar signs. Copy the given mathematics exactly.
 The server places and draws all signs, arrows and lines."""
 
-    async def run(self, provider: LLMProvider, data: dict):
+    def prepare_schema(self, schema, data):
+        wire = deepcopy(self.wire_schema(schema))
+        expected = [request["question_id"] for request in data.get("requests", [])]
+        if expected:
+            defs = wire.get("$defs") or {}
+            for name in ("Drawing", "IllustrationCandidate"):
+                props = defs.get(name, {}).get("properties", {})
+                if "question_id" in props:
+                    props["question_id"] = {"type": "string", "enum": expected}
+        return wire
+
+    def contract_feedback(self, data, text, fields):
+        feedback = super().contract_feedback(data, text, fields)
+        expected = [request["question_id"] for request in data.get("requests", [])]
+        feedback["required_question_ids"] = expected
+        feedback["instruction"] = (
+            "Return exactly one drawing in drawings for EVERY question_id in "
+            "required_question_ids (never omit an item or return drawings=[] when "
+            "required_question_ids is non-empty, even if the stem already states the data). "
+            "Use one valid self-contained \\begin{tikzpicture}...\\end{tikzpicture} with "
+            "allowed commands only, or variation_table for variation_table_question_ids."
+        )
+        return feedback
+
+    async def run(self, provider: LLMProvider, data: dict, *, validate=None, max_attempts: int = 2):
         targets = [
             request["question_id"]
             for request in data.get("requests", [])
@@ -356,16 +940,125 @@ The server places and draws all signs, arrows and lines."""
             and is_variation_table(request["stem"], request["description"])
         ]
         if not targets:
-            return await super().run(provider, data)
+            return await super().run(provider, data, validate=validate, max_attempts=max_attempts)
         response, completion = await super().run(
-            provider, {**data, "variation_table_question_ids": targets}
+            provider,
+            {**data, "variation_table_question_ids": targets},
+            max_attempts=max_attempts,
         )
-        return response.rendered(), completion
+        rendered = response if isinstance(response, Illustrations) else response.rendered()
+        if validate is not None:
+            validate(rendered)
+        return rendered, completion
+
+    def recover_unverified(self, data, contract, text, validate):
+        """After bounded retries exhaust, keep valid drawings and insert safe TikZ placeholders."""
+        if not self.allow_soft_recovery or not data.get("requests"):
+            return None
+        expected = [request["question_id"] for request in data["requests"]]
+        salvaged: dict[str, str] = {}
+        if text:
+            try:
+                packet = json.loads(text)
+                raw_drawings = packet.get("drawings") if isinstance(packet, dict) else None
+            except (ValueError, TypeError):
+                raw_drawings = None
+            if isinstance(raw_drawings, list):
+                for raw in raw_drawings:
+                    if not isinstance(raw, dict):
+                        continue
+                    qid = raw.get("question_id")
+                    if qid not in expected or qid in salvaged:
+                        continue
+                    if raw.get("variation_table") is not None:
+                        try:
+                            cand = IllustrationCandidate.model_validate(raw)
+                            if cand.variation_table is not None:
+                                code = render_variation_table(cand.variation_table)
+                                validate_drawing_code(code)
+                                salvaged[qid] = code
+                                continue
+                        except (ValidationError, ValueError):
+                            pass
+                    latex = raw.get("latex")
+                    if isinstance(latex, str):
+                        try:
+                            validate_drawing_code(latex)
+                            salvaged[qid] = latex
+                        except ValueError:
+                            pass
+        drawings: list[Drawing] = []
+        warnings: list[dict] = []
+        for qid in expected:
+            if qid in salvaged:
+                drawings.append(Drawing(question_id=qid, latex=salvaged[qid]))
+            else:
+                drawings.append(Drawing(question_id=qid, latex=_placeholder_tikz(qid)))
+                warnings.append(
+                    {
+                        "code": "illustrator_placeholder_fallback",
+                        "questionId": qid,
+                        "message": (
+                            f"Câu {qid}: Illustrator chưa tạo được hình vẽ đạt chuẩn sau các lượt "
+                            "thử lại; hệ thống tạm chèn khung giữ chỗ để không gián đoạn đề. "
+                            "Thầy cô vui lòng kiểm tra hoặc bổ sung hình vẽ trước khi duyệt."
+                        ),
+                    }
+                )
+        response = Illustrations(drawings=drawings)
+        if validate is not None:
+            try:
+                validate(response)
+            except ValueError:
+                return None
+        return response, "illustrator_placeholder_fallback", warnings
 
     def contract(self, data):
         if data.get("variation_table_question_ids"):
             return IllustrationCandidates
-        return super().contract(data)
+        base = super().contract(data)
+        requests = data.get("requests")
+        expected = (
+            [request["question_id"] for request in requests] if requests is not None else None
+        )
+
+        @model_validator(mode="after")
+        def check_drawings(book):
+            seen = set()
+            for drawing in book.drawings:
+                if drawing.question_id in seen:
+                    raise ValueError(
+                        f"Duplicate drawing for question_id {drawing.question_id!r}; "
+                        "return each requested question_id exactly once"
+                    )
+                seen.add(drawing.question_id)
+                validate_drawing_code(drawing.latex)
+            if expected is not None:
+                expected_set = set(expected)
+                if seen != expected_set:
+                    missing = [qid for qid in expected if qid not in seen]
+                    extra = [
+                        d.question_id for d in book.drawings if d.question_id not in expected_set
+                    ]
+                    raise ValueError(
+                        f"Illustrator must return exactly the requested question IDs {expected} "
+                        f"(missing={missing}, extra={extra})"
+                    )
+            return book
+
+        field_overrides = {}
+        if expected is not None:
+            count = len(expected)
+            field_overrides["drawings"] = (
+                base.model_fields["drawings"].annotation,
+                Field(min_length=count, max_length=count),
+            )
+        return create_model(
+            "CheckedIllustrations",
+            __base__=base,
+            __validators__={"check_drawings": check_drawings},
+            **field_overrides,
+        )
 
 
 def solver_entry_type(data):
@@ -420,10 +1113,73 @@ never square away a sign or replace an irrational value by a rounded decimal.
 For unsupported proof use checks=[], conclusion=null
 and status=ambiguous. Otherwise status=solved. Omit aggregate answer and reasoning: the
 server derives both from these checked conclusions. Never copy an example verdict pattern.
-For P3 return only the final numeric answer using a decimal comma (e.g. "10,7" or "-2").
+For P3 return ONLY the bare final numeric answer using a decimal comma (e.g. "10,7" or "-2"
+or "27,27"; NEVER include "%" or units such as "cm", "m", or "đồng" in answer).
 The stem defines the output unit/scale. Put units in reasoning, never in answer.
 Check domains, units, rounding, uniqueness and diagrams.
 Mark ambiguous/unsolvable explicitly; never guess a missing condition."""
+    correction_instruction = (
+        instruction
+        + "\nRepair ONLY the failing entries in contract_feedback.previous_entries in exact "
+        "required_question_ids order. Root object contains ONLY entries. Fix every reported error "
+        "without altering the other already-valid questions. For P2, NEVER use 'đúng', 'sai', "
+        "'true', or 'false' anywhere in method (even in phrases like 'không đúng' or 'đúng một')."
+    )
+
+    def merge_targeted(self, text, original, indices):
+        return _replace_entries(text, original, indices, self.role)
+
+    def targeted_correction(self, data, schema, text, fields):
+        questions = data.get("questions") or []
+        if len(questions) <= 1:
+            return None
+        locations = [field["location"] for field in fields]
+        if not locations or not all(
+            len(path) >= 2 and path[0] == "entries" and isinstance(path[1], int)
+            for path in locations
+        ):
+            return None
+        try:
+            packet = json.loads(text)
+            entries = packet["entries"]
+            ids = [item["question_id"] for item in entries]
+        except (ValueError, KeyError, TypeError):
+            return None
+        expected_ids = [q["id"] for q in questions]
+        if set(packet) != {"entries"} or ids != expected_ids:
+            return None
+        indices = sorted({path[1] for path in locations if 0 <= path[1] < len(entries)})
+        if not indices or len(indices) >= len(entries):
+            return None
+        correction_schema = deepcopy(schema)
+        correction_schema["properties"]["entries"].update(
+            minItems=len(indices), maxItems=len(indices)
+        )
+        target_ids = [ids[i] for i in indices]
+        entry_type = get_args(self.contract(data).model_fields["entries"].annotation)[0]
+        payload = {
+            **{k: v for k, v in data.items() if k not in {"questions", "question_ids"}},
+            "questions": [questions[i] for i in indices],
+            **({"question_ids": target_ids} if "question_ids" in data else {}),
+            "output_schema": correction_schema,
+            "contract_feedback": {
+                "fields": [
+                    {**field, "question_id": ids[path[1]]}
+                    for field, path in zip(fields, locations, strict=True)
+                ],
+                "previous_entries": [entries[i] for i in indices],
+                "required_question_ids": target_ids,
+                "entry_status_schema": Solution.model_json_schema()["properties"]["status"],
+                "entry_allowed_fields": list(entry_type.model_json_schema()["properties"]),
+                "instruction": (
+                    "Return ONLY the corrected entries for required_question_ids in order "
+                    "(the other entries are already valid and kept). Root object contains ONLY "
+                    "entries, never a root status. Every entries[i] must include its own status "
+                    "and use ONLY entry_allowed_fields. Fix every reported field error."
+                ),
+            },
+        }
+        return payload, self.prepare_schema(correction_schema, payload), entries, indices
 
     def recover_contract(self, data, text, contract):
         # Failed repair passes retain their old evidence via the transaction handler.
@@ -464,6 +1220,10 @@ Mark ambiguous/unsolvable explicitly; never guess a missing condition."""
 
 
 class SectionSolverAgent(SolverAgent):
+    def __init__(self, *, allow_unverified_p2: bool = False, allow_soft_recovery: bool = False):
+        self.allow_unverified_p2 = allow_unverified_p2
+        self.allow_soft_recovery = allow_soft_recovery
+
     def contract(self, data):
         count = len(data["questions"])
         return create_model(
@@ -471,6 +1231,180 @@ class SectionSolverAgent(SolverAgent):
             __base__=Solutions,
             entries=(list[solver_entry_type(data)], Field(min_length=count, max_length=count)),
         )
+
+    def recover_contract(self, data, text, contract):
+        # Failed repair passes retain their old evidence via the transaction handler.
+        if data.get("solver_repair") or solver_entry_type(data) is not P2Solution or not text:
+            return None
+        from exam_baseline.thpt.p2_recovery import recover_p2
+
+        return recover_p2(data, text, contract)
+
+    def recover_unverified(self, data, contract, text, validate):
+        """After bounded retries fail, honestly mark only failing entries/statements unverified."""
+        from exam_baseline.thpt.p2 import P2StatementSolve
+
+        questions = data.get("questions") or []
+        if not questions:
+            return None
+        is_p2 = all(q["id"].startswith("P2-") for q in questions)
+        if is_p2:
+            if not (self.allow_unverified_p2 or self.allow_soft_recovery):
+                return None
+        elif not self.allow_soft_recovery:
+            return None
+
+        expected_ids = [q["id"] for q in questions]
+        by_id: dict[str, dict] = {}
+        raw_entries = None
+        if text:
+            try:
+                packet = json.loads(text)
+                if isinstance(packet, dict) and isinstance(packet.get("entries"), list):
+                    raw_entries = packet["entries"]
+                    for item in raw_entries:
+                        if isinstance(item, dict) and isinstance(item.get("question_id"), str):
+                            by_id.setdefault(item["question_id"], item)
+            except (ValueError, TypeError, AttributeError):
+                raw_entries = None
+
+        if is_p2 and not self.allow_soft_recovery:
+            if (
+                raw_entries is None
+                or [item.get("question_id") for item in raw_entries if isinstance(item, dict)]
+                != expected_ids
+            ):
+                return None
+
+        recovered_entries = []
+        warnings: list[dict] = []
+        changed = False
+        if is_p2:
+            for qid in expected_ids:
+                raw_entry = by_id.get(qid)
+                if raw_entry is not None:
+                    try:
+                        validated = P2Solution.model_validate(raw_entry)
+                        recovered_entries.append(validated.model_dump())
+                        continue
+                    except ValidationError:
+                        pass
+                changed = True
+                raw_stmts = raw_entry.get("statement_solutions") if raw_entry else None
+                by_label = {
+                    stmt.get("label"): stmt
+                    for stmt in (raw_stmts if isinstance(raw_stmts, list) else [])
+                    if isinstance(stmt, dict)
+                }
+                stmts = []
+                downgraded_labels = []
+                for label in ("a", "b", "c", "d"):
+                    candidate = by_label.get(label)
+                    try:
+                        stmts.append(P2StatementSolve.model_validate(candidate).model_dump())
+                    except ValidationError:
+                        downgraded_labels.append(label)
+                        stmts.append(
+                            {
+                                "label": label,
+                                "method": (
+                                    "Chưa hoàn tất kiểm chứng tự động cho mệnh đề này; "
+                                    "cần đối chiếu lại."
+                                ),
+                                "checks": [],
+                                "conclusion": None,
+                            }
+                        )
+                recovered_entries.append(
+                    P2Solution.model_validate(
+                        {
+                            "question_id": qid,
+                            "status": "ambiguous",
+                            "statement_solutions": stmts,
+                        }
+                    ).model_dump()
+                )
+                label_text = ", ".join(downgraded_labels) or "a, b, c, d"
+                warnings.append(
+                    {
+                        "code": "solver_unverified_p2",
+                        "questionId": qid,
+                        "message": (
+                            f"Câu {qid}: Solver chưa hoàn tất kiểm chứng tự động cho ý "
+                            f"{label_text} sau các lượt thử lại; câu được đánh dấu cần giáo viên "
+                            "đối chiếu trực tiếp."
+                        ),
+                    }
+                )
+            recovery_code = "unverified_p2_evidence"
+        else:
+            for qid in expected_ids:
+                raw_entry = by_id.get(qid)
+                if raw_entry is not None:
+                    try:
+                        validated = SingleAnswerSolution.model_validate(raw_entry, context=data)
+                        recovered_entries.append(validated.model_dump())
+                        continue
+                    except ValidationError:
+                        pass
+                    cleaned = deepcopy(raw_entry)
+                    if cleaned.get("calculation") is not None:
+                        cleaned["calculation"] = None
+                        try:
+                            validated = SingleAnswerSolution.model_validate(cleaned, context=data)
+                            changed = True
+                            recovered_entries.append(validated.model_dump())
+                            warnings.append(
+                                {
+                                    "code": "solver_unverified_calculation",
+                                    "questionId": qid,
+                                    "message": (
+                                        f"Câu {qid}: Solver gặp lỗi phép tính tự động sau các "
+                                        "lượt thử lại; hệ thống giữ lại đáp án độc lập nhưng bỏ "
+                                        "dấu vết phép tính và đánh dấu cần giáo viên kiểm tra."
+                                    ),
+                                }
+                            )
+                            continue
+                        except ValidationError:
+                            pass
+                changed = True
+                recovered_entries.append(
+                    SingleAnswerSolution.model_validate(
+                        {
+                            "question_id": qid,
+                            "status": "ambiguous",
+                            "answer": "Chưa xác định",
+                            "reasoning": (
+                                "Chưa hoàn tất kiểm chứng tự động cho câu này sau các lượt thử "
+                                "lại; cần giáo viên đối chiếu trực tiếp."
+                            ),
+                            "calculation": None,
+                        },
+                        context=data,
+                    ).model_dump()
+                )
+                warnings.append(
+                    {
+                        "code": "solver_unverified_entry",
+                        "questionId": qid,
+                        "message": (
+                            f"Câu {qid}: Solver chưa trả về lời giải hợp lệ sau các lượt thử lại; "
+                            "câu được chuyển sang trạng thái chờ giáo viên đối chiếu."
+                        ),
+                    }
+                )
+            recovery_code = "solver_soft_recovery"
+
+        if not changed:
+            return None
+        try:
+            response = contract.model_validate({"entries": recovered_entries}, context=data)
+            if validate is not None:
+                validate(response)
+            return response, recovery_code, warnings
+        except (ValidationError, ValueError):
+            return None
 
 
 class ReviewerAgent(Agent):
@@ -482,6 +1416,10 @@ mathematical correctness, answer uniqueness, distractors, rounding, diagram cons
 disclosure of answers in student content.
 Mark needs_revision if an item drifts outside the requested curriculum/topic scope, ignores user
 requirements, or assesses a different topic or learning objective than its slot.
+Do NOT trigger needs_revision or create a question_issues entry solely for RAG retrieval coverage
+warnings in rag_scope.warnings (such as missing reference evidence for a sub-level like a:NB) when
+the question's mathematical correctness, cognitive demand, and curriculum scope already satisfy its
+slot.
 Compare independent Solver results with Composer's private answers and detailed solutions.
 Any solver disagreement or unsolved/ambiguous result requires needs_revision with actionable issues.
 Also check template content fit and LaTeX content syntax. Do not rewrite the template.

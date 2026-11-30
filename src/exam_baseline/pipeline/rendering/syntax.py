@@ -6,22 +6,25 @@ from exam_baseline.core.constants import LATEX_BODY_MARKER as MARKER
 from exam_baseline.draft.models import ExamDraft
 
 _COMMANDS = set(
-    """frac dfrac tfrac sqrt sum prod int iint iiint oint lim log ln exp sin cos
-tan cot sec csc arcsin arccos arctan sinh cosh tanh min max inf sup det gcd Pr binom dbinom
-tbinom vec overrightarrow overleftarrow overline underline hat widehat bar dot ddot
+    """frac dfrac tfrac cfrac sqrt sum prod int iint iiint oint lim log ln exp sin cos
+tan cot sec csc arcsin arccos arctan sinh cosh tanh min max inf sup det gcd Pr lg deg Re Im
+binom dbinom tbinom vec overrightarrow overleftarrow overline underline hat widehat bar dot ddot
 tilde widetilde text textrm textbf textit emph mathrm mathbf mathit mathsf mathbb mathcal
 mathscr boldsymbol operatorname left right middle big Big bigg Bigg bigl bigr Bigl Bigr
-begin end quad qquad thinspace space hspace vspace le leq ge geq ne neq approx sim simeq
-equiv cong propto pm mp times div cdot ast circ bullet to mapsto gets rightarrow leftarrow
-Rightarrow Leftarrow Leftrightarrow leftrightarrow iff implies in notin ni subset subseteq
-nearrow searrow nwarrow swarrow uparrow downarrow
-supset supseteq cup cap setminus emptyset varnothing forall exists neg land lor angle measuredangle
-perp parallel triangle square degree infty partial nabla ell ldots cdots vdots ddots
-dots alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa lambda mu nu
-xi pi varpi rho varrho sigma varsigma tau upsilon phi varphi chi psi omega Gamma Delta
-Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega lvert rvert vert Vert lVert rVert lbrace
-rbrace langle rangle lfloor rfloor lceil rceil underbrace overbrace substack displaystyle
-textstyle scriptstyle scriptscriptstyle limits nolimits label tag nonumber notag cr
+biggl biggr Biggl Biggr begin end quad qquad enspace medspace thickspace negthinspace thinspace
+space hspace vspace le leq leqslant nleqslant ge geq geqslant ngeqslant ne neq ll gg approx sim
+simeq equiv cong propto pm mp times div cdot ast star circ bullet oplus otimes wedge vee
+bigcup bigcap to mapsto gets rightarrow leftarrow longrightarrow longleftarrow longleftrightarrow
+Rightarrow Leftarrow Leftrightarrow leftrightarrow Longrightarrow Longleftarrow Longleftrightarrow
+iff implies impliedby therefore because in notin ni subset subseteq subsetneq supset supseteq
+supsetneq cup cap setminus emptyset varnothing forall exists neg land lor angle measuredangle
+perp parallel nparallel mid nmid colon bmod pmod triangle square degree infty partial nabla ell
+prime backprime boxed ldots cdots vdots ddots dots alpha beta gamma delta epsilon varepsilon
+zeta eta theta vartheta iota kappa lambda mu nu xi pi varpi rho varrho sigma varsigma tau
+upsilon phi varphi chi psi omega Gamma Delta Theta Lambda Xi Pi Sigma Upsilon Phi Psi Omega
+lvert rvert vert Vert lVert rVert lbrace rbrace langle rangle lfloor rfloor lceil rceil
+underbrace overbrace substack displaystyle textstyle scriptstyle scriptscriptstyle limits
+nolimits label tag nonumber notag cr nearrow searrow nwarrow swarrow uparrow downarrow
 documentclass usepackage setmainfont setsansfont setmonofont IfFontExistsTF geometry
 setlength parindent parskip baselinestretch pagestyle thispagestyle noindent par newline
 textwidth linewidth centering raggedright section subsection title author date maketitle
@@ -122,6 +125,14 @@ _ESCAPES = {
 }
 
 
+_COMMAND_TOKEN = re.compile(r"\\\\|\\([A-Za-z]+)")
+
+
+def _latex_commands(value: str) -> list[str]:
+    """Extract LaTeX control words while ignoring \\\\ line breaks followed by letters."""
+    return [match.group(1) for match in _COMMAND_TOKEN.finditer(value) if match.group(1)]
+
+
 def check_fragment(value: str, *, template: bool = False, drawing: bool = False) -> list[str]:
     errors = []
     allowed = _COMMANDS | (
@@ -142,7 +153,7 @@ def check_fragment(value: str, *, template: bool = False, drawing: bool = False)
         if drawing or template
         else set()
     )
-    for command in re.findall(r"\\([A-Za-z]+)", value):
+    for command in _latex_commands(value):
         if command not in allowed or (not template and command in _PREAMBLE_COMMANDS):
             errors.append(f"unsupported_command:{command}")
     depth = 0
@@ -228,7 +239,7 @@ def format_errors(draft: ExamDraft) -> list[dict]:
                 prose(q.stem)
                 for index, part in enumerate(_MATH.split(q.stem)):
                     if index % 2 == 0 and (
-                        any(c not in _PROSE_COMMANDS for c in re.findall(r"\\([A-Za-z]+)", part))
+                        any(c not in _PROSE_COMMANDS for c in _latex_commands(part))
                         or re.search(r"(?<!\\)[%#&_^]", part)
                     ):
                         problems.append("raw_latex_prose_requires_escaped_text_and_math_delimiters")

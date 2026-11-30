@@ -2,10 +2,11 @@
 
 import ast
 import json
+import math
 import re
+from dataclasses import dataclass
 from fractions import Fraction
 from importlib.resources import files
-from math import isqrt
 
 from pydantic import Field, model_validator
 
@@ -28,7 +29,10 @@ def exact_number(value: str) -> Fraction:
         or len(value) > LIMITS["expression_characters"]
         or not re.fullmatch(r"-?\d+(?:\.\d+)?(?:/-?\d+)?", value)
     ):
-        raise ValueError("Exact numbers must be decimal/fraction strings, never floats")
+        raise ValueError(
+            "Exact numbers must be decimal/fraction strings, never floats "
+            f"(got {value!r}; put arithmetic formulas in steps/expression, not in inputs)"
+        )
     try:
         return bounded(Fraction(value))
     except (ValueError, ZeroDivisionError) as exc:
@@ -41,13 +45,184 @@ def bounded(value):
     return value
 
 
-def exact_sqrt(value):
-    if value < 0:
-        raise ValueError("Negative square root is outside exact rational arithmetic")
-    numerator, denominator = isqrt(value.numerator), isqrt(value.denominator)
-    if numerator**2 != value.numerator or denominator**2 != value.denominator:
-        raise ValueError("Irrational square root needs symbolic proof; never approximate it")
-    return Fraction(numerator, denominator)
+_INTERVAL_SCALE = 10**30
+
+
+def _floor_scale(value: Fraction) -> Fraction:
+    return Fraction((value.numerator * _INTERVAL_SCALE) // value.denominator, _INTERVAL_SCALE)
+
+
+def _ceil_scale(value: Fraction) -> Fraction:
+    return Fraction(-((-value.numerator * _INTERVAL_SCALE) // value.denominator), _INTERVAL_SCALE)
+
+
+@dataclass(frozen=True)
+class RealInterval:
+    """Certified rational enclosure [low, high] using exact integer arithmetic only."""
+
+    low: Fraction
+    high: Fraction
+
+    @classmethod
+    def from_bounds(cls, low: Fraction, high: Fraction) -> "RealInterval":
+        lo = bounded(_floor_scale(low))
+        hi = bounded(_ceil_scale(high))
+        if lo > hi:
+            raise ValueError("Invalid interval bounds")
+        return cls(lo, hi)
+
+    def __str__(self) -> str:
+        return f"~{finalize(self.low, 6)}"
+
+
+NumericValue = Fraction | RealInterval
+
+
+def _as_interval(value: NumericValue) -> RealInterval:
+    if isinstance(value, RealInterval):
+        return value
+    return RealInterval(value, value)
+
+
+def _interval_add(left: NumericValue, right: NumericValue) -> NumericValue:
+    if isinstance(left, Fraction) and isinstance(right, Fraction):
+        return bounded(left + right)
+    a, b = _as_interval(left), _as_interval(right)
+    return RealInterval.from_bounds(a.low + b.low, a.high + b.high)
+
+
+def _interval_sub(left: NumericValue, right: NumericValue) -> NumericValue:
+    if isinstance(left, Fraction) and isinstance(right, Fraction):
+        return bounded(left - right)
+    a, b = _as_interval(left), _as_interval(right)
+    return RealInterval.from_bounds(a.low - b.high, a.high - b.low)
+
+
+def _interval_neg(value: NumericValue) -> NumericValue:
+    if isinstance(value, Fraction):
+        return bounded(-value)
+    return RealInterval(-value.high, -value.low)
+
+
+def _interval_abs(value: NumericValue) -> NumericValue:
+    if isinstance(value, Fraction):
+        return bounded(abs(value))
+    if value.low >= 0:
+        return value
+    if value.high <= 0:
+        return RealInterval(-value.high, -value.low)
+    return RealInterval(Fraction(0), max(-value.low, value.high))
+
+
+def _interval_mul(left: NumericValue, right: NumericValue) -> NumericValue:
+    if isinstance(left, Fraction) and isinstance(right, Fraction):
+        return bounded(left * right)
+    a, b = _as_interval(left), _as_interval(right)
+    products = (a.low * b.low, a.low * b.high, a.high * b.low, a.high * b.high)
+    return RealInterval.from_bounds(min(products), max(products))
+
+
+def _interval_div(left: NumericValue, right: NumericValue) -> NumericValue:
+    if isinstance(left, Fraction) and isinstance(right, Fraction):
+        if not right:
+            raise ValueError("Division by zero")
+        return bounded(left / right)
+    b = _as_interval(right)
+    if b.low <= 0 <= b.high:
+        raise ValueError("Division by zero")
+    inv = RealInterval.from_bounds(Fraction(1) / b.high, Fraction(1) / b.low)
+    return _interval_mul(left, inv)
+
+
+def _interval_pow(left: NumericValue, exponent: int) -> NumericValue:
+    if abs(exponent) > LIMITS["power"]:
+        raise ValueError("Unsupported exact power")
+    if isinstance(left, Fraction):
+        if not left and exponent < 0:
+            raise ValueError("Unsupported exact power")
+        return bounded(left**exponent)
+    if exponent == 0:
+        return Fraction(1)
+    if exponent < 0:
+        if left.low <= 0 <= left.high:
+            raise ValueError("Unsupported exact power")
+        return _interval_pow(_interval_div(Fraction(1), left), -exponent)
+    if exponent % 2 == 1 or left.low >= 0:
+        return RealInterval.from_bounds(left.low**exponent, left.high**exponent)
+    if left.high <= 0:
+        return RealInterval.from_bounds(left.high**exponent, left.low**exponent)
+    return RealInterval.from_bounds(Fraction(0), max(-left.low, left.high) ** exponent)
+
+
+def _certified_sqrt(value: NumericValue) -> NumericValue:
+    if isinstance(value, Fraction):
+        if value < 0:
+            raise ValueError("Square root of a negative number is not real")
+        rn = math.isqrt(value.numerator)
+        rd = math.isqrt(value.denominator)
+        if rn * rn == value.numerator and rd * rd == value.denominator:
+            return bounded(Fraction(rn, rd))
+        s2 = _INTERVAL_SCALE * _INTERVAL_SCALE
+        p, q = value.numerator, value.denominator
+        low_int = math.isqrt((p * s2) // q)
+        ceil_n = (p * s2 + q - 1) // q
+        hi_root = math.isqrt(ceil_n)
+        high_int = hi_root if hi_root * hi_root == ceil_n else hi_root + 1
+        return RealInterval(
+            bounded(Fraction(low_int, _INTERVAL_SCALE)),
+            bounded(Fraction(high_int, _INTERVAL_SCALE)),
+        )
+    if value.low < 0:
+        raise ValueError("Square root of a negative number is not real")
+    low_sq = _certified_sqrt(value.low)
+    high_sq = _certified_sqrt(value.high)
+    lo = low_sq.low if isinstance(low_sq, RealInterval) else low_sq
+    hi = high_sq.high if isinstance(high_sq, RealInterval) else high_sq
+    return RealInterval.from_bounds(lo, hi)
+
+
+def compare_exact(left: NumericValue, right: NumericValue, relation: str) -> bool:
+    """Compare exact rationals or certified intervals without fabricating equalities."""
+    if isinstance(left, Fraction) and isinstance(right, Fraction):
+        return {
+            "eq": left == right,
+            "ne": left != right,
+            "lt": left < right,
+            "le": left <= right,
+            "gt": left > right,
+            "ge": left >= right,
+        }[relation]
+    a, b = _as_interval(left), _as_interval(right)
+    if relation == "lt":
+        if a.high < b.low:
+            return True
+        if a.low >= b.high:
+            return False
+    elif relation == "le":
+        if a.high <= b.low:
+            return True
+        if a.low > b.high:
+            return False
+    elif relation == "gt":
+        if a.low > b.high:
+            return True
+        if a.high <= b.low:
+            return False
+    elif relation == "ge":
+        if a.low >= b.high:
+            return True
+        if a.high < b.low:
+            return False
+    elif relation == "eq":
+        if a.high < b.low or b.high < a.low:
+            return False
+    elif relation == "ne":
+        if a.high < b.low or b.high < a.low:
+            return True
+    raise ValueError(
+        f"Cannot certify {relation!r} between overlapping radical intervals ({left} vs {right}); "
+        "square both sides to compare exact rationals."
+    )
 
 
 def evaluate(expression, values):
@@ -77,7 +252,8 @@ def evaluate(expression, values):
         if isinstance(node, ast.Constant) and type(node.value) in (int, float):
             return exact_number(ast.get_source_segment(expression, node))
         if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
-            return -visit(node.operand) if isinstance(node.op, ast.USub) else visit(node.operand)
+            operand = visit(node.operand)
+            return _interval_neg(operand) if isinstance(node.op, ast.USub) else operand
         if (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)
@@ -85,29 +261,27 @@ def evaluate(expression, values):
             and len(node.args) == 1
             and not node.keywords
         ):
-            value = visit(node.args[0])
-            return abs(value) if node.func.id == "abs" else exact_sqrt(value)
+            arg = visit(node.args[0])
+            return _interval_abs(arg) if node.func.id == "abs" else _certified_sqrt(arg)
         if isinstance(node, ast.BinOp):
             left, right = visit(node.left), visit(node.right)
             if isinstance(node.op, ast.Add):
-                result = left + right
-            elif isinstance(node.op, ast.Sub):
-                result = left - right
-            elif isinstance(node.op, ast.Mult):
-                result = left * right
-            elif isinstance(node.op, ast.Div):
-                if not right:
-                    raise ValueError("Division by zero")
-                result = left / right
-            elif isinstance(node.op, ast.Pow) and right == Fraction(1, 2):
-                result = exact_sqrt(left)
-            elif isinstance(node.op, ast.Pow) and right.denominator == 1:
-                if abs(right) > LIMITS["power"] or (not left and right < 0):
-                    raise ValueError("Unsupported exact power")
-                result = left**right.numerator
-            else:
-                raise ValueError("Unsupported exact arithmetic operation")
-            return bounded(result)
+                return _interval_add(left, right)
+            if isinstance(node.op, ast.Sub):
+                return _interval_sub(left, right)
+            if isinstance(node.op, ast.Mult):
+                return _interval_mul(left, right)
+            if isinstance(node.op, ast.Div):
+                return _interval_div(left, right)
+            if isinstance(node.op, ast.Pow) and isinstance(right, Fraction):
+                if right == Fraction(1, 2):
+                    return _certified_sqrt(left)
+                if right.denominator == 1:
+                    return _interval_pow(left, right.numerator)
+            raise ValueError(
+                "Unsupported arithmetic operation (only +,-,*,/, integer powers, abs(), and "
+                "sqrt() / **(1/2) are supported; use calculation=null for pi/trig/log expressions)"
+            )
         raise ValueError(
             "Only exact rational arithmetic is supported; rounding calls are forbidden"
         )
@@ -134,11 +308,18 @@ class Calculation(Model):
             if step.name in values:
                 raise ValueError("Calculation cannot overwrite an exact input or step")
             result = evaluate(step.expression, values)
-            if step.claimed_exact is not None and exact_number(step.claimed_exact) != result:
-                mismatches.append(
-                    f"step {step.name!r}, expression {step.expression!r} evaluates exactly "
-                    f"to {result}, not claimed {step.claimed_exact}"
-                )
+            if step.claimed_exact is not None:
+                if isinstance(result, RealInterval):
+                    mismatches.append(
+                        f"step {step.name!r}, expression {step.expression!r} evaluates to an "
+                        f"irrational radical ({result}); omit claimed_exact for radical steps "
+                        "instead of writing a rounded decimal"
+                    )
+                elif exact_number(step.claimed_exact) != result:
+                    mismatches.append(
+                        f"step {step.name!r}, expression {step.expression!r} evaluates exactly "
+                        f"to {result}, not claimed {step.claimed_exact}"
+                    )
             values[step.name] = result
         final = evaluate(self.expression, values)
         if mismatches:
@@ -158,8 +339,20 @@ class Calculation(Model):
         return self
 
 
-def finalize(value: Fraction, places: int | None) -> str:
+def finalize(value: NumericValue, places: int | None) -> str:
     """School rounding, including negative ties, using integer arithmetic only."""
+    if isinstance(value, RealInterval):
+        if places is None:
+            raise ValueError(
+                "Exact result is irrational/nonterminating; cannot invent an exact decimal answer"
+            )
+        low_rounded = finalize(value.low, places)
+        high_rounded = finalize(value.high, places)
+        if low_rounded != high_rounded:
+            raise ValueError(
+                "Irrational result is too close to a rounding midpoint to certify automatically"
+            )
+        return low_rounded
     if places is None:
         denominator = value.denominator
         for factor in (2, 5):
@@ -184,19 +377,19 @@ def finalize(value: Fraction, places: int | None) -> str:
 
 
 def verify_final(calculation: Calculation, stem: str, answer: str) -> None:
-    from exam_baseline.thpt.short_answers import rounding_places
+    from exam_baseline.thpt.short_answers import NUMERIC_ANSWER_PATTERN, rounding_places
 
     exact = calculation.exact()
     places = rounding_places(stem)
     result = finalize(exact, places)
-    try:
-        provided = exact_number(answer.replace(",", "."))
-    except ValueError as exc:
+    cleaned = answer.strip()
+    if not re.fullmatch(NUMERIC_ANSWER_PATTERN, cleaned):
         raise ValueError(
-            "P3 answer must contain only the final number, e.g. 27,27; put units such as % "
-            "in reasoning, not answer. Preserve the exact calculation and requested quantity."
-        ) from exc
-    if provided != exact_number(result.replace(",", ".")):
+            f"P3 answer {answer!r} must contain only the final number using a decimal comma with "
+            f"no units or '%' sign (required answer={result!r}). Put units in reasoning, not "
+            "answer. Preserve the exact calculation and requested quantity."
+        )
+    if exact_number(cleaned.replace(",", ".")) != exact_number(result.replace(",", ".")):
         raise ValueError(
             "Answer differs from exact calculation rounded only at the final step: "
             f"answer={answer!r}, exact final value={exact}, required answer={result!r}, "

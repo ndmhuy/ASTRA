@@ -21,6 +21,7 @@ from exam_baseline.core.checkpoints import (
 )
 from exam_baseline.core.contracts import LLMProvider
 from exam_baseline.core.recovery import POLICY
+from exam_baseline.pipeline.rendering.syntax import validate_drawing_code
 from exam_baseline.thpt import template
 from exam_baseline.thpt.agents import (
     ComposerAgent,
@@ -32,7 +33,13 @@ from exam_baseline.thpt.agents import (
 from exam_baseline.thpt.duplicates import validate_unique_questions
 from exam_baseline.thpt.mas_context import context_for_slots
 from exam_baseline.thpt.metrics import summarize_calls
-from exam_baseline.thpt.models import Illustrations, QuestionReviewIssue, Request, Solutions
+from exam_baseline.thpt.models import (
+    Illustrations,
+    QuestionReviewIssue,
+    Request,
+    Review,
+    Solutions,
+)
 from exam_baseline.thpt.rendering import render, student_view
 from exam_baseline.thpt.repairs import repair_flagged, repair_markdown
 from exam_baseline.thpt.runtime import ContractError, RecordingProvider
@@ -169,6 +176,7 @@ class Orchestrator:
         expected = [s.id for s in request.slots if s.part == part]
         if [q.id for q in section.questions] != expected:
             raise ValueError("Composer question IDs/count/order differ from matrix")
+        validate_unique_questions(section.questions)
 
     def render_source(self, questions, drawings, request, sections):
         return render(questions, drawings, font_profile=request.font_profile)
@@ -176,17 +184,33 @@ class Orchestrator:
     def extra_output(self, sections):
         return {}
 
-    async def illustrate(self, call, questions, revision):
+    async def illustrate(self, call, questions, revision, *, allow_soft_recovery: bool = False):
+        requests = [
+            dict(question_id=q.id, stem=q.stem, description=q.illustration_request)
+            for q in questions
+            if q.illustration_request
+        ]
+        if not requests:
+            return Illustrations()
+        expected = {r["question_id"] for r in requests}
+
+        def check_drawings(book):
+            figures = {d.question_id: d.latex for d in book.drawings}
+            if len(figures) != len(book.drawings) or set(figures) != expected:
+                raise ValueError("Illustrator must return exactly the requested question IDs")
+            for code in figures.values():
+                validate_drawing_code(code)
+
+        illustrator = (
+            self.illustrator_type(allow_soft_recovery=allow_soft_recovery)
+            if self.illustrator_type is IllustratorAgent
+            else self.illustrator_type()
+        )
         return await call(
-            self.illustrator_type(),
-            dict(
-                requests=[
-                    dict(question_id=q.id, stem=q.stem, description=q.illustration_request)
-                    for q in questions
-                    if q.illustration_request
-                ]
-            ),
+            illustrator,
+            dict(requests=requests),
             revision,
+            validate=check_drawings,
         )
 
     async def solve(self, call, questions, drawings, revision, sections, request):
@@ -248,6 +272,7 @@ class Orchestrator:
         references = self.references(request)
         internal = output / "_internal"
         calls = []
+        generation_warnings = []
         previous_elapsed = 0.0
         expected_manifest = manifest(
             request.model_dump(),
@@ -279,6 +304,7 @@ class Orchestrator:
                     raise CheckpointError("Completed checkpoint artifacts changed")
                 return previous_report
             calls = previous_report.get("calls", [])
+            generation_warnings = list(previous_report.get("generation_warnings", []))
             for previous_call in calls:
                 if previous_call.get("status") in {"started", "response_received"}:
                     previous_call["status"] = "interrupted_uncertain"
@@ -299,6 +325,7 @@ class Orchestrator:
             reviewer_feedback_sent=False,
             final_latex=None,
             calls=calls,
+            generation_warnings=generation_warnings,
         )
         if isinstance(request, Request) and request.rag_evidence:
             report["rag_evidence"] = {
@@ -352,15 +379,21 @@ class Orchestrator:
                 retries=0 if agent.role == "reviewer" else POLICY["mas"]["maxAttempts"] - 1,
                 on_attempt=lambda: save(internal / "result.json", report),
                 operation_id=fingerprint,
+                on_warnings=lambda items: report.setdefault("generation_warnings", []).extend(
+                    items
+                ),
             )
             try:
-                response, _ = await agent.run(provider, data)
+                response, _ = await agent.run(
+                    provider,
+                    data,
+                    validate=validate,
+                    max_attempts=1 if agent.role == "reviewer" else 3,
+                )
             except Exception:
                 report["active_stage"] = agent.role
                 report["active_part"] = active_part
                 raise
-            if validate:
-                validate(response)
             self.checkpoint_writer(
                 checkpoint,
                 {
@@ -381,7 +414,12 @@ class Orchestrator:
                 folder = internal / f"revision_{revision}"
                 folder.mkdir(exist_ok=resume)
                 previous_stems = []
-                composer = self.composer_type()
+                soft_recovery = revision == 1
+                composer = (
+                    self.composer_type(allow_soft_recovery=soft_recovery)
+                    if getattr(self.composer_type, "supports_soft_recovery", False)
+                    else self.composer_type()
+                )
                 semaphore = asyncio.Semaphore(request.composer_concurrency)
                 compose_errors = []
 
@@ -430,7 +468,12 @@ class Orchestrator:
                     section_call = partial(call, part=part)
                     items = section.questions
                     drawings = (
-                        await self.illustrate(section_call, items, revision)
+                        await self.illustrate(
+                            section_call,
+                            items,
+                            revision,
+                            allow_soft_recovery=(revision == 1),
+                        )
                         if any(q.illustration_request for q in items)
                         else Illustrations()
                     )
@@ -441,7 +484,10 @@ class Orchestrator:
                             raise ValueError(f"Solver must cover {part} in matrix order")
 
                     solutions = await section_call(
-                        SectionSolverAgent(),
+                        SectionSolverAgent(
+                            allow_unverified_p2=(part == "P2" and revision == 1),
+                            allow_soft_recovery=(revision == 1),
+                        ),
                         dict(questions=student_view(items), drawings=drawings.model_dump()),
                         revision,
                         validate=check_solutions,
@@ -474,7 +520,9 @@ class Orchestrator:
                 questions = [q for section in sections for q in section.questions]
                 validate_unique_questions(questions)
                 if not stream_sections:
-                    drawings = await self.illustrate(call, questions, revision)
+                    drawings = await self.illustrate(
+                        call, questions, revision, allow_soft_recovery=(revision == 1)
+                    )
                 report["active_stage"] = "rendering"
                 report["active_part"] = None
                 source = self.render_source(questions, drawings, request, sections)
@@ -491,13 +539,38 @@ class Orchestrator:
                 agreement = compare_answers(questions, solutions)
                 report["solver_agreement"] = agreement
                 if revision == 1:
-                    review = await call(
-                        self.reviewer_type(),
-                        self.review_data(request, questions, drawings, solutions, source, sections),
-                        revision,
-                    )
-                    if review.checked_ids != ids:
-                        raise ValueError("Reviewer must check every question in matrix order")
+                    try:
+                        review = await call(
+                            self.reviewer_type(),
+                            self.review_data(
+                                request, questions, drawings, solutions, source, sections
+                            ),
+                            revision,
+                        )
+                        if review.checked_ids != ids:
+                            raise ValueError("Reviewer must check every question in matrix order")
+                    except (ContractError, ValueError):
+                        review_cls = getattr(self.reviewer_type, "response", Review)
+                        review = review_cls(
+                            decision="needs_revision",
+                            checked_ids=ids,
+                            issues=[
+                                "Reviewer gặp lỗi định dạng trong lượt rà soát tự động; "
+                                "hệ thống tiếp tục đối chiếu tự động giữa Composer và Solver."
+                            ],
+                            question_issues=[],
+                        )
+                        report.setdefault("generation_warnings", []).append(
+                            {
+                                "code": "reviewer_soft_fallback",
+                                "message": (
+                                    "Bước rà soát tự động (Reviewer) gặp lỗi định dạng và đã "
+                                    "được bỏ qua; hệ thống vẫn giữ đối chiếu Solver và đánh "
+                                    "dấu các câu cần kiểm tra. Thầy cô vui lòng rà soát toàn "
+                                    "đề trước khi duyệt."
+                                ),
+                            }
+                        )
                     if any(s.status != "solved" for s in solutions.entries):
                         review.decision = "needs_revision"
                         review.issues.append("Solver found ambiguous or unsolvable questions")

@@ -181,6 +181,33 @@ class ShortAnswerQuestion(Question):
         min_length=1, max_length=MAX_ANSWER_CHARACTERS, pattern=NUMERIC_ANSWER_PATTERN
     )
 
+    @field_validator("answer", mode="before")
+    @classmethod
+    def clear_short_answer_error(cls, value):
+        if isinstance(value, str):
+            stripped = numeric_answer(value).strip()
+            if "/" in stripped:
+                raise ValueError(
+                    f"P3 answer {value!r} cannot be a fraction; write a decimal/integer using "
+                    f"a comma (at most {MAX_ANSWER_CHARACTERS} characters, e.g. '0,09'). "
+                    "If the exact fraction is nonterminating, add a rounding place in the stem "
+                    "(e.g. 'Làm tròn kết quả đến hàng phần trăm.') or adjust the givens."
+                )
+            if len(stripped) > MAX_ANSWER_CHARACTERS:
+                raise ValueError(
+                    f"P3 answer {value!r} exceeds {MAX_ANSWER_CHARACTERS} characters (including "
+                    "minus sign and decimal comma). Adjust the rounding place, requested unit, or "
+                    "givens in the stem and recompute so the final answer fits at most "
+                    f"{MAX_ANSWER_CHARACTERS} characters."
+                )
+            if not re.fullmatch(NUMERIC_ANSWER_PATTERN, stripped):
+                raise ValueError(
+                    f"P3 answer {value!r} must be a bare decimal/integer using a comma with no "
+                    "units, '%' sign, or fractions (e.g. '-1,25' or '27,27')."
+                )
+            return stripped
+        return value
+
 
 class MultipleChoiceSection(Model):
     questions: list[MultipleChoiceQuestion] = Field(min_length=12, max_length=12)
