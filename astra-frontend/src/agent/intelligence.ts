@@ -3,7 +3,7 @@ import type { Decision, ExamIntake, Intent } from './contracts.ts';
 import { validIntent } from './contracts.ts';
 import type { Intake } from './intake.ts';
 import type { ExamFormat } from '../types/exam.ts';
-import { fastRoute } from './recipes.ts';
+import { fastRoute, mayDispatch } from './recipes.ts';
 import { fold } from './language.ts';
 import { requestText } from './local.ts';
 import { quickRead, productOverview, savedExamTitle } from './quickRead.ts';
@@ -116,11 +116,14 @@ function classifyLocal(message: string, context: LocalContext, compose = true): 
   const text = requestText(message);
   const done = (frame:Frame):LocalResult=>({kind:frame.dialogueAct==='QUESTION'?'information':frame.dialogueAct==='AMBIGUOUS'?'ambiguity':'resolved',frame});
   const savedTitle = savedExamTitle(message);
+  const conditional = /\b(?:neu|gia su|dong thoi)\b/.test(text);
+  const actions = compose && !conditional && compoundActions(message);
+  if (actions) return done(actions);
   // A quoted title in an explicit open command is a target, not a quoted command.
   if (/["“”«»\x60]/.test(message)) {
     return savedTitle ? done(meaning('OPEN_WORKSPACE', {title: savedTitle})) : {kind:'defer'};
   }
-  if (/\b(?:neu|gia su|dong thoi)\b/.test(text)) return {kind:'defer'};
+  if (conditional) return {kind:'defer'};
   if (examConsent(message)) return done(parseCanonical({schemaVersion: SEMANTIC_VERSION, dialogueAct: 'CONFIRM'}));
   if (context.intake?.requestGeneration && /^(?:dung|chua|khong) (?:tao|soan|sinh) de$/.test(text)) {
     return done(parseCanonical({schemaVersion: SEMANTIC_VERSION, dialogueAct: 'CANCEL'}));
@@ -132,8 +135,6 @@ function classifyLocal(message: string, context: LocalContext, compose = true): 
   const quick = quickRead(text);
   if (quick) return done(meaning(quick.goal, quick.parameters, quick.act));
   if (savedTitle) return done(meaning('OPEN_WORKSPACE', {title: savedTitle}));
-  const reads = compoundRead(text);
-  if (reads) return done(reads);
   if (/\bsau do\b/.test(text)) return {kind:'defer'};
   const practiceDraft = context.practiceDraft;
   if (practiceDraft?.topic && !/[?？]\s*$/.test(message)) {
@@ -392,11 +393,21 @@ function compoundExam(message: string, context: LocalContext): Frame | undefined
     goals: [{goal: root.goal, parameters}, ...followups]});
 }
 
-function compoundRead(text: string): Frame | undefined {
-  const clauses = text.split(/\s*;\s*|,?\s+(?:sau do|roi|va)\s+/);
+const chainedCapabilities = new Set(['OPEN_EDITOR', 'FOCUS_QUESTION', 'VERIFY_QUESTION', 'APPROVE', 'EXPORT', 'EXPORT_DOCUMENT']);
+
+function compoundActions(message: string): Frame | undefined {
+  // Split outside a quoted exam title. Each clause must resolve before any step can run.
+  const clauses = message.trim().split(/(?:\s*;\s*|,?\s+(?:sau đó|sau do|rồi|roi|và|va)\s+|,\s*(?=(?:mở|mo|xem|sửa|sua|duyệt|duyet|xuất|xuat|tải|tai)\s))(?=(?:[^"“”]*["“”][^"“”]*["“”])*[^"“”]*$)/iu);
   if (clauses.length < 2 || clauses.length > registry.limits.goalsPerTurn) return;
+  const question = /[?？]/.test(message);
+  const title = !question && savedExamTitle(clauses[0]);
   const goals: Goal[] = [];
-  for (const clause of clauses) {
+  for (const [index, clause] of clauses.entries()) {
+    if (index === 0 && title) {
+      goals.push({goal: 'OPEN_WORKSPACE', parameters: {title}});
+      continue;
+    }
+    if (/["“”«»\x60]/.test(clause)) return;
     const phrase = requestText(clause);
     const reading = quickRead(phrase);
     if (reading && (GOALS[reading.goal].effect === 'read' || reading.goal === 'VIEW_EXAM') && reading.goal !== 'CAPABILITY_INQUIRY') {
@@ -404,13 +415,20 @@ function compoundRead(text: string): Frame | undefined {
       continue;
     }
     const reference = questionRead(phrase);
-    if (!reference) return;
-    goals.push({goal: 'INSPECT_QUESTION', parameters: reference});
+    if (reference) {
+      goals.push({goal: 'INSPECT_QUESTION', parameters: reference.view === 'paper' ? {...reference, aspect: 'content'} : reference});
+      continue;
+    }
+    if (question || !mayDispatch(clause)) return;
+    const command = fastRoute(clause);
+    const intent = command && 'intents' in command && command.intents.length === 1 && command.intents[0];
+    if (!intent || !(chainedCapabilities.has(intent.id) || (index === 0 && intent.id === 'OPEN_SESSION'))) return;
+    const step = decisionMeaning({kind: 'task', intents: [intent]})?.goals[0];
+    if (!step) return;
+    goals.push(step);
   }
-  const itemCount = goals.filter(goal => goal.goal === 'INSPECT_QUESTION').length;
-  if (itemCount && itemCount !== goals.length) return;
-  const unique = [...new Map(goals.map(goal => [JSON.stringify(goal), goal])).values()];
-  return parseCanonical({schemaVersion: SEMANTIC_VERSION, dialogueAct: 'REQUEST', goals: unique});
+  const ordered = goals.filter((goal, index) => JSON.stringify(goal) !== JSON.stringify(goals[index - 1]));
+  return parseCanonical({schemaVersion: SEMANTIC_VERSION, dialogueAct: 'REQUEST', goals: ordered});
 }
 
 /** Guard explicit input boundaries independently of how a provider classified the message. */

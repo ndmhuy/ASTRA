@@ -68,8 +68,7 @@ type Confirmation = {
   bindingNow?: () => string;
   generation?: { requiresPresetConsent: boolean };
   expires: number;
-  continuation?: Intent[];
-  continuationMessage?: string;
+  continuation?: { intents: Intent[]; message: string; step: number };
   run: (sourceId?: string, uploadedFiles?: string[]) => Promise<Effect> | Effect;
 };
 
@@ -89,8 +88,6 @@ export const App: React.FC = () => {
   const turn = useRef<AbortController | null>(null);
   const [admissionError, setAdmissionError] = useState('');
   const pending = useRef<Confirmation | null>(null);
-  const followUps = useRef(new Map<string, {jobId: string; views: ExamView[]}>());
-  const [followUpRevision, bumpFollowUp] = useState(0);
   const guide = useRef<{ workspaceId: string; progress: GuideProgress } | null>(null);
   const canvas = useRef<ExamPaperControls>(null);
   const editorControls = useRef<QuestionEditorControls>(null);
@@ -153,31 +150,33 @@ export const App: React.FC = () => {
   }, [setPendingConfirmation]);
   const active = sessions.find(session => session.id === activeId);
   useEffect(() => {
-    for (const [id, queued] of followUps.current) {
-      const session = sessions.find(item => item.id === id);
-      const job = session?.generationId ?? session?.stoppedJobId ?? session?.jobId;
-      if (!session || job !== queued.jobId) {
-        followUps.current.delete(id);
+    for (const session of sessions) {
+      const { id, generationFollowUp: queued } = session;
+      if (!queued) continue;
+      const job = generationJob(session) ?? session.jobId;
+      if (job !== queued.jobId) {
+        store.clearGenerationFollowUp(id, queued.jobId);
         continue;
       }
-      if (session.status === 'error' || ['failed', 'cancelled'].includes(session.progress?.status ?? '')) {
-        followUps.current.delete(id);
-        store.appendMessage(id, 'assistant', 'Lượt soạn chưa hoàn tất. Mình sẽ mở bản xem khi có đề hoàn chỉnh theo yêu cầu mới của bạn.');
+      const progress = session.progress;
+      if (progress?.status === 'cancelled' || (!session.generationStopped &&
+        !progress?.resumeAvailable && (session.status === 'error' || progress?.status === 'failed'))) {
+        if (store.clearGenerationFollowUp(id, queued.jobId)) {
+          store.appendMessage(id, 'assistant', 'Lượt soạn chưa hoàn tất. Mình dừng bước mở kết quả của lần soạn này.');
+        }
         continue;
       }
-      if (session.status !== 'complete' || !session.package || session.artifactChanged || session.jobId !== queued.jobId) continue;
-      followUps.current.delete(id);
-      const view = queued.views.at(-1);
-      if (!view) continue;
-      const available = queued.views.map(item => examViewLabel[item]).join(', ');
-      if (activeId === id && !editor && !showQuickModal) {
+      if (id !== activeId || editor || showQuickModal || chatPending || session.status !== 'complete' ||
+        !session.package || session.artifactChanged || session.jobId !== queued.jobId) continue;
+      const views = Array.isArray(queued.views) ? queued.views.filter(view => Object.hasOwn(examViewLabel, view)) : [];
+      const view = views.at(-1);
+      if (store.clearGenerationFollowUp(id, queued.jobId) && view) {
         setViewMode(view);
+        const available = views.map(item => examViewLabel[item]).join(', ');
         store.appendMessage(id, 'assistant', 'Đề đã soạn xong. Bạn có thể xem ' + available + '. Mình đã mở ' + examViewLabel[view] + '.');
-      } else {
-        store.appendMessage(id, 'assistant', 'Đề đã soạn xong. Bạn có thể mở ' + available + ' trong đề này.');
       }
     }
-  }, [sessions, activeId, editor, showQuickModal, followUpRevision, store]);
+  }, [sessions, activeId, editor, showQuickModal, chatPending, store]);
 
   const candidate = activeId ? questionProgress[activeId] : undefined;
   const questionRun = candidate?.target.jobId === active?.jobId ? candidate : undefined;
@@ -296,6 +295,39 @@ export const App: React.FC = () => {
     setConfigureId(null);
     revealSession(id);
   };
+  const runSteps = async (intents: Intent[], message: string, sourceId: string | undefined, controller: AbortController, offset = 0): Promise<Effect> => {
+    const sourceWorkspace = offset === 0 && intents.length > 1 && intents[0].id === 'OPEN_SESSION' ? activeRef.current : null;
+    const runtime: Runtime = {
+      binding: () => runtimeRef.current!.binding(),
+      dispatch: (...args) => {
+        const effect = runtimeRef.current!.dispatch(...args);
+        if (!sourceWorkspace || !sourceId || args[0] !== intents[0]) return effect;
+        return Promise.resolve(effect).then(result => {
+          const target = activeRef.current;
+          if (result.status === 'succeeded' && target && target !== sourceWorkspace && !controller.signal.aborted) {
+            flushSync(() => store.moveUserTurn(sourceWorkspace, target, sourceId, true));
+            return { ...result, expectedAfter: runtimeRef.current!.binding() };
+          }
+          return result;
+        });
+      },
+    };
+    const receipts = await execute(intents, runtime, runtime.binding(), () => !controller.signal.aborted, message, sourceId);
+    const last = receipts.at(-1);
+    if (!last) return failure('Chưa thực hiện được các bước. Hãy kiểm tra đề đang mở rồi thử lại.');
+    const remaining = intents.slice(receipts.length);
+    const numbered = offset > 0 || intents.length > 1;
+    const confirmation = last.status === 'pending' && pending.current?.workspaceId === activeRef.current ? pending.current : null;
+    if (numbered && confirmation) {
+      confirmation.continuation = { intents: remaining, message, step: offset + receipts.length };
+    }
+    const steps = receipts.map((item, index) => numbered ? `${offset + index + 1}. ${item.text}` : item.text);
+    if (remaining.length) {
+      steps.push(confirmation ? `Còn ${remaining.length} bước sẽ tiếp tục sau khi bạn xác nhận.`
+        : `Còn ${remaining.length} bước chưa thực hiện. Hãy kiểm tra kết quả bước này trước khi tiếp tục.`);
+    }
+    return { status: last.status, text: steps.join('\n') };
+  };
   const confirmPending = async (sourceId?: string, message?: string): Promise<Effect> => {
     const prepared=pending.current;
     if(!prepared || prepared.workspaceId!==activeRef.current) return failure(message && examConsent(message) === 'generate'
@@ -304,7 +336,8 @@ export const App: React.FC = () => {
     const actual = prepared.bindingNow?.() ?? runtimeRef.current!.binding();
     if (prepared.expires < Date.now() || prepared.binding !== actual || (prepared.generation && (editor || showQuickModal))) {
       setPendingConfirmation(null);
-      return failure('Xác nhận đã hết hiệu lực hoặc cấu hình đã đổi. Nhắn “Soạn đề” để mình kiểm tra lại thông số.');
+      return failure(prepared.generation ? 'Xác nhận đã hết hiệu lực hoặc cấu hình đã đổi. Nhắn “Soạn đề” để mình kiểm tra lại thông số.'
+        : 'Xác nhận đã hết hiệu lực hoặc đề đã thay đổi. Hãy gửi lại thao tác cần thực hiện.');
     }
     const consent = message === undefined ? undefined : examConsent(message);
     if (prepared.generation && message !== undefined) {
@@ -322,15 +355,15 @@ export const App: React.FC = () => {
     if(owned){turn.current=controller;setChatPending(true);}
     try {
       const effect=await prepared.run(sourceId);
-      if(effect.status==='succeeded' && prepared.continuation?.length && !controller.signal.aborted) {
-        const runtime:Runtime={binding:()=>runtimeRef.current!.binding(),dispatch:(...args)=>runtimeRef.current!.dispatch(...args)};
-        const receipts=await execute(prepared.continuation,runtime,runtime.binding(),()=>!controller.signal.aborted,prepared.continuationMessage,sourceId);
-        const consumed=receipts.length;
-        if(receipts.at(-1)?.status==='pending' && pending.current) {pending.current.continuation=prepared.continuation.slice(consumed);pending.current.continuationMessage=prepared.continuationMessage;}
-        return {...effect,text:[effect.text,...receipts.map(item=>item.text)].join('\n')};
+      const next = prepared.continuation;
+      if (!next) return effect;
+      const text = `${next.step}. ${effect.text}`;
+      if (!next.intents.length) return { ...effect, text };
+      if (effect.status === 'succeeded' && !controller.signal.aborted && activeRef.current === prepared.workspaceId) {
+        const rest = await runSteps(next.intents, next.message, sourceId, controller, next.step);
+        return { status: rest.status, text: [text, rest.text].join('\n') };
       }
-      return prepared.continuation?.length && effect.status!=='succeeded'?{...effect,text:effect.text+
-        ` Còn ${prepared.continuation.length} bước trong yêu cầu “${redact(prepared.continuationMessage??'').slice(0,240)}” chưa thực hiện. Hãy chờ kết quả rồi yêu cầu tiếp tục; em sẽ kiểm tra lại đề và phiên bản trước khi làm.`}:effect;
+      return { ...effect, text: `${text}\nCòn ${next.intents.length} bước chưa thực hiện. Hãy kiểm tra kết quả trước khi tiếp tục.` };
     } finally {if(owned && turn.current===controller){turn.current=null;setChatPending(false);}}
   };
   const sendTurn = async (id: string, content: string, options: { searchWeb: boolean; attachedFiles: InputDocument[] }) => {
@@ -433,8 +466,12 @@ export const App: React.FC = () => {
         answer(help.text);
         return;
       }
-      if(plan.kind==='confirm'){answer((await confirmPending(messageId, content)).text);return;}
-      if(plan.kind==='cancel'){setPendingConfirmation(null);if(origin?.intake)store.setIntake(id,{...origin.intake,visible:false,requestGeneration:false,afterGeneration:undefined,reviewLater:false});answer('Đã hủy yêu cầu trò chuyện đang chờ. Phiên tạo đề giữ trạng thái hiện tại.');return;}
+      if(plan.kind==='confirm'){
+        const effect = await confirmPending(messageId, content);
+        if (!controller.signal.aborted) store.appendMessage(activeRef.current ?? id, 'assistant', effect.text);
+        return;
+      }
+      if(plan.kind==='cancel'){setPendingConfirmation(null);store.clearGenerationFollowUp(id);if(origin?.intake)store.setIntake(id,{...origin.intake,visible:false,requestGeneration:false,afterGeneration:undefined,reviewLater:false});answer('Đã hủy yêu cầu trò chuyện đang chờ. Phiên tạo đề giữ trạng thái hiện tại.');return;}
       if(plan.kind==='text'){
         if(!['QUESTION','CONVERSATION','GUIDANCE'].includes(frame.dialogueAct))setPendingConfirmation(null);
         const state=frame.dialogueAct==='INFORM'&&origin&&generationJob(origin)?await runtimeRef.current!.dispatch({id:'STATUS',args:{scope:'current'}},runtimeRef.current!.binding(),content,messageId):undefined;
@@ -525,12 +562,8 @@ export const App: React.FC = () => {
             if (!request || !current || !['draft', 'error'].includes(current.status) || current.generationStopped || generationJob(current)) {
               return failure(issue ?? 'Cấu hình này chưa sẵn sàng để tạo đề.');
             }
-            const jobId = await store.generate(id, request);
+            const jobId = await store.generate(id, request, current.intake?.afterGeneration);
             if (!jobId) return failure(latest()?.error ?? 'Mình chưa bắt đầu được lượt soạn đề.');
-            if (next.afterGeneration?.length) {
-              followUps.current.set(id, {jobId, views: next.afterGeneration});
-              bumpFollowUp(value => value + 1);
-            }
             return {status: 'accepted', text: 'Yêu cầu đã được nhận. Mình sẽ cập nhật khi đề hoàn tất. Bạn có thể hỏi “đang soạn tới đâu?” ngay trong chat.'};
           },
         });
@@ -554,13 +587,10 @@ export const App: React.FC = () => {
         ...(frame.constraints.includes('NO_GENERATION')?{prepareOnly:true}:{}),
         ...(!plan.parameters.sourcePreference&&['no_web','attachments'].includes(origin?.intake?.sourcePreference??'')?{sourcePreference:origin!.intake!.sourcePreference!}:
           !plan.parameters.sourcePreference&&options.searchWeb&&!frame.constraints.includes('NO_WEB')?{sourcePreference:'web'}:{})}} as Intent]:plan.intents;
-      const runtime:Runtime={binding:()=>runtimeRef.current!.binding(),dispatch:(...args)=>runtimeRef.current!.dispatch(...args)};
-      const receipts=await execute(intents,runtime,runtime.binding(),()=>!controller.signal.aborted,content,messageId);
-      if(controller.signal.aborted)return;
-      if(receipts.at(-1)?.status==='pending' && pending.current) {pending.current.continuation=intents.slice(receipts.length);pending.current.continuationMessage=content;}
-      const steps = receipts.map((item, index) => intents.length > 1 ? (index + 1) + '. ' + item.text : item.text);
-      answer([...steps,...(receipts.length<intents.length?[
-        `Còn ${intents.length-receipts.length} bước trong yêu cầu này chưa thực hiện. ${pending.current?'Các bước phụ thuộc đang chờ xác nhận.':'Hãy kiểm tra kết quả bước hiện tại trước khi yêu cầu tiếp tục.'}`]:[])].join('\n') || 'Chưa thực hiện thao tác.');
+      const result = await runSteps(intents, content, messageId, controller);
+      if (!controller.signal.aborted) {
+        store.appendMessage(intents.length > 1 ? activeRef.current ?? id : id, 'assistant', result.text);
+      }
     } catch(error) {
       setPendingConfirmation(null);
       if (!controller.signal.aborted) {
@@ -1098,7 +1128,11 @@ export const App: React.FC = () => {
         }
         flushSync(() => { setAgentSelection(undefined); setShowQuickModal(false); setConfigureId(null); setConfigureFormatId(undefined); setEditor(null); openSession(target.id); });
         return (async()=>{
-          if(target.jobId && target.status==='complete')await store.refresh(target.id);
+          try {
+            if (target.jobId && target.status === 'complete') await store.refresh(target.id);
+          } catch {
+            return failed('Đã mở đề đích nhưng chưa tải được nội dung. Hãy mở lại đề trước khi tiếp tục.');
+          }
           if(!validTurn()||activeRef.current!==target.id)return failed('Đề đích đã thay đổi.');
           return {...succeeded(`Đã mở “${libraryTitle(target)}”.`),expectedAfter:runtimeRef.current!.binding()};
         })();
@@ -1330,7 +1364,10 @@ export const App: React.FC = () => {
       case 'SET_VIEW': {
         if (!current?.package || editor || showQuickModal) return failed('Cần đề đã tạo xong và đóng hộp thoại trước khi đổi chế độ xem.');
         const view = intent.args.view as ExamCanvasViewMode;
-        flushSync(() => setViewMode(view));
+        flushSync(() => {
+          store.clearGenerationFollowUp(current.id, current.jobId ?? undefined);
+          setViewMode(view);
+        });
         return succeeded(view === 'pdf' ? previewText(current) : view === 'review' ? 'Đã mở chế độ xem đáp án.' : 'Đã mở đề thi.');
       }
       case 'FOCUS_SECTION': {
@@ -1352,6 +1389,11 @@ export const App: React.FC = () => {
         const revision = current.package.revision;
         const remember = () => { if (typeof revision === 'number') flushSync(() => store.rememberQuestion(current.id, question.stableId!, current.jobId!, revision, messageId)); };
         if (intent.id === 'FOCUS_QUESTION') {
+          if (intent.args.aspect || intent.args.subItem) {
+            const result = inspectQuestion(current, intent.args);
+            if (result.status === 'succeeded') remember();
+            return result;
+          }
           if (editor) return failed('Hãy đóng trình chỉnh sửa trước khi chuyển tới câu hỏi.');
           const view = intent.args.view as ExamCanvasViewMode | undefined;
           if (view || viewMode === 'pdf') flushSync(() => setViewMode(view ?? 'paper'));
@@ -1483,13 +1525,15 @@ export const App: React.FC = () => {
         });
       }
       case 'APPROVE':
-        if (!current || editor || !store.canApprove(current.id)) return failed('Thầy cô hãy mở và kiểm tra PDF của phiên bản hiện tại trước khi phê duyệt.');
+        if (editor) return failed('Hãy lưu hoặc đóng phần chỉnh sửa câu hỏi, rồi kiểm tra PDF của phiên bản cần duyệt.');
+        if (!current || !store.canApprove(current.id)) return failed('Thầy cô hãy mở và kiểm tra PDF của phiên bản hiện tại trước khi phê duyệt.');
         return prepare(`Phê duyệt phiên bản ${current.package?.revision}. Hãy xác nhận sau khi đã xem kỹ PDF và các cảnh báo.`, async () =>
           await approve() ? succeeded('Đã phê duyệt phiên bản hiện tại.') : failed('Chưa xác nhận được phê duyệt. Hãy kiểm tra trạng thái của đề.'));
       case 'EXPORT': {
         if(intent.args.format==='json')return failed('Thầy cô muốn JSON bản đề học sinh hay đáp án giáo viên? Hãy chỉ rõ artifact cần tải.');
         const format = intent.args.format as 'pdf' | 'tex' | 'json';
-        if (!current?.package?.approved || current.artifactChanged || editor) return failed('Phiên bản hiện tại cần được phê duyệt trước khi tải tệp.');
+        if (editor) return failed('Hãy lưu hoặc đóng phần chỉnh sửa trước khi duyệt và tải phiên bản cần xuất.');
+        if (!current?.package?.approved || current.artifactChanged) return failed('Phiên bản hiện tại cần được phê duyệt trước khi tải tệp.');
         if (format === 'pdf' && (current.preview?.status !== 'ready' || current.preview.revision !== current.package.revision ||
             current.preview.contentHash !== current.package.contentHash)) return failed('Bản PDF của phiên bản hiện tại chưa sẵn sàng.');
         return prepare(`Tải tệp ${format.toUpperCase()} của phiên bản ${current.package.revision}.`, async () =>
@@ -1570,8 +1614,11 @@ export const App: React.FC = () => {
                       label: pendingActionMeta.label,
                       confirmLabel: pendingActionMeta.confirmLabel,
                       onConfirm: () => {
-                        void confirmPending()
-                          .then(effect => store.appendMessage(active.id, 'assistant', effect.text));
+                        const result = confirmPending();
+                        const controller = turn.current;
+                        void result.then(effect => {
+                          if (!controller?.signal.aborted) store.appendMessage(activeRef.current ?? active.id, 'assistant', effect.text);
+                        });
                       },
                       onCancel: () => {
                         setPendingConfirmation(null);
@@ -1796,7 +1843,10 @@ export const App: React.FC = () => {
                   progressMessage={isGenerating && active.progress?.statusMessage ? formatProgressStatus(active.progress.statusMessage) : undefined}
                   latestQuestionCount={prevQuestionCount}
                   viewMode={viewMode}
-                  onViewModeChange={setViewMode}
+                  onViewModeChange={view => {
+                    store.clearGenerationFollowUp(active.id, active.jobId ?? undefined);
+                    setViewMode(view);
+                  }}
                   examId={active.jobId || active.package?.examId}
                   revision={active.package?.revision}
                   contentHash={active.package?.contentHash}

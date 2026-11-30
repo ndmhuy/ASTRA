@@ -60,7 +60,8 @@ def fixtures():
                     "stableId": "P1-1",
                     "examRevision": 1,
                     "stem": "Câu hỏi tổng hợp.",
-                    "key": "A",
+                    "key": "B" if mode == "template" else "A",
+                    "explanation": "Lời giải của đề Sinh Học." if mode == "template" else "",
                     "choices": {"A": "A", "B": "B", "C": "C", "D": "D"},
                     "level": "NHAN_BIET",
                     "status": "VERIFIED",
@@ -88,7 +89,7 @@ def observe(base):
     writer = PdfWriter()
     writer.add_blank_page(width=595, height=842)
     writer.write(pdf)
-    forbidden = []
+    forbidden, approvals, downloads = [], [], []
 
     def fixture_route(route):
         request = route.request
@@ -106,11 +107,26 @@ def observe(base):
             workspace["revision"] += 1
             workspace["messages"] = request.post_data_json["messages"]
             route.fulfill(json={"revision": workspace["revision"]})
+        elif (
+            kind == "exams"
+            and item_id in packages
+            and suffix == "approve"
+            and request.method == "POST"
+        ):
+            approvals.append(item_id)
+            assert request.post_data_json["contentHash"] == HASH
+            packages[item_id]["approved"] = True
+            route.fulfill(json=packages[item_id])
         elif kind == "exams" and item_id in packages and request.method == "GET":
             if suffix == "preview.pdf":
                 route.fulfill(content_type="application/pdf", body=pdf.getvalue())
             elif suffix == "preview":
                 route.fulfill(json=packages[item_id]["preview"])
+            elif suffix == "export":
+                assert packages[item_id]["approved"]
+                assert url.query == "type=STUDENT_EXAM&format=pdf"
+                downloads.append(item_id)
+                route.fulfill(content_type="application/pdf", body=pdf.getvalue())
             else:
                 route.fulfill(json=packages[item_id])
         elif url.path == "/agent/turn" or kind == "exams":
@@ -169,9 +185,43 @@ def observe(base):
         send("Mở đề Sinh")
         expect(reply).to_contain_text("Có nhiều đề phù hợp")
         expect(current).to_have_attribute("title", older["title"])
+
+        send("Mở đề Vắng Mặt rồi xem đáp án câu 1 phần I")
+        expect(reply).to_contain_text("Còn 1 bước chưa thực hiện")
+        expect(current).to_have_attribute("title", older["title"])
+        expect(reply).not_to_contain_text("Đáp án đang lưu")
+        page.get_by_role("button", name=source["title"], exact=False).first.click()
+        send("Mở đề “Đề thi Sinh Học” rồi xem đáp án câu 1 phần I")
+        expect(reply).to_contain_text("2. Câu 1 (P1)")
+        expect(reply).to_contain_text("Đáp án đang lưu: B.")
+        expect(page.locator(".chat-message-row.is-user").last).to_contain_text(
+            "Mở đề “Đề thi Sinh Học” rồi xem đáp án câu 1 phần I"
+        )
+        send("Lời giải câu vừa xem")
+        expect(reply).to_contain_text("Lời giải của đề Sinh Học.")
+
+        send("Mở PDF rồi duyệt đề rồi xuất PDF")
+        expect(reply).to_contain_text("2. Phê duyệt phiên bản")
+        page.get_by_role("button", name="Đề thi", exact=True).click()
+        send("Xác nhận")
+        expect(reply).to_contain_text("Xác nhận đã hết hiệu lực hoặc đề đã thay đổi")
+        assert not approvals and not downloads
+
+        send("Mở đề “Đề đang mở” rồi mở PDF rồi duyệt đề rồi xuất PDF")
+        expect(current).to_have_attribute("title", source["title"])
+        expect(reply).to_contain_text("3. Phê duyệt phiên bản")
+        expect(frame).to_have_attribute("src", packages[source["jobId"]]["preview"]["pdfUrl"])
+        assert not approvals and not downloads
+        send("Xác nhận")
+        expect(reply).to_contain_text("3. Đã phê duyệt phiên bản")
+        expect(reply).to_contain_text("4. Tải tệp PDF")
+        assert approvals == [source["jobId"]] and not downloads
+        page.get_by_role("button", name="Xác nhận", exact=True).click()
+        expect(reply).to_contain_text("4. Đã yêu cầu trình duyệt tải tệp.")
+        assert downloads == [source["jobId"]]
         assert not forbidden, forbidden
         browser.close()
-    print("Chat/manual PDF review and exact, missing and ambiguous library titles passed.")
+    print("PDF review, saved exam targeting, and ordered approval/export passed.")
 
 
 def main():

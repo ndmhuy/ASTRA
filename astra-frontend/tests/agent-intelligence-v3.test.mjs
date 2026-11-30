@@ -342,9 +342,9 @@ test('all practice formats can be chosen in one turn or after a clarification', 
 });
 
 test('ordered local navigation retains each requested view', () => {
-  const local = understandLocal('Xem đề này rồi xem đáp án', context);
+  const local = understandLocal('Xem đề này rồi xem đáp án rồi xem đề này', context);
   assert.equal(local.kind, 'resolved');
   assert.deepEqual(planMeaning(local.frame).intents, [
-    {id:'SET_VIEW',args:{view:'paper'}},{id:'SET_VIEW',args:{view:'review'}},
+    {id:'SET_VIEW',args:{view:'paper'}},{id:'SET_VIEW',args:{view:'review'}},{id:'SET_VIEW',args:{view:'paper'}},
   ]);
 });
