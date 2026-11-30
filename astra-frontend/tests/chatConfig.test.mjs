@@ -4,6 +4,7 @@ import thptMath from '../../src/exam_baseline/resources/exam_formats/thpt_math_v
 import vact from '../../src/exam_baseline/resources/exam_formats/vact_v1.json' with { type: 'json' };
 import { buildParamsFromDraft, extractExamDraft, recomputeDraftStatus } from '../src/agent/chatConfig.ts';
 import { paramsForSpec, reduceSpec } from '../src/agent/examSpec.ts';
+import { planMeaning, SEMANTIC_VERSION } from '../src/agent/intelligence.ts';
 
 const thptGeo = {
   ...thptMath,
@@ -86,4 +87,44 @@ test('reduceSpec accumulates deduplicated requirements and paramsForSpec emits s
   assert.deepEqual(params.inputSpec.topics, ['Vùng kinh tế']);
   assert.deepEqual(params.inputSpec.requirements, ['Tránh câu quá dài', 'Ưu tiên câu có bảng số liệu']);
   assert.deepEqual(params.inputSpec.documents, docs);
+});
+
+test('planMeaning handles USE_DOCUMENT paired with intake goals and APPLICATION_GUIDANCE cleanly', () => {
+  const withGenerate = planMeaning({
+    schemaVersion: SEMANTIC_VERSION,
+    dialogueAct: 'REQUEST',
+    goals: [
+      { goal: 'USE_DOCUMENT', parameters: { name: 'Ma_tran_Toan_THPT_2026_Text.pdf' } },
+      { goal: 'REQUEST_GENERATION', parameters: { family: 'thpt', subject: 'Toán Học' } },
+    ],
+    constraints: [],
+  });
+  assert.equal(withGenerate.kind, 'intake');
+  assert.equal(withGenerate.start, true);
+  assert.equal(withGenerate.proposal.family, 'thpt');
+  assert.equal(withGenerate.proposal.subject, 'Toán Học');
+  assert.equal(withGenerate.proposal.sourcePreference, 'attachments');
+  assert.deepEqual(withGenerate.documents, [{ name: 'Ma_tran_Toan_THPT_2026_Text.pdf', exclusive: undefined }]);
+
+  const withPrepare = planMeaning({
+    schemaVersion: SEMANTIC_VERSION,
+    dialogueAct: 'REQUEST',
+    goals: [
+      { goal: 'USE_DOCUMENT', parameters: { name: 'matrix.csv', exclusive: true } },
+      { goal: 'PREPARE_EXAM', parameters: { family: 'thpt', subject: 'Hóa Học' } },
+    ],
+    constraints: [],
+  });
+  assert.equal(withPrepare.kind, 'intake');
+  assert.equal(withPrepare.start, false);
+  assert.equal(withPrepare.proposal.sourcePreference, 'attachments');
+
+  const guidance = planMeaning({
+    schemaVersion: SEMANTIC_VERSION,
+    dialogueAct: 'GUIDANCE',
+    goals: [{ goal: 'APPLICATION_GUIDANCE', parameters: {} }],
+    constraints: [],
+  });
+  assert.equal(guidance.kind, 'text');
+  assert.doesNotMatch(guidance.text, /Cần bổ sung thông tin cho/);
 });
