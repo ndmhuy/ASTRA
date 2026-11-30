@@ -28,7 +28,7 @@ async def prepare_thpt_plan(root: Path, payload: dict, provider: LLMProvider) ->
         )
     matrix = matrices[0] if matrices else None
     if matrix and Path(matrix.info.filename).suffix.lower() not in {".csv", ".docx", ".xlsx"}:
-        raise UiError("mas_matrix_format", "Hãy dùng ma trận CSV, DOCX hoặc XLSX.", 422)
+        raise UiError("mas_matrix_format", "Hãy đính kèm ma trận CSV hoặc DOCX.", 422)
 
     def as_file(document):
         return MasFile(filename=document.info.filename, data=original_document(root, document))
