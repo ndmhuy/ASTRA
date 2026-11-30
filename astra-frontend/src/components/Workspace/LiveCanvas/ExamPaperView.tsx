@@ -1,6 +1,13 @@
 import React, { useEffect, useId, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import { ArrowUp, CheckCircle2, Eye, FileText, ListChecks, LoaderCircle } from 'lucide-react';
-import type { ExamPackage, ExamPassage, ExamPreviewState, QuestionItem, VisualWarning } from '../../../types/exam';
+import type {
+  ExamPackage,
+  ExamPassage,
+  ExamPreviewState,
+  GenerationThinkingStep,
+  QuestionItem,
+  VisualWarning,
+} from '../../../types/exam';
 import {
   buildQuestionReviewSummary,
   formatQuestionLabel,
@@ -10,8 +17,9 @@ import {
 import { formatVisualWarning } from '../../../utils/userMessages.ts';
 import { CompassDivider, MathDraftingMotif } from '../../AtelierMotifs';
 import { MathRenderer } from '../../MathRenderer';
-import { QuestionCard } from './QuestionCard';
 import { CanvasExport, type CanvasExportFormat } from './CanvasExport';
+import { GenerationThinkingPanel } from './GenerationThinkingPanel';
+import { QuestionCard } from './QuestionCard';
 
 export type ExamCanvasViewMode = 'paper' | 'review' | 'pdf';
 
@@ -67,6 +75,8 @@ interface ExamPaperViewProps {
   } | null;
   isGenerating: boolean;
   progressMessage?: string;
+  progressStageName?: string;
+  thinkingSteps?: GenerationThinkingStep[];
   latestQuestionCount?: number;
   onEditQuestion?: (questionId: number) => void;
   onVerifyQuestion?: (questionId: number) => void;
@@ -101,6 +111,8 @@ export const ExamPaperView: React.FC<ExamPaperViewProps> = ({
   examMeta,
   isGenerating,
   progressMessage,
+  progressStageName,
+  thinkingSteps,
   latestQuestionCount = 0,
   onEditQuestion,
   onVerifyQuestion,
@@ -242,12 +254,18 @@ export const ExamPaperView: React.FC<ExamPaperViewProps> = ({
 
     if (isGenerating) {
       return (
-        <div className="pdf-preview-loading" role="status">
-          <div className="pdf-preview-loading-row">
+        <div className="pdf-preview-loading">
+          <div className="pdf-preview-loading-row" role="status">
             <LoaderCircle className="exam-status-spinner" size={16} aria-hidden="true" />
             <strong>{progressMessage || 'Đang soạn câu hỏi…'}</strong>
           </div>
           <p>Bản xem trước PDF sẽ được tạo tự động sau khi quá trình soạn câu hỏi hoàn tất.</p>
+          <GenerationThinkingPanel
+            isGenerating={isGenerating}
+            steps={thinkingSteps}
+            progressMessage={progressMessage}
+            stageName={progressStageName}
+          />
         </div>
       );
     }
@@ -617,10 +635,12 @@ export const ExamPaperView: React.FC<ExamPaperViewProps> = ({
             );
           })}
           {isGenerating && (
-            <p className="paper-progress" role="status">
-              <LoaderCircle className="exam-status-spinner" size={14} aria-hidden="true" />
-              <span>{progressMessage ? `${progressMessage}…` : 'Đang soạn câu hỏi tiếp theo…'}</span>
-            </p>
+            <GenerationThinkingPanel
+              isGenerating={isGenerating}
+              steps={thinkingSteps}
+              progressMessage={progressMessage}
+              stageName={progressStageName}
+            />
           )}
           {questions.length > 0 && !isGenerating && <footer className="paper-end">— Hết —</footer>}
         </article>
