@@ -175,9 +175,24 @@ export interface WebResearchResult {
   searchMode: 'live_web' | 'offline_fallback';
 }
 
+export interface ExamInputDocumentRef {
+  id: string;
+  kind: 'sample_exam' | 'matrix' | 'supplementary';
+}
+
+export interface ExamInputSpec {
+  schemaVersion: 'exam-input-spec-v1';
+  topics: string[];
+  difficulty?: string;
+  requirements: string[];
+  sourcePreference?: 'attachments' | 'web' | 'default' | 'no_web';
+  documents: ExamInputDocumentRef[];
+}
+
 export interface ExamRequestParams {
   subject: Subject; grade: number; examType: ExamType; durationMinutes: number;
   itemCount: number; prompt: string; uploadedFiles: string[];
+  inputSpec?: ExamInputSpec;
   formatId?: string; formatVersion?: string; clientRequestId?: string;
   adjacentTopicId?: string;
   webSources?: WebSearchSource[];

@@ -1,4 +1,4 @@
-import type { ExamFormat, ExamRequestParams } from '../types/exam.ts';
+import type { ExamFormat, ExamInputDocumentRef, ExamInputSpec, ExamRequestParams } from '../types/exam.ts';
 import type { Intake } from './intake.ts';
 import { presetParams } from './intake.ts';
 import { fold } from './recipes.ts';
@@ -211,17 +211,50 @@ export function buildCustomPrompt(
   return lines.join('\n');
 }
 
+function splitList(raw: string): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of raw.split(/[,;\n]+/)) {
+    const clean = part.trim();
+    const key = fold(clean);
+    if (clean && !seen.has(key)) {
+      seen.add(key);
+      out.push(clean);
+    }
+  }
+  return out;
+}
+
 export function buildParamsFromDraft(
   draft: ChatConfigDraft,
   formats: ExamFormat[],
   uploadedFileIds: string[],
+  options?: {
+    sourcePreference?: ExamInputSpec['sourcePreference'];
+    documents?: ExamInputDocumentRef[];
+  },
 ): ExamRequestParams | null {
   const format = formats.find(f => f.id === draft.formatId && f.available);
   if (!format) return null;
   const base = presetParams(format);
+  const topics = splitList(draft.topic);
+  const requirements = draft.extraNotes
+    .split(/\n+/)
+    .map(item => item.trim())
+    .filter(Boolean);
+  const documents = options?.documents ?? [];
+  const inputSpec: ExamInputSpec = {
+    schemaVersion: 'exam-input-spec-v1',
+    topics,
+    ...(draft.difficulty.trim() ? { difficulty: draft.difficulty.trim() } : {}),
+    requirements,
+    sourcePreference: options?.sourcePreference ?? 'default',
+    documents,
+  };
   return {
     ...base,
     prompt: buildCustomPrompt(format, draft.topic, draft.difficulty, draft.extraNotes),
     uploadedFiles: uploadedFileIds,
+    inputSpec,
   };
 }

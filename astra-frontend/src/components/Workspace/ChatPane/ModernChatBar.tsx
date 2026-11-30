@@ -1,7 +1,8 @@
-import { getActiveUploads, subscribeUploads } from '../../../services/inputDocuments';
+import { getActiveUploads, subscribeUploads, uploadDocument } from '../../../services/inputDocuments';
 import React, { useSyncExternalStore, useState, useRef, useCallback, useEffect, useId } from 'react';
 import { Globe, ArrowUp, Paperclip, SlidersHorizontal, X } from 'lucide-react';
 
+import { maxChatCharacters } from '../../../agent/inputPolicy';
 import { DocumentAttachments } from '../../DocumentAttachments';
 import type { InputDocument, InputDocumentsUpdate } from '../../../services/inputDocuments';
 
@@ -34,6 +35,7 @@ export const ModernChatBar: React.FC<ModernChatBarProps> = ({
   const attachedFiles = documents ?? localDocuments;
   const setAttachedFiles = (value: InputDocumentsUpdate) => { setLocalDocuments(value); onDocumentsChange?.(value); };
   const [localUploading, setUploading] = useState(false);
+  const [convertError, setConvertError] = useState('');
   const activeUploads = useSyncExternalStore(subscribeUploads, getActiveUploads);
   const uploading = localUploading || activeUploads > 0;
   const textareaRef = useRef<HTMLTextAreaElement>(null);
@@ -72,8 +74,27 @@ export const ModernChatBar: React.FC<ModernChatBarProps> = ({
   }, [optionsOpen]);
 
   const handleChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    setConvertError('');
     setText(e.target.value);
     adjustHeight();
+  };
+
+  const handleAttachLongText = async () => {
+    const raw = text.trim();
+    if (!raw || disabled || uploading) return;
+    setConvertError('');
+    try {
+      const file = new File([raw], 'yeu-cau-dinh-kem.txt', { type: 'text/plain;charset=utf-8' });
+      const saved = await uploadDocument(file, 'supplementary');
+      setAttachedFiles(current => (current.some(item => item.id === saved.id) ? current : [...current, saved]));
+      setText('');
+      if (compact) setAttachmentsOpen(true);
+      if (textareaRef.current) {
+        textareaRef.current.style.height = 'auto';
+      }
+    } catch (failure) {
+      setConvertError(failure instanceof Error ? failure.message : 'Không đính kèm được nội dung dài thành tệp .txt.');
+    }
   };
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
@@ -95,6 +116,8 @@ export const ModernChatBar: React.FC<ModernChatBarProps> = ({
     }
   };
 
+  const charCount = [...text].length;
+  const overChatLimit = charCount > maxChatCharacters;
   const canSend = (Boolean(text.trim()) || attachedFiles.length > 0) && !disabled && !uploading;
   const showAttachStrip = !compact || attachmentsOpen || attachedFiles.length > 0;
 
@@ -125,6 +148,28 @@ export const ModernChatBar: React.FC<ModernChatBarProps> = ({
           placeholder="Mô tả yêu cầu cho đề thi thầy cô muốn soạn..."
           rows={1}
         />
+
+        {(overChatLimit || convertError) && (
+          <div className="composer-long-paste" role="status">
+            {overChatLimit && (
+              <>
+                <span>
+                  Nội dung đang dài ({charCount.toLocaleString('vi-VN')}/{maxChatCharacters.toLocaleString('vi-VN')} ký tự). Nên đính kèm thành tệp .txt để AI đọc đủ tài liệu.
+                </span>
+                <button
+                  type="button"
+                  className="composer-long-paste-btn"
+                  disabled={disabled || uploading}
+                  onClick={() => { void handleAttachLongText(); }}
+                >
+                  <Paperclip size={13} aria-hidden="true" />
+                  <span>Đính kèm thành tệp .txt</span>
+                </button>
+              </>
+            )}
+            {convertError && <span className="composer-long-paste-error" role="alert">{convertError}</span>}
+          </div>
+        )}
 
         <div className="composer-toolbar">
           {compact && (

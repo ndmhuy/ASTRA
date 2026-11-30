@@ -4,6 +4,7 @@ export type DocumentKind = 'sample_exam' | 'matrix' | 'supplementary';
 export interface InputDocument {
   schema_version: 'input-document-v1'; id: string; filename: string; kind: DocumentKind;
   size: number; sha256: string; characters: number; preview: string;
+  warnings?: string[];
 }
 export type InputDocumentsUpdate = InputDocument[] | ((documents: InputDocument[]) => InputDocument[]);
 
@@ -58,4 +59,16 @@ export async function uploadDocument(file: File, kind: DocumentKind, signal?: Ab
       { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file, signal },
     );
   } finally { uploadActivity(-1); }
+}
+
+export async function updateDocumentKind(id: string, kind: DocumentKind, signal?: AbortSignal) {
+  return documentRequest<InputDocument>(
+    `/api/input-documents/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind }),
+      signal,
+    },
+  );
 }

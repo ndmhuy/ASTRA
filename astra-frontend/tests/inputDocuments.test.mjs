@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { validateDocument, uploadDocument, getActiveUploads } from '../src/services/inputDocuments.ts';
+import { validateDocument, uploadDocument, updateDocumentKind, getActiveUploads } from '../src/services/inputDocuments.ts';
 import { fastRoute } from '../src/agent/recipes.ts';
 import { ExamSessions } from '../src/state/examSessions.ts';
 
@@ -75,4 +75,17 @@ test('generation stays blocked until every concurrent upload settles', async t =
   pending[0](Response.json({ id: 'first' }, { status: 201 }));
   await first;
   assert.equal(getActiveUploads(), 0);
+});
+
+test('updateDocumentKind sends PATCH /api/input-documents/:id with selected kind', async t => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  globalThis.fetch = async (url, init) => {
+    assert.equal(new URL(url, 'http://localhost').pathname, '/api/input-documents/doc-123');
+    assert.equal(init.method, 'PATCH');
+    assert.deepEqual(JSON.parse(init.body), { kind: 'matrix' });
+    return Response.json({ id: 'doc-123', kind: 'matrix', warnings: [] }, { status: 200 });
+  };
+  const updated = await updateDocumentKind('doc-123', 'matrix');
+  assert.equal(updated.kind, 'matrix');
 });

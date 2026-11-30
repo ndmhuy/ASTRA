@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import thptMath from '../../src/exam_baseline/resources/exam_formats/thpt_math_v1.json' with { type: 'json' };
 import vact from '../../src/exam_baseline/resources/exam_formats/vact_v1.json' with { type: 'json' };
 import { buildParamsFromDraft, extractExamDraft, recomputeDraftStatus } from '../src/agent/chatConfig.ts';
+import { paramsForSpec, reduceSpec } from '../src/agent/examSpec.ts';
 
 const thptGeo = {
   ...thptMath,
@@ -63,4 +64,26 @@ test('extractExamDraft flags missing subject while still noting fixed preset lim
   assert.equal(updated.needsClarification.length, 0);
   assert.equal(updated.hasMismatch, true);
   assert.match(updated.applied.join(' '), /Tích phân/);
+});
+
+test('reduceSpec accumulates deduplicated requirements and paramsForSpec emits structured inputSpec', () => {
+  const first = reduceSpec(undefined, { subject: 'Địa Lý', topic: 'Vùng kinh tế', requirements: 'Tránh câu quá dài' }, formats);
+  const second = reduceSpec(first, { requirements: 'Ưu tiên câu có bảng số liệu' }, formats);
+  const third = reduceSpec(second, { requirements: 'tránh câu quá dài' }, formats);
+  assert.equal(third.requirements, 'Tránh câu quá dài\nƯu tiên câu có bảng số liệu');
+
+  const cleared = reduceSpec(third, { clear: 'requirements' }, formats);
+  assert.equal(cleared.requirements, undefined);
+
+  const docs = [
+    { id: 'doc-1', kind: 'matrix' },
+    { id: 'doc-2', kind: 'sample_exam' },
+  ];
+  const { params } = paramsForSpec(third, formats, docs);
+  assert.ok(params);
+  assert.ok(params.inputSpec);
+  assert.equal(params.inputSpec.schemaVersion, 'exam-input-spec-v1');
+  assert.deepEqual(params.inputSpec.topics, ['Vùng kinh tế']);
+  assert.deepEqual(params.inputSpec.requirements, ['Tránh câu quá dài', 'Ưu tiên câu có bảng số liệu']);
+  assert.deepEqual(params.inputSpec.documents, docs);
 });

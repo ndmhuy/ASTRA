@@ -1609,6 +1609,7 @@ export const App: React.FC = () => {
                   <ChatConfigCard
                     draft={chatDrafts[active.id]}
                     formats={catalogFormats}
+                    documents={active.inputDocuments ?? []}
                     disabled={chatPending || isGenerating}
                     pendingAction={pendingActionMeta?.workspaceId === active.id && pending.current?.workspaceId === active.id ? {
                       label: pendingActionMeta.label,
