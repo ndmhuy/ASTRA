@@ -1,12 +1,13 @@
 import React, { useState, useEffect, useSyncExternalStore, useCallback, useLayoutEffect, useMemo, useRef } from 'react';
 import { flushSync } from 'react-dom';
-import { meaningful, recentQuestion, redact, retrievedContext, searchSessions } from './agent/memory';
+import { matchLibraryTitles, meaningful, recentQuestion, redact, retrievedContext, searchSessions } from './agent/memory';
 import { interpretationUnavailable, interpret, researchAdjacentTopic } from './agent/client';
 import { admit, execute, fastRoute, fold, type Effect, type Runtime } from './agent/recipes';
 import { displayNumber, failure, inspectQuestion, previewText, resolveQuestion, sectionId, statusText, success } from './agent/examActions';
 import type { Intent } from './agent/contracts';
 import { activeGeneration, generationTarget, generationReceipt, generationJob, restingGeneration } from './agent/lifecycle';
-import { workspaceDescription, workspaceContextFacts } from './agent/workspaceFacts';
+import { libraryTitle, workspaceDescription, workspaceContextFacts } from './agent/workspaceFacts';
+import { opensExamLibrary } from './agent/quickRead';
 import { readLiveState, liveStatusText } from './agent/liveState';
 import { chatSupport } from './agent/chatSituations';
 import { needsConnectionState, needsGenerationState, supportReply } from './agent/supportReply';
@@ -96,7 +97,6 @@ export const App: React.FC = () => {
   const editorBusy = useRef(new Set<string>());
   const questionRuns = useRef(new Map<string, QuestionRun>());
   const [questionProgress, setQuestionProgress] = useState<Record<string, QuestionRun | undefined>>({});
-  const [agentOpenedPdf, setAgentOpenedPdf] = useState(false);
   const presetDialog = useRef<HTMLDivElement>(null);
   const activeRef = useRef<string | null>(null);
   const runtimeRef = useRef<Runtime | null>(null);
@@ -171,7 +171,6 @@ export const App: React.FC = () => {
       if (!view) continue;
       const available = queued.views.map(item => examViewLabel[item]).join(', ');
       if (activeId === id && !editor && !showQuickModal) {
-        setAgentOpenedPdf(view === 'pdf');
         setViewMode(view);
         store.appendMessage(id, 'assistant', 'Đề đã soạn xong. Bạn có thể xem ' + available + '. Mình đã mở ' + examViewLabel[view] + '.');
       } else {
@@ -250,7 +249,7 @@ export const App: React.FC = () => {
   }, [store, screen, activeId]);
   useEffect(() => () => { if (transitionTimer.current) clearTimeout(transitionTimer.current); }, []);
   const cancelTransition = () => { composerOrigin.current = null; if (transitionTimer.current) clearTimeout(transitionTimer.current); setLeavingStart(false); setRevealingWorkspace(false); };
-  const openSession = (id: string) => { cancelTransition(); setAgentOpenedPdf(false); setViewMode('paper'); setActiveId(id); setScreen('workspace'); };
+  const openSession = (id: string) => { cancelTransition(); setViewMode('paper'); setActiveId(id); setScreen('workspace'); };
   const openManually = (id: string) => { cancelTurn(); setAgentSelection(undefined); setShowQuickModal(false); setConfigureId(null); setConfigureFormatId(undefined); setEditor(null); openSession(id); };
   const newExam = () => { cancelTurn(); cancelTransition(); setActiveId(null); setConfigureId(null); setConfigureFormatId(undefined); setLandingDraft(''); setLandingDocuments([]); setAgentSelection(undefined); setShowQuickModal(false); setScreen('start'); };
   const revealSession = (id: string) => {
@@ -258,7 +257,7 @@ export const App: React.FC = () => {
     composerOrigin.current = document.querySelector('.integrated-start .composer-box')?.getBoundingClientRect() || null;
     setLeavingStart(true);
     transitionTimer.current = setTimeout(() => {
-      setActiveId(id); setAgentOpenedPdf(false); setViewMode('paper'); setScreen('workspace'); setLeavingStart(false); setRevealingWorkspace(true);
+      setActiveId(id); setViewMode('paper'); setScreen('workspace'); setLeavingStart(false); setRevealingWorkspace(true);
       transitionTimer.current = setTimeout(() => setRevealingWorkspace(false), 420);
     }, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 180);
   };
@@ -758,9 +757,8 @@ export const App: React.FC = () => {
     }
   };
   const handlePreviewOpened = useCallback(() => {
-    if (activeId && !agentOpenedPdf) store.markPreviewOpened(activeId);
-  }, [store, activeId, agentOpenedPdf]);
-  const openPdfManually = () => { setAgentOpenedPdf(false); setViewMode('pdf'); };
+    if (activeId) store.markPreviewOpened(activeId);
+  }, [store, activeId]);
   const handleRetryPreview = useCallback(() => {
     if (activeId) void store.requestPreview(activeId, true);
   }, [store, activeId]);
@@ -855,7 +853,7 @@ export const App: React.FC = () => {
       agentSelection?.id, agentSelection?.formats.find(format => format.id === agentSelection?.id)?.version,
       current?.intake, current?.notes, current?.progress?.executionVersion, current?.inputDocuments?.map(doc=>[doc.id,doc.sha256]),
       current?.conversation?.questionReference,
-      store.getSnapshot().map(item => [item.id, item.title])]);
+      store.getSnapshot().map(item => [item.id, item.title, libraryTitle(item)])]);
   };
   const dispatch = (intent: Intent, expected?: string, message = '', messageId = '', resolved?: Intake): Effect | Promise<Effect> => {
     const failed = failure;
@@ -1083,24 +1081,26 @@ export const App: React.FC = () => {
       }
       case 'OPEN_SESSION': {
         const title = typeof intent.args.title === 'string' ? fold(intent.args.title) : '';
-        if (/^(nay|do|kia)$/.test(title)) return failed('Thầy cô hãy ghi tên của đề muốn mở.');
+        if (/^(nay|do|kia|cu|da luu)$/.test(title) || (title && !fold(message).includes(title))) {
+          return failed('Thầy cô hãy ghi tên của đề muốn mở trong tủ đề.');
+        }
         if (!title && !/\b(vua tao|vua roi|gan nhat|gan day nhat|moi nhat|hom nay|luc nay|hoi nay|recent|latest)\b/.test(fold(message))) {
           return failed('Thầy cô muốn mở đề nào trong tủ đề?');
         }
         const eligible = store.getSnapshot().filter(item => title || item.id !== current?.id || item.jobId ||
           item.messages.filter(entry => entry.role === 'user').length > 1);
-        const matches = title ? searchSessions(eligible, title)
+        const matches = title ? matchLibraryTitles(eligible, title)
           : eligible.slice().sort((a, b) => b.createdAt.localeCompare(a.createdAt));
         const target = matches[0];
-        if (!target) return failed('Chưa tìm thấy đề phù hợp trong tủ đề trên trình duyệt này.');
+        if (!target) return failed('Chưa tìm thấy đề phù hợp trong tủ đề. Hãy nhắn đúng tên đang hiển thị.');
         if (matches.length > 1 && (title || matches[1].createdAt === target.createdAt)) {
           return failed('Có nhiều đề phù hợp. Thầy cô hãy chọn đúng đề trong tủ đề.');
         }
-        flushSync(() => { setShowQuickModal(false); setConfigureId(null); setEditor(null); openSession(target.id); });
+        flushSync(() => { setAgentSelection(undefined); setShowQuickModal(false); setConfigureId(null); setConfigureFormatId(undefined); setEditor(null); openSession(target.id); });
         return (async()=>{
           if(target.jobId && target.status==='complete')await store.refresh(target.id);
           if(!validTurn()||activeRef.current!==target.id)return failed('Đề đích đã thay đổi.');
-          return {...succeeded(`Đã mở “${target.title}”.`),expectedAfter:runtimeRef.current!.binding()};
+          return {...succeeded(`Đã mở “${libraryTitle(target)}”.`),expectedAfter:runtimeRef.current!.binding()};
         })();
       }
       case 'SET_SIDEBAR':
@@ -1113,8 +1113,12 @@ export const App: React.FC = () => {
         return succeeded('Đã đóng phần cấu hình.');
       case 'LIST_SESSIONS': {
         const title = typeof intent.args.title === 'string' ? fold(intent.args.title) : '';
-        const matches = (title ? searchSessions(store.getSnapshot(), title) : store.getSnapshot()).slice(0, 8);
-        return succeeded(matches.length ? matches.map(item => `• ${item.title}`).join('\n') : 'Chưa có đề phù hợp trong tủ đề.');
+        const all = store.getSnapshot();
+        const matches = (title ? searchSessions(all, title, messageId) : all).slice(0, 8);
+        const result = succeeded(matches.length ? matches.map(item => `• ${libraryTitle(item)}`).join('\n') : 'Chưa có đề phù hợp trong tủ đề.');
+        if (!opensExamLibrary(message)) return result;
+        flushSync(() => setControlsCollapsed(false));
+        return {...result, expectedAfter:runtimeRef.current!.binding()};
       }
       case 'RENAME': {
         const title = String(intent.args.title);
@@ -1326,7 +1330,7 @@ export const App: React.FC = () => {
       case 'SET_VIEW': {
         if (!current?.package || editor || showQuickModal) return failed('Cần đề đã tạo xong và đóng hộp thoại trước khi đổi chế độ xem.');
         const view = intent.args.view as ExamCanvasViewMode;
-        flushSync(() => { setAgentOpenedPdf(view === 'pdf'); setViewMode(view); });
+        flushSync(() => setViewMode(view));
         return succeeded(view === 'pdf' ? previewText(current) : view === 'review' ? 'Đã mở chế độ xem đáp án.' : 'Đã mở đề thi.');
       }
       case 'FOCUS_SECTION': {
@@ -1479,7 +1483,7 @@ export const App: React.FC = () => {
         });
       }
       case 'APPROVE':
-        if (!current || editor || !store.canApprove(current.id)) return failed('Thầy cô hãy tự mở và kiểm tra PDF của phiên bản hiện tại trước khi phê duyệt.');
+        if (!current || editor || !store.canApprove(current.id)) return failed('Thầy cô hãy mở và kiểm tra PDF của phiên bản hiện tại trước khi phê duyệt.');
         return prepare(`Phê duyệt phiên bản ${current.package?.revision}. Hãy xác nhận sau khi đã xem kỹ PDF và các cảnh báo.`, async () =>
           await approve() ? succeeded('Đã phê duyệt phiên bản hiện tại.') : failed('Chưa xác nhận được phê duyệt. Hãy kiểm tra trạng thái của đề.'));
       case 'EXPORT': {
@@ -1775,7 +1779,7 @@ export const App: React.FC = () => {
                     showApprove={active.status === 'complete' && !active.package?.approved && !active.artifactChanged}
                     canApprove={store.canApprove(active.id)}
                     approving={approving}
-                    onOpenPdfPreview={openPdfManually}
+                    onOpenPdfPreview={() => setViewMode('pdf')}
                     onApprove={() => { void approve(); }}
                     onShowHistory={canOpenHistory ? () => setHistorySession(active.id) : undefined}
                     onUndoRegeneration={latestUndo ? () => void undoRecordedChange(latestUndo)
@@ -1792,7 +1796,7 @@ export const App: React.FC = () => {
                   progressMessage={isGenerating && active.progress?.statusMessage ? formatProgressStatus(active.progress.statusMessage) : undefined}
                   latestQuestionCount={prevQuestionCount}
                   viewMode={viewMode}
-                  onViewModeChange={mode => { setAgentOpenedPdf(false); setViewMode(mode); }}
+                  onViewModeChange={setViewMode}
                   examId={active.jobId || active.package?.examId}
                   revision={active.package?.revision}
                   contentHash={active.package?.contentHash}
