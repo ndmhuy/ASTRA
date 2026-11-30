@@ -1,0 +1,7 @@
+{
+  "changePattern": "\\b(?:(?:bo|xoa|loai bo|them|doi|thay|gop|tach|khong co) (?:het |ca |dang cau )?(?:phan (?:[1-9]|i{1,3}|thu (?:nhat|hai|ba))|p[1-9]|cau truc|dinh dang|format|tu luan|dung sai|tra loi ngan)\\b|(?:phan [123]|phan i{1,3}) (?:chi |co |gom |con |thanh )+\\d+\\s*cau\\b)",
+  "typePattern": "\\b(?:chi|toan bo) (?:co |dung |gom |la |lam )?(?:cau )?(trac nghiem|tu luan|dung sai|tra loi ngan)\\b",
+  "types": {"trac nghiem": "mcq", "tu luan": "written", "dung sai": "true_false", "tra loi ngan": "short_answer"},
+  "countPattern": "(?:^|\\b(?:so cau|tong(?: cong)?|de (?:co|gom|chi co|chi gom)|chi (?:can|co|gom))\\s+)(\\d+)\\s*cau\\b",
+  "minutesPattern": "(?:^|\\b(?:thoi luong|thoi gian|lam bai|trong)\\s+)(\\d+)\\s*phut\\b"
+}

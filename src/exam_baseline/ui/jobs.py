@@ -74,7 +74,7 @@ from exam_baseline.ui.demo import regenerate_demo_question, run_demo_job
 from exam_baseline.ui.errors import UiError
 from exam_baseline.ui.exam_source import SOURCE_NAME
 from exam_baseline.ui.generation_state import POLICY, GenerationState
-from exam_baseline.ui.mas_planning import prepare_thpt_plan
+from exam_baseline.ui.mas_planning import prepare_thpt_plan, validate_confirmed_intake
 from exam_baseline.ui.preview import PreviewService
 from exam_baseline.ui.storage import ACTIVE_GENERATION, EXAM_VERSION_FIELDS, JobStore
 from exam_baseline.ui.student_export import export_student_document
@@ -651,7 +651,10 @@ class JobManager:
         *,
         prepare_with_mas: bool = False,
     ):
-        confirmed = payload.model_dump()
+        has_confirmation = getattr(payload, "confirmed", None) is True
+        if prepare_with_mas != has_confirmation:
+            raise UiError("mas_confirmation_required", "Hãy xem lại và xác nhận yêu cầu THPT.", 422)
+        confirmed = payload.model_dump(exclude=set() if has_confirmation else {"confirmed"})
         if prepare_with_mas:
             if not isinstance(payload, (GenerateRequest, SubjectGenerateRequest)):
                 raise UiError("mas_unsupported_format", "Lập kế hoạch MAS hỗ trợ mẫu THPT.", 422)
@@ -663,6 +666,7 @@ class JobManager:
                     "Hãy chọn ma trận đính kèm để MAS sử dụng cho mẫu THPT.",
                     422,
                 )
+            validate_confirmed_intake(confirmed)
             confirmed["prepareWithMas"] = True
             # Preserve the confirmed attachments; resolve the fixed frame before MAS.
             request, matrix = await asyncio.to_thread(
