@@ -37,6 +37,20 @@ test('guide questions return instructions and never submit a request', () => {
   assert.equal(planMeaning(meaning('REQUEST_GENERATION', {}, 'GUIDANCE')).kind, 'text');
 });
 
+test('general usage explains both ways to start and what to do after generation', () => {
+  const result = understandLocal('Hướng dẫn sử dụng', { formats: [] });
+  assert.equal(result.kind, 'resolved');
+  assert.deepEqual(planMeaning(result.frame), planMeaning(meaning('CAPABILITY_INQUIRY', { helpTopic: 'usage' }, 'GUIDANCE')));
+  const reply = startGuide('usage', []);
+  assert.match(reply.text, /Soạn từ mẫu.*THPT.*V-ACT.*Tạo đề thi/);
+  assert.match(reply.text, /Soạn chi tiết.*Luyện SAT Math 10 câu 20 phút.*xác nhận/);
+  assert.match(reply.text, /Khi đề đã xong.*Xem đáp án.*Mở PDF để duyệt.*duyệt trước khi tải đề/);
+  assert.equal(reply.progress, undefined);
+  const practice = planMeaning(understandLocal('Luyện SAT Math 10 câu 20 phút', { formats }).frame);
+  assert.equal(practice.kind, 'practice');
+  assert.deepEqual(practice.parameters, { topic: 'SAT Math', count: 10, minutes: 20 });
+});
+
 test('step-by-step guide offers available templates and waits for explicit progress', () => {
   const live = formats.filter(format => format.available);
   const guide = startGuide('create', live);

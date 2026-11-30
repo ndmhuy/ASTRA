@@ -64,5 +64,5 @@ export function quickRead(text: string): Reading | undefined {
 
 /** Current product overview, also used when the interpreter detects a general help question. */
 export function productOverview(): string {
-  return 'ASTRA giúp bạn soạn đề theo mẫu, xem và chỉnh câu hỏi hoặc đáp án, rồi duyệt và xuất đề. Bạn có thể đính kèm tài liệu và theo dõi, tạm dừng hoặc tiếp tục lượt soạn.';
+  return 'ASTRA giúp bạn soạn đề thi tốt nghiệp THPT theo môn, đề Đánh giá năng lực V-ACT và bài kiểm tra theo yêu cầu. Bạn nhận được đề cho học sinh và đáp án kèm lời giải cho giáo viên để kiểm tra, duyệt và xuất đề.';
 }
