@@ -8,6 +8,7 @@ from hashlib import sha256
 from pathlib import Path
 
 VERSION = 1
+_IS_WINDOWS = os.name == "nt"
 
 
 class CheckpointError(ValueError):
@@ -39,7 +40,7 @@ def atomic_json(path: Path, value) -> None:
                 temporary = None
                 break
             except PermissionError:
-                if os.name != "nt" or attempt == 5:
+                if not _IS_WINDOWS or attempt == 5:
                     raise
                 time.sleep(0.02 * (attempt + 1))
     finally:

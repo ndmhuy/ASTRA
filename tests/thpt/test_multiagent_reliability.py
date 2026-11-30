@@ -313,7 +313,7 @@ def test_atomic_json_retries_transient_windows_permission_error(tmp_path, monkey
         return real_replace(src, dst)
 
     monkeypatch.setattr(os, "replace", flaky_replace)
-    monkeypatch.setattr(os, "name", "nt")
+    monkeypatch.setattr(checkpoints, "_IS_WINDOWS", True)
     target = tmp_path / "result.json"
     checkpoints.atomic_json(target, {"ok": True})
     assert attempts == 3
