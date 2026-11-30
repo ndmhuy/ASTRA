@@ -1841,6 +1841,8 @@ export const App: React.FC = () => {
                   examMeta={examMeta}
                   isGenerating={isGenerating}
                   progressMessage={isGenerating && active.progress?.statusMessage ? formatProgressStatus(active.progress.statusMessage) : undefined}
+                  progressStageName={isGenerating ? active.progress?.stageName : undefined}
+                  thinkingSteps={isGenerating ? active.progress?.thinking : undefined}
                   latestQuestionCount={prevQuestionCount}
                   viewMode={viewMode}
                   onViewModeChange={view => {
