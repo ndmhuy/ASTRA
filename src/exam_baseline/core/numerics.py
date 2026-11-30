@@ -5,6 +5,7 @@ import json
 import re
 from fractions import Fraction
 from importlib.resources import files
+from math import isqrt
 
 from pydantic import Field, model_validator
 
@@ -40,6 +41,15 @@ def bounded(value):
     return value
 
 
+def exact_sqrt(value):
+    if value < 0:
+        raise ValueError("Negative square root is outside exact rational arithmetic")
+    numerator, denominator = isqrt(value.numerator), isqrt(value.denominator)
+    if numerator**2 != value.numerator or denominator**2 != value.denominator:
+        raise ValueError("Irrational square root needs symbolic proof; never approximate it")
+    return Fraction(numerator, denominator)
+
+
 def evaluate(expression, values):
     if len(expression) > LIMITS["expression_characters"]:
         raise ValueError("Calculation expression too long")
@@ -68,6 +78,15 @@ def evaluate(expression, values):
             return exact_number(ast.get_source_segment(expression, node))
         if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.USub, ast.UAdd)):
             return -visit(node.operand) if isinstance(node.op, ast.USub) else visit(node.operand)
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id in POLICY["expression_syntax"]["exact_functions"]
+            and len(node.args) == 1
+            and not node.keywords
+        ):
+            value = visit(node.args[0])
+            return abs(value) if node.func.id == "abs" else exact_sqrt(value)
         if isinstance(node, ast.BinOp):
             left, right = visit(node.left), visit(node.right)
             if isinstance(node.op, ast.Add):
@@ -80,6 +99,8 @@ def evaluate(expression, values):
                 if not right:
                     raise ValueError("Division by zero")
                 result = left / right
+            elif isinstance(node.op, ast.Pow) and right == Fraction(1, 2):
+                result = exact_sqrt(left)
             elif isinstance(node.op, ast.Pow) and right.denominator == 1:
                 if abs(right) > LIMITS["power"] or (not left and right < 0):
                     raise ValueError("Unsupported exact power")
@@ -168,7 +189,14 @@ def verify_final(calculation: Calculation, stem: str, answer: str) -> None:
     exact = calculation.exact()
     places = rounding_places(stem)
     result = finalize(exact, places)
-    if exact_number(answer.replace(",", ".")) != exact_number(result.replace(",", ".")):
+    try:
+        provided = exact_number(answer.replace(",", "."))
+    except ValueError as exc:
+        raise ValueError(
+            "P3 answer must contain only the final number, e.g. 27,27; put units such as % "
+            "in reasoning, not answer. Preserve the exact calculation and requested quantity."
+        ) from exc
+    if provided != exact_number(result.replace(",", ".")):
         raise ValueError(
             "Answer differs from exact calculation rounded only at the final step: "
             f"answer={answer!r}, exact final value={exact}, required answer={result!r}, "
