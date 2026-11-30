@@ -257,7 +257,7 @@ def evaluate(expression, values):
         if (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Name)
-            and node.func.id in {"abs", "sqrt"}
+            and node.func.id in POLICY["expression_syntax"]["exact_functions"]
             and len(node.args) == 1
             and not node.keywords
         ):
@@ -385,8 +385,9 @@ def verify_final(calculation: Calculation, stem: str, answer: str) -> None:
     cleaned = answer.strip()
     if not re.fullmatch(NUMERIC_ANSWER_PATTERN, cleaned):
         raise ValueError(
-            f"P3 answer {answer!r} must be a bare numeric string using a decimal comma with "
-            f"no units or '%' sign (required answer={result!r})."
+            f"P3 answer {answer!r} must contain only the final number using a decimal comma with "
+            f"no units or '%' sign (required answer={result!r}). Put units in reasoning, not "
+            "answer. Preserve the exact calculation and requested quantity."
         )
     if exact_number(cleaned.replace(",", ".")) != exact_number(result.replace(",", ".")):
         raise ValueError(

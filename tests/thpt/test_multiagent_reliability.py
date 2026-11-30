@@ -204,8 +204,8 @@ def test_p2_discriminated_checks_suppress_polynomial_error_noise():
     assert "Division by zero" in errors[0]["msg"]
 
     bad_method = p2_solve_fixture("P2-1")
-    bad_method["statement_solutions"][0]["method"] = "Có hai nghiệm, không phải đúng một nghiệm."
-    with pytest.raises(ValidationError, match="'đúng'"):
+    bad_method["statement_solutions"][0]["method"] = "Suy ra khẳng định là đúng."
+    with pytest.raises(ValidationError, match="'khẳng định là đúng'"):
         P2Solution.model_validate(bad_method)
 
 
@@ -342,7 +342,7 @@ def test_p2_multi_step_targeted_repair_and_unverified_fallback(tmp_path):
                 return Completion(json.dumps({"entries": entries}), "fixture")
             if len(self.calls) == 2:
                 entries = [p2_solve_fixture(q["id"]) for q in payload["questions"]]
-                entries[1]["statement_solutions"][3]["method"] = "Suy ra mệnh đề không đúng."
+                entries[1]["statement_solutions"][3]["method"] = "Suy ra mệnh đề là sai."
                 return Completion(json.dumps({"entries": entries}), "fixture")
             return Completion(
                 json.dumps({"entries": [p2_solve_fixture("P2-3")]}),
@@ -360,7 +360,7 @@ def test_p2_multi_step_targeted_repair_and_unverified_fallback(tmp_path):
             entries = [p2_solve_fixture(q["id"]) for q in payload["questions"]]
             for entry in entries:
                 if entry["question_id"] == "P2-3":
-                    entry["statement_solutions"][3]["method"] = "Suy ra mệnh đề không đúng."
+                    entry["statement_solutions"][3]["method"] = "Suy ra mệnh đề là sai."
             return Completion(json.dumps({"entries": entries}), "fixture")
 
     calls = []

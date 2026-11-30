@@ -82,7 +82,11 @@ class P2StatementSolve(Model):
     @model_validator(mode="after")
     def coherent(self):
         # The method describes a reduction, not a second free-text verdict.
-        if match := re.search(r"\b(?:đúng|sai|true|false)\b", self.method.casefold()):
+        if match := re.search(
+            r"\b(?:khẳng định|mệnh đề|kết luận|statement|assertion)\s+"
+            r"(?:(?:là|is)\s+)?(?:đúng|sai|true|false)\b",
+            self.method.casefold(),
+        ):
             raise ValueError(
                 f"Put the truth verdict only in conclusion; method must describe the reduction "
                 f"(remove forbidden word {match.group(0)!r} from method; use phrases like "

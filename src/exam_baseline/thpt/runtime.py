@@ -126,6 +126,7 @@ class RecordingProvider:
         self.record.update(status=status, fields=fields, normalized_json_fence=normalized)
 
     def record_recovery(self, recovery: str, warnings: list[dict] | None = None):
+        # Keep invalid_contract, fields and the original response for honest metrics.
         if self.record is not None:
             self.record["recovery"] = recovery
             if warnings:

@@ -2,7 +2,7 @@
   "schema_version": "1.0",
   "id": "final-rounding-only",
   "default_tie_rule": "half_away_from_zero",
-  "expression_syntax": {"power_alias": "^", "power_operator": "**", "power_associativity": "right", "bitwise_operations": false},
+  "expression_syntax": {"power_alias": "^", "power_operator": "**", "power_associativity": "right", "bitwise_operations": false, "exact_functions": ["abs", "sqrt"]},
   "limits": {"expression_characters": 1000, "ast_nodes": 100, "integer_bits": 4096, "power": 100, "steps": 30, "inputs": 30, "name_characters": 50, "decimal_places": 12, "p2_checks": 8, "p2_statements": 4, "p2_polynomial_coefficients": 12},
   "instructions": [
     "Keep exact fractions, symbolic expressions and exact decimal givens throughout all intermediate calculations. Never substitute a displayed rounded approximation into a later calculation.",
@@ -14,6 +14,7 @@
     "If any step changes during repair, recompute from the original givens and update all dependent claimed_exact values, the answer field and the written solution together. A corrected calculation with a stale answer is invalid. Preserve the question's givens and requested quantity during an arithmetic/schema correction.",
     "Retain exact intermediate values in claimed_exact. Example inputs A=1.0004 and B=1.0004, expression=A+B give exact 2.0008; at three decimal places answer=2.001. Rounding A and B first to 1.000 and returning 2.000 is invalid.",
     "Composer, Solver and repair agents must recompute from original exact givens. Reviewer must flag early rounding, a wrong final place, or missing/unsupported calculation evidence as an actionable solution defect, even when two agents agree.",
-    "Calculation tool evidence checks the supplied arithmetic (rationals and certified square roots), not whether the expression correctly models the question. If symbolic/transcendental computation (such as pi, trigonometric or logarithmic expressions) cannot be certified, use calculation=null and retain human review; never fabricate a rational substitute for pi or a rounded tool output."
+    "Calculation tool evidence checks the supplied arithmetic (rationals and certified square roots), not whether the expression correctly models the question. If symbolic/transcendental computation (such as pi, trigonometric or logarithmic expressions) cannot be certified, use calculation=null and retain human review; never fabricate a rational substitute for pi or a rounded tool output.",
+    "For THPT P3, the question must explicitly specify the requested output unit and scale (including percent), or say the requested quantity is unitless. Return only the numeric value in answer; place units in the question and reasoning. A redundant unit suffix is stripped from Composer and Solver answers before validation; it never triggers implicit scaling, unit conversion or rounding. Exact receipts must calculate the quantity in the unit and scale requested in the question. Reviewer must flag missing or ambiguous requested units."
   ]
 }
