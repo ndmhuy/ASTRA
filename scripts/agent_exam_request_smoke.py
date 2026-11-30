@@ -61,6 +61,10 @@ def observe(base):
             "Tạo đề Tiếng Anh THPT": "template_extras",
             "Tạo đề": "practice",
             "Tạo đề SAT Math 14 câu 35 phút, chủ đề phép tính tỷ lệ": "practice_complete",
+            "Tôi muốn tạo đề “Toán THPT”": "confirm_once",
+            "tao muốn tạo đề toán": "confirm_once",
+            'Tôi muốn tạo đề "Địa Lý THPT"': "manual_start",
+            'Tôi muốn tạo đề " "': "template_extras",
         }
         cases.extend(("draft", message, None, False, None) for message in chat_stories)
         other_templates = {
@@ -261,7 +265,32 @@ def observe(base):
                 composer.press("Enter")
                 expect(page.get_by_text(expected, exact=False).last).to_be_visible(timeout=10000)
 
-            if story == "missing_subject":
+            config_card = page.locator(".chat-config-body")
+            if story in {"confirm_once", "manual_start"}:
+                expected_count, expected_minutes = (22, 90) if story == "confirm_once" else (28, 50)
+                title = "Toán THPT" if story == "confirm_once" else "Địa Lý THPT"
+                send(message, f"{title} có {expected_count} câu, {expected_minutes} phút")
+                expect(page.get_by_role("dialog")).to_have_count(0)
+                expect(config_card).to_have_count(0)
+                assert not submitted
+                if story == "confirm_once":
+                    send("Tôi xác nhận", "Yêu cầu đã được nhận")
+                else:
+                    page.get_by_role("button", name="Mở cấu hình", exact=True).click()
+                    dialog = page.get_by_role("dialog")
+                    expect(dialog).to_be_visible()
+                    dialog.get_by_role("button", name="Tạo đề thi", exact=True).click()
+                    expect(page.locator(".chat-message-row.is-assistant").last).to_contain_text(
+                        "Yêu cầu đã được nhận"
+                    )
+                assert len(submitted) == 1
+                assert (submitted[0]["itemCount"], submitted[0]["durationMinutes"]) == (
+                    expected_count,
+                    expected_minutes,
+                )
+                send("Xác nhận tạo đề", "Đề đang được soạn")
+                assert len(submitted) == 1
+            elif story == "missing_subject":
                 send(message, "Bạn muốn ra đề môn nào?")
                 assert not submitted
                 send("Tiếng Anh", "Nhắn “Xác nhận tạo đề”")
@@ -279,7 +308,7 @@ def observe(base):
                 )
                 send("Xác nhận tạo đề", "Chưa có cấu hình đang chờ xác nhận")
             elif story == "template_extras":
-                if message == "Soạn đề":
+                if message in {"Soạn đề", 'Tôi muốn tạo đề " "'}:
                     send(message, "Bạn muốn soạn theo mẫu nào?")
                     assert not submitted
                     send("Tiếng Anh THPT", "Bạn có thể gửi yêu cầu bổ sung trước khi chốt.")
@@ -287,7 +316,8 @@ def observe(base):
                     send(message, "Bạn có thể gửi yêu cầu bổ sung trước khi chốt.")
                 reply = page.locator(".chat-message-row.is-assistant").last.inner_text()
                 assert "Tiếng Anh THPT" in reply
-                assert "số câu" not in reply and "thời gian" not in reply and "phút" not in reply
+                assert "40 câu, 50 phút" in reply and "bao nhiêu" not in reply
+                expect(config_card).to_have_count(0)
                 assert not submitted
                 send("Yêu cầu bổ sung: Ưu tiên đọc hiểu", "Yêu cầu thêm Ưu tiên đọc hiểu")
                 send("Không thêm gì", "Mình giữ yêu cầu đã ghi nhận")
@@ -303,6 +333,8 @@ def observe(base):
                 reply = page.locator(".chat-message-row.is-assistant").last.inner_text()
                 assert "bao nhiêu câu" not in reply
                 send("25", "Nhắn “Xác nhận tạo đề”")
+                expect(page.get_by_role("region", name="Thao tác chờ xác nhận")).to_have_count(0)
+                expect(config_card).to_have_count(0)
                 assert not submitted
                 send("Tạo luôn", "Yêu cầu soạn đề luyện tập đã được nhận")
                 assert len(submitted) == 1
@@ -330,20 +362,17 @@ def observe(base):
                 composer.press("Enter")
             if story:
                 expect(page.get_by_role("dialog")).to_have_count(0)
+                expect(config_card).to_have_count(0)
             elif subject:
-                card = page.get_by_role("region", name="Cấu hình đề thi từ yêu cầu")
-                expect(card).to_be_visible()
                 formats = page.request.get(f"{base}/api/exam-formats").json()["formats"]
-                selected = next(format["id"] for format in formats if subject in format["subjects"])
-                if message in other_templates:
-                    prompt = (
-                        "Nhắn “Xác nhận tạo đề”"
-                        if "ưu tiên" in message
-                        else "Bạn có thể gửi yêu cầu bổ sung trước khi chốt."
-                    )
-                    expect(page.get_by_text(prompt, exact=False).last).to_be_visible()
-                expect(card.get_by_role("combobox", name="Chọn mẫu đề")).to_have_value(selected)
-                expect(card.get_by_role("button", name="Tạo đề ngay", exact=True)).to_be_enabled()
+                selected = next(item for item in formats if subject in item["subjects"])
+                answer = page.locator(".chat-message-row.is-assistant").last
+                expect(answer).to_contain_text(selected["displayName"])
+                expect(answer).to_contain_text(
+                    f"{selected['totalQuestions']} câu, {selected['durationMinutes']} phút"
+                )
+                expect(answer).to_contain_text("Nhắn “Xác nhận tạo đề”")
+                expect(config_card).to_have_count(0)
                 expect(page.get_by_role("dialog")).to_have_count(0)
             else:
                 expected = (

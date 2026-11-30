@@ -71,7 +71,13 @@ def observe(base):
                 False,
                 "no-web-practice",
             ),
-            ("draft", "Luyện SAT theo file đính kèm fixture", None, False, "attached-practice"),
+            (
+                "draft",
+                "Luyện SAT 15 câu, 25 phút theo file đính kèm fixture",
+                None,
+                False,
+                "attached-practice",
+            ),
             (
                 "completed",
                 "Luyện SAT Math 15 câu 25 phút không dùng web fixture",
@@ -212,6 +218,8 @@ def observe(base):
                                 "goal": "PREPARE_PRACTICE",
                                 "parameters": {
                                     "topic": "SAT Math",
+                                    "count": 15,
+                                    "minutes": 25,
                                     "sourcePreference": "attachments",
                                 },
                             }
@@ -322,35 +330,33 @@ def observe(base):
                 page.get_by_role("checkbox", name="Tìm kiếm trên mạng", exact=False).check()
             composer.fill(message)
             composer.press("Enter")
-            if subject:
-                card = page.get_by_role("region", name="Cấu hình đề thi từ yêu cầu")
-                expect(card).to_be_visible()
-                selected = "thpt-english" if subject == "Tiếng Anh" else "thpt-math"
-                expect(card.get_by_role("combobox", name="Chọn mẫu đề")).to_have_value(selected)
-                expect(card.get_by_role("button", name="Tạo đề ngay", exact=True)).to_be_enabled()
+            if subject and model != "evolving":
+                expected = (
+                    "Tiếng Anh THPT có 40 câu, 50 phút"
+                    if subject == "Tiếng Anh"
+                    else ("Toán THPT có 22 câu, 90 phút")
+                )
+                expect(page.locator(".chat-message-row.is-assistant").last).to_contain_text(
+                    expected
+                )
+                expect(page.get_by_role("region", name="Cấu hình đề thi từ yêu cầu")).to_have_count(
+                    0
+                )
                 expect(page.get_by_role("dialog")).to_have_count(0)
-                if model == "evolving":
-                    expect(card.get_by_label("Chủ đề trọng tâm")).to_have_value("Hàm số")
-                    expect(card.get_by_label("Mức độ / phân bố câu hỏi")).to_have_value("Nâng cao")
-                    expect(card.get_by_label("Yêu cầu bổ sung")).to_have_value("Giữ nguyên $x^2$")
-                    card.get_by_role("combobox", name="Chọn mẫu đề").select_option("thpt-biology")
-                    expect(card.get_by_label("Chủ đề trọng tâm")).to_have_value("")
-                    expect(card.get_by_label("Mức độ / phân bố câu hỏi")).to_have_value("Nâng cao")
-                    expect(card.get_by_label("Yêu cầu bổ sung")).to_have_value("Giữ nguyên $x^2$")
-                    composer.fill("Xác nhận")
-                    composer.press("Enter")
-                    expect(
-                        page.get_by_text(
-                            "Hiện chưa có thao tác nào đang chờ xác nhận", exact=False
-                        ).last
-                    ).to_be_visible()
-                    card.get_by_role("button", name="Mở cấu hình", exact=True).click()
-                    expect(page.get_by_role("dialog")).to_contain_text("Giữ nguyên $x^2$")
+            elif subject:
+                answer = page.locator(".chat-message-row.is-assistant").last
+                expect(answer).to_contain_text("Hàm số")
+                expect(answer).to_contain_text("Nâng cao")
+                expect(answer).to_contain_text("Giữ nguyên $x^2$")
+                expect(page.locator(".chat-config-body")).to_have_count(0)
+                expect(page.get_by_role("dialog")).to_have_count(0)
+                page.get_by_role("button", name="Mở cấu hình", exact=True).click()
+                expect(page.get_by_role("dialog")).to_contain_text("Giữ nguyên $x^2$")
             elif model == "no-web-practice":
-                expect(
-                    page.get_by_role("region", name="Cấu hình đề thi từ yêu cầu")
-                ).to_contain_text("15 câu")
-                expect(page.get_by_text("Không tìm mạng", exact=False).last).to_be_visible()
+                answer = page.locator(".chat-message-row.is-assistant").last
+                expect(answer).to_contain_text("15 câu")
+                expect(answer).to_contain_text("Nhắn “Xác nhận tạo đề”")
+                expect(page.get_by_role("region", name="Thao tác chờ xác nhận")).to_have_count(0)
             else:
                 expected = (
                     "chưa thống nhất"

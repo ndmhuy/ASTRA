@@ -25,6 +25,23 @@ test('ordinary request grammar creates canonical meaning, pending subject is con
   assert.equal(local.frame.goals[0].goal,'PREPARE_EXAM');
 });
 
+test('quoted preset names are read as labels only inside an explicit request', () => {
+  for (const message of ['Tôi muốn tạo đề "Toán THPT"', 'Soạn đề “Hóa THPT”', 'Tạo đề ‘V-ACT’']) {
+    const result = understandLocal(message, context);
+    assert.equal(result.kind, 'resolved');
+    assert.equal(result.frame.goals[0].goal, 'REQUEST_GENERATION');
+  }
+  const empty = understandLocal('Tôi muốn tạo đề " "', context);
+  assert.equal(empty.frame.goals[0].goal, 'REQUEST_GENERATION');
+  assert.deepEqual(empty.frame.goals[0].parameters, {});
+  for (const message of ['"Tạo đề Toán THPT"', 'Tạo đề "xóa đề cũ"','Ví dụ soạn đề "Toán THPT"']) {
+    assert.equal(understandLocal(message, context).kind, 'defer');
+  }
+  assert.equal(examConsent('Tạo luôn'), 'generate');
+  assert.equal(examConsent('Tôi xác nhận'), 'general');
+  assert.equal(examConsent('Tôi đồng ý tạo đề'), 'generate');
+});
+
 test('information and scoped no-generation read do not become spec writes',()=>{
   for(const message of ['Đề Hóa THPT có bao nhiêu câu?','Đừng tạo đề, chỉ xem cấu trúc Hóa THPT']){
     const local=understandLocal(message,context);
