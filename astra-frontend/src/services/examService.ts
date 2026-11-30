@@ -348,14 +348,15 @@ export class MockExamService implements IExamService {
   }
 
   onProgress(jobId: string, callback: (progress: GenerationProgress) => void): () => void {
-    const totalItems = this.getJob(jobId).questions.length;
+    const pkg = this.getJob(jobId);
+    const totalItems = pkg.questions.length;
 
     const stages = [
-      { name: 'Khởi tạo cấu trúc đề thi', durationMs: 1200 },
-      { name: 'Tra cứu tài liệu tham khảo', durationMs: 1600 },
-      { name: 'Soạn câu hỏi và kiểm tra đáp án', durationMs: 2500 },
-      { name: 'Rà soát chất lượng câu hỏi', durationMs: 1800 },
-      { name: 'Hoàn thiện đề thi và đáp án', durationMs: 1000 }
+      { role: 'rag', label: 'Phân tích & Tài liệu', name: 'Khởi tạo cấu trúc đề thi', detail: `Phân tích yêu cầu (${pkg.subject} · ${totalItems} câu · ${pkg.durationMinutes} phút) và đối chiếu ma trận kiến thức.`, durationMs: 1200 },
+      { role: 'composer', label: 'Soạn đề', name: 'Tra cứu tài liệu tham khảo', detail: 'Đang xây dựng đề bài, phương án nhiễu và đáp án giải thích theo đúng phân bổ độ khó.', durationMs: 1600 },
+      { role: 'illustrator', label: 'Minh họa', name: 'Soạn câu hỏi và kiểm tra đáp án', detail: 'Kiểm tra câu hỏi cần hình minh họa và dựng biểu đồ, ký hiệu chuẩn mực.', durationMs: 2500 },
+      { role: 'solver', label: 'Giải độc lập', name: 'Rà soát chất lượng câu hỏi', detail: 'Blind Solver tự giải độc lập từng câu hỏi không nhìn đáp án gốc để kiểm chứng kết quả.', durationMs: 1800 },
+      { role: 'reviewer', label: 'Rà soát', name: 'Hoàn thiện đề thi và đáp án', detail: `Kiểm tra tổng thể ${totalItems} câu, thang điểm và thời gian ${pkg.durationMinutes} phút trước khi xuất bản.`, durationMs: 1000 }
     ];
 
     let timer: ReturnType<typeof setTimeout> | null = null;
@@ -369,7 +370,14 @@ export class MockExamService implements IExamService {
           estimatedSecondsLeft: 0,
           completedItems: totalItems,
           totalItems,
-          statusMessage: 'Toàn bộ câu hỏi đã sẵn sàng để giáo viên phê duyệt.'
+          statusMessage: 'Toàn bộ câu hỏi đã sẵn sàng để giáo viên phê duyệt.',
+          thinking: stages.map((stage, idx) => ({
+            id: `${stage.role}::${idx + 1}`,
+            role: stage.role,
+            label: stage.label,
+            detail: stage.detail,
+            status: 'done' as const,
+          })),
         });
         return;
       }
@@ -384,12 +392,19 @@ export class MockExamService implements IExamService {
 
       callback({
         stage: currentStep,
-        stageName: stageInfo.name,
+        stageName: stageInfo.role,
         percent: Math.round(basePercent + 15),
         estimatedSecondsLeft: Math.max(5, (stages.length - stageIdx) * 15),
         completedItems,
         totalItems,
         statusMessage: `Đang xử lý ${stageInfo.name.toLowerCase()}...`,
+        thinking: stages.slice(0, currentStep).map((stage, idx) => ({
+          id: `${stage.role}::${idx + 1}`,
+          role: stage.role,
+          label: stage.label,
+          detail: stage.detail,
+          status: idx === stageIdx ? 'active' : 'done',
+        })),
         latestItemPreview: previewItem
       });
 

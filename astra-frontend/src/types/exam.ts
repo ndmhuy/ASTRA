@@ -182,9 +182,19 @@ export interface ExamRequestParams {
   adjacentTopicId?: string;
   webSources?: WebSearchSource[];
 }
+export interface GenerationThinkingStep {
+  id: string;
+  role: string;
+  label: string;
+  detail: string;
+  status: 'active' | 'done';
+  timestamp?: string;
+}
+
 export interface GenerationProgress {
   stage: number; stageName: string; percent: number; estimatedSecondsLeft: number;
   completedItems: number; totalItems: number; statusMessage: string;
+  thinking?: GenerationThinkingStep[];
   latestItemPreview?: QuestionItem;
   jobId?: string;
   executionVersion?: number;
