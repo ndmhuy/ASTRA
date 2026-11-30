@@ -140,16 +140,14 @@ def _project_slots(cells, slots):
         selected = by_slot[slot["id"]]
         first = selected[0]
         if slot["part"] == "P2":
-            topics = {cell["topic"] for cell in selected}
-            requirements = {cell["requirement"] for cell in selected}
+            # RAG still queries the question-level Slot. The exact statement targets
+            # and their sources remain addressable in the MAS context.
             mapped.append(
                 {
                     **slot,
-                    "topic": first["topic"] if len(topics) == 1 else "Chủ đề theo từng ý a–d",
-                    "objective": (
-                        first["requirement"]
-                        if len(requirements) == 1
-                        else "Đánh giá theo từng ý a–d"
+                    "topic": " / ".join(dict.fromkeys(cell["topic"] for cell in selected)),
+                    "objective": " / ".join(
+                        dict.fromkeys(cell["requirement"] for cell in selected)
                     ),
                     "statement_levels": [cell["level"] for cell in selected],
                 }
@@ -190,8 +188,9 @@ def adapt_mas_result(result, payload, subject):
         raise _incompatible("result")
     plan = result["plan"]
     gaps = list(result["gaps"])
-    if isinstance(plan.get("gaps"), list):
-        gaps.extend(gap for gap in plan["gaps"] if isinstance(gap, dict) and gap not in gaps)
+    for record in (plan, plan.get("scope"), plan.get("delivery"), plan.get("intake_report")):
+        if isinstance(record, dict) and isinstance(record.get("gaps"), list):
+            gaps.extend(gap for gap in record["gaps"] if isinstance(gap, dict) and gap not in gaps)
     if result["state"] == "blocked":
         raise MasPlanError(
             "mas_plan_blocked",
@@ -206,8 +205,6 @@ def adapt_mas_result(result, payload, subject):
         or not re.fullmatch(r"[0-9a-f]{64}", revision)
     ):
         raise _incompatible("plan_revision")
-    if plan.get("ready") is False or any(gap.get("blocking") is True for gap in gaps):
-        raise _incompatible("state", gaps=gaps)
     links = {
         "inputs": ("run_id", "input_revision"),
         "scope": ("input_revision", "scope_revision"),
@@ -234,23 +231,28 @@ def adapt_mas_result(result, payload, subject):
         raise _incompatible("cells")
     mapped, by_slot = _project_slots(plan["cells"], slots)
 
-    # Hash-only intake claims remain in the job archive. Content and source links travel together.
     context = {
-        **{
-            key: value
-            for key, value in plan.items()
-            if key not in ("cells", "intake_report", "gaps")
-        },
-        **(
-            {"intake_report": {k: v for k, v in plan["intake_report"].items() if k != "claims"}}
-            if isinstance(plan.get("intake_report"), dict)
-            else {}
-        ),
+        **plan,
         "schema_version": SCHEMA,
         "subject": subject,
         "cells": by_slot,
         "gaps": gaps,
     }
+    if isinstance(report := plan.get("intake_report"), dict) and isinstance(
+        claims := report.get("claims"), list
+    ):
+        # The job archive keeps the full report. Omit hash-only proposed claims from prompts.
+        context["intake_report"] = {
+            **report,
+            "claims": [
+                claim
+                for claim in claims
+                if not isinstance(claim, dict)
+                or claim.get("source_hash")
+                or claim.keys()
+                - {"address", "field", "value_hash", "authority", "read_state", "source_hash"}
+            ],
+        }
     groups = plan.get("groups", [])
     if not isinstance(groups, list) or any(not isinstance(group, dict) for group in groups):
         raise _incompatible("groups")
@@ -287,16 +289,19 @@ def context_for_slots(context, ids):
     ids = set(ids)
     parts = {qid.split("-")[0] for qid in ids}
 
-    def applies(record):
+    def applies(record, part=None):
         if not isinstance(record, dict):
             return True
         target = record.get("address") or record
-        part = target.get("part_id") if isinstance(target, dict) else None
-        idx = target.get("idx") if isinstance(target, dict) else None
-        if part and idx is not None:
+        if not isinstance(target, dict):
+            return True
+        part = target.get("part_id") or part
+        if part and (idx := target.get("idx")) is not None:
             return f"{part}-{idx}" in ids
-        if part and isinstance(indices := record.get("indices"), list):
+        if part and isinstance(indices := record.get("indices"), list) and indices:
             return any(f"{part}-{index}" in ids for index in indices)
+        if isinstance(addresses := record.get("addresses"), list) and addresses:
+            return any(applies(address, part) for address in addresses)
         return not part or part in parts
 
     projected = {
@@ -310,13 +315,26 @@ def context_for_slots(context, ids):
     if delivery := context.get("delivery"):
         projected["delivery"] = {
             key: (
-                {part: records for part, records in value.items() if part in parts}
+                {
+                    part: [record for record in records if applies(record, part)]
+                    if isinstance(records, list)
+                    else records
+                    for part, records in value.items()
+                    if part in parts
+                }
                 if key == "by_part" and isinstance(value, dict)
                 else [entry for entry in value if applies(entry)]
                 if isinstance(value, list)
                 else value
             )
             for key, value in delivery.items()
+        }
+    if isinstance(report := context.get("intake_report"), dict) and isinstance(
+        claims := report.get("claims"), list
+    ):
+        projected["intake_report"] = {
+            **report,
+            "claims": [claim for claim in claims if applies(claim)],
         }
     for key in ("groups", "gaps"):
         if key in context:

@@ -55,6 +55,10 @@ class JobStore:
                 "idem TEXT UNIQUE NOT NULL, request_hash TEXT NOT NULL, data TEXT NOT NULL)"
             )
             db.execute(
+                "CREATE TABLE IF NOT EXISTS mas_results ("
+                "job_id TEXT PRIMARY KEY REFERENCES jobs(id), result TEXT NOT NULL)"
+            )
+            db.execute(
                 """CREATE TABLE IF NOT EXISTS workspaces (
                     id TEXT PRIMARY KEY,
                     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),

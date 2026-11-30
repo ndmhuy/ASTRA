@@ -181,9 +181,13 @@ async def generate(
     payload: ExamGenerateRequest,
     idempotency_key: Annotated[str, Header(min_length=1, max_length=128)],
     workspace_id: UUID | None = None,
+    prepare_with_mas: bool = False,
 ):
     return await request.app.state.ui_jobs.start(
-        payload, idempotency_key, str(workspace_id) if workspace_id else None
+        payload,
+        idempotency_key,
+        str(workspace_id) if workspace_id else None,
+        prepare_with_mas=prepare_with_mas,
     )
 
 
