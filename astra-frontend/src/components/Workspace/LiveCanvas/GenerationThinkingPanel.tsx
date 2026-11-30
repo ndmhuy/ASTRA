@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { Check, ChevronDown, ChevronUp, LoaderCircle, Sparkles } from 'lucide-react';
 import type { GenerationThinkingStep } from '../../../types/exam';
 import { resolveThinkingSteps } from '../../../utils/generationThinking';
+import './GenerationThinkingPanel.css';
 
 interface GenerationThinkingPanelProps {
   isGenerating: boolean;
