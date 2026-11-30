@@ -9,6 +9,7 @@ from pydantic import BaseModel, Field, ValidationError, create_model
 from exam_baseline.core.contracts import CompletionRequest, LLMProvider
 from exam_baseline.core.numerics import INSTRUCTION as NUMERICAL_INSTRUCTION
 from exam_baseline.pipeline.runtime import normalize_json
+from exam_baseline.thpt.mas_context import CONTEXT_POLICY, context_for_slots
 from exam_baseline.thpt.models import (
     Illustrations,
     MultipleChoiceSection,
@@ -120,6 +121,10 @@ class Agent:
     def recover_contract(self, data, text, contract):
         return None
 
+    def system_prompt(self, data, *, correction=False):
+        instruction = self.correction_instruction if correction else self.instruction
+        return self.common + instruction + (CONTEXT_POLICY if "mas_context" in data else "")
+
     async def run(self, provider: LLMProvider, data: dict):
         contract = self.contract(data)
         schema = contract.model_json_schema()
@@ -135,10 +140,9 @@ class Agent:
                 payload["contract_feedback"] = feedback
             if targeted:
                 payload, output_schema, original, indices = targeted
-            instruction = self.correction_instruction if targeted else self.instruction
             completion = await provider.complete(
                 CompletionRequest(
-                    system=self.common + instruction,
+                    system=self.system_prompt(payload, correction=targeted is not None),
                     user=json.dumps(payload, ensure_ascii=False),
                     output_schema=output_schema,
                 )
@@ -246,6 +250,7 @@ For multiple choice, use A/B/C/D exactly.
         payload = {
             "part": data["part"],
             "slots": [data["slots"][i] for i in indices],
+            **context_for_slots(data.get("mas_context"), (ids[i] for i in indices)),
             "requirements": data.get("requirements", []),
             "reference_material": [
                 text
@@ -283,6 +288,7 @@ For multiple choice, use A/B/C/D exactly.
         return dict(
             part=part,
             slots=[s.model_dump() for s in slots],
+            **context_for_slots(request.mas_context, (s.id for s in slots)),
             requirements=request.requirements,
             reference_exam="" if any(slot.curriculum_unit_ids for slot in slots) else reference,
             reference_material=[

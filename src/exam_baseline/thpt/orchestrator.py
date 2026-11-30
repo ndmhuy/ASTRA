@@ -30,6 +30,7 @@ from exam_baseline.thpt.agents import (
     SolverAgent,
 )
 from exam_baseline.thpt.duplicates import validate_unique_questions
+from exam_baseline.thpt.mas_context import context_for_slots
 from exam_baseline.thpt.metrics import summarize_calls
 from exam_baseline.thpt.models import Illustrations, QuestionReviewIssue, Request, Solutions
 from exam_baseline.thpt.rendering import render, student_view
@@ -197,7 +198,8 @@ class Orchestrator:
 
     def review_data(self, request, questions, drawings, solutions, source, sections):
         data = dict(
-            matrix=request.model_dump(exclude={"rag_evidence"}),
+            matrix=request.model_dump(exclude={"rag_evidence", "mas_context"}),
+            **context_for_slots(getattr(request, "mas_context", None), (q.id for q in questions)),
             questions=[q.model_dump() for q in questions],
             drawings=drawings.model_dump(),
             solver=solutions.model_dump(),
@@ -317,7 +319,7 @@ class Orchestrator:
                         "role": agent.role,
                         "revision": revision,
                         "data": data,
-                        "system": agent.common + agent.instruction,
+                        "system": agent.system_prompt(data),
                         "schema": agent.contract(data).model_json_schema(),
                         "template": self.template.TEMPLATE_SHA256,
                     },
