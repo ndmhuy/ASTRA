@@ -302,7 +302,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
             )}
           </summary>
           <div className="review-content">
-            {question.repair && (
+            {question.repair && !matched && (
               <details className="review-secondary-notes" open>
                 <summary>{getQuestionRepairLabel(question)}</summary>
                 <p>{question.repair.reason}</p>

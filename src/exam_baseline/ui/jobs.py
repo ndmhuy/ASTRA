@@ -257,7 +257,14 @@ def _serialize_question_approval(job: dict, raw: dict, index: int) -> dict | Non
     return record
 
 
-def _question_verification(raw, solved, edited, *, require_calculation=False):
+def _question_verification(
+    raw,
+    solved,
+    edited,
+    *,
+    require_calculation=False,
+    generation_warnings: list[dict] | None = None,
+):
     check, mismatch = compare_answer(raw, solved)
     notes = {
         "matched": "Đáp án khớp với kết quả giải độc lập.",
@@ -313,6 +320,18 @@ def _question_verification(raw, solved, edited, *, require_calculation=False):
                 notes[check] = (
                     "Chưa kiểm chứng được phép tính chính xác và việc làm tròn cuối cùng."
                 )
+    if generation_warnings and not edited:
+        messages = [
+            w["message"].strip()
+            for w in generation_warnings
+            if isinstance(w, dict) and w.get("message")
+        ]
+        if messages:
+            if check == "matched":
+                check = "needs_recheck"
+                notes[check] = " ".join(messages)
+            else:
+                notes[check] = f"{notes[check]} {' '.join(messages)}"
     writer_key = raw.get("answer") or (
         " / ".join("Đúng" if s["answer"] else "Sai" for s in raw["statements"])
         if raw.get("statements")
@@ -354,15 +373,6 @@ def _question_repair(job, raw, solved):
             "isCurrent": current,
         }
     }
-    if current and item["status"] == "needs_review" and item["after_check"] == "matched":
-        payload.update(
-            answerCheck="needs_recheck",
-            status="PENDING",
-            auditNotes=(
-                "Lượt sửa chưa được xác nhận đầy đủ; "
-                "giáo viên cần xem lại nhận xét và nội dung câu."
-            ),
-        )
     return payload
 
 
@@ -488,11 +498,25 @@ def resolve_request(
             requirements=[payload.prompt] if payload.prompt else [],
         )
         return request, None
-    scope = re.search(r"^[ \t]*chuyên đề[ \t]*:[ \t]*(\S[^\r\n]*)", payload.prompt, re.I | re.M)
+    scope = re.search(
+        r"^[ \t]*(?:chuyên đề|chủ đề)(?:[ \t]+trọng tâm)?[ \t]*:[ \t]*(\S[^\r\n]*)",
+        payload.prompt,
+        re.I | re.M,
+    )
     if scope and payload.slots is None and settings is not None and not settings.demo_mode:
+        extras = [
+            match.group(1).strip()
+            for match in re.finditer(
+                r"^[ \t]*(?:phân bố độ khó|độ khó|yêu cầu bổ sung|yêu cầu thêm)"
+                r"[ \t]*:[ \t]*(\S[^\r\n]*)",
+                payload.prompt,
+                re.I | re.M,
+            )
+        ]
+        plan_prompt = ". ".join([scope[1].strip(), *extras])
         try:
             request = plan_request_from_prompt(
-                scope[1], corpus_ref=settings.rag_corpus_ref, pack_dir=settings.rag_pack_dir
+                plan_prompt, corpus_ref=settings.rag_corpus_ref, pack_dir=settings.rag_pack_dir
             )
         except RagHandoffError as exc:
             raise UiError("retrieval_gap", str(exc), 422, exc.gaps) from exc
@@ -1268,6 +1292,11 @@ class JobManager:
                         solutions.get(raw["id"]),
                         raw["id"] in job["manualEdits"],
                         require_calculation=job["request"]["formatId"] == "thpt-math",
+                        generation_warnings=[
+                            w
+                            for w in (job.get("report") or {}).get("generation_warnings", [])
+                            if isinstance(w, dict) and w.get("questionId") == raw["id"]
+                        ],
                     ),
                     "questionApproval": _serialize_question_approval(job, raw, index),
                 }
@@ -1386,6 +1415,11 @@ class JobManager:
                         solutions.get(raw["id"]),
                         raw["id"] in job["manualEdits"],
                         require_calculation=job["request"]["formatId"] == "thpt-math",
+                        generation_warnings=[
+                            w
+                            for w in (job.get("report") or {}).get("generation_warnings", [])
+                            if isinstance(w, dict) and w.get("questionId") == raw["id"]
+                        ],
                     ),
                     **_question_repair(job, raw, solutions.get(raw["id"])),
                     "questionApproval": _serialize_question_approval(job, raw, index),
@@ -1403,6 +1437,9 @@ class JobManager:
             for c in retrieval.get("question_contexts", [])
             for warning in c.get("warnings", [])
         ]
+        for warning in (job.get("report") or {}).get("generation_warnings", []):
+            if isinstance(warning, dict) and warning.get("message"):
+                warnings.append(dict(warning))
         if adjacent:
             warnings.append(
                 {

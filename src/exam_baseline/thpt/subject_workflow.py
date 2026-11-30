@@ -3,15 +3,30 @@
 import json
 import re
 
-from pydantic import Field, create_model, model_validator
+from pydantic import Field, ValidationError, create_model, model_validator
 
 from exam_baseline.core.models import Model, Text
 from exam_baseline.pipeline.runtime import normalize_json
 from exam_baseline.thpt import template
-from exam_baseline.thpt.agents import COMMON, QUESTION_FORMAT, Agent, ReviewerAgent, SolverAgent
+from exam_baseline.thpt.agents import (
+    COMMON,
+    QUESTION_FORMAT,
+    Agent,
+    ReviewerAgent,
+    SolverAgent,
+    _sanitize_math_text,
+    recover_single_answer_entries,
+    sanitize_question_dict,
+)
 from exam_baseline.thpt.content import content_latex, normalize_subject_content
 from exam_baseline.thpt.fonts import apply_font_profile
-from exam_baseline.thpt.models import Illustrations, Review, Section, Solution
+from exam_baseline.thpt.models import (
+    Illustrations,
+    Question,
+    Review,
+    Section,
+    SingleAnswerSolution,
+)
 from exam_baseline.thpt.orchestrator import Orchestrator
 from exam_baseline.thpt.rendering import render_parts, student_view
 from exam_baseline.thpt.subjects import (
@@ -50,7 +65,7 @@ class SubjectSection(Section):
 
 
 class SubjectSolutions(Model):
-    entries: list[Solution] = Field(min_length=1, max_length=40)
+    entries: list[SingleAnswerSolution] = Field(min_length=1, max_length=40)
 
 
 class SubjectReview(Review):
@@ -79,9 +94,96 @@ class SubjectComposer(Agent):
     common = SUBJECT_COMMON
     role = "composer"
     response = SubjectSection
+    supports_soft_recovery = True
     instruction = SUBJECT_INSTRUCTION
     wire_schema = staticmethod(compact_schema)
     normalize_response = staticmethod(normalize_subject_response)
+
+    def __init__(self, *, allow_soft_recovery: bool = False):
+        self.allow_soft_recovery = allow_soft_recovery
+
+    def recover_unverified(self, data, contract, text, validate):
+        """After bounded retries, degrade non-fatal Subject Composer issues into warnings."""
+        if not self.allow_soft_recovery or not text or not data.get("slots"):
+            return None
+        try:
+            packet = json.loads(text)
+            raw_questions = packet.get("questions") if isinstance(packet, dict) else None
+        except (ValueError, TypeError, AttributeError):
+            return None
+        if not isinstance(raw_questions, list):
+            return None
+        expected_ids = [slot["id"] for slot in data["slots"]]
+        by_id = {
+            item["id"]: item
+            for item in raw_questions
+            if isinstance(item, dict) and isinstance(item.get("id"), str)
+        }
+        if not all(qid in by_id for qid in expected_ids):
+            return None
+
+        recovered_questions = []
+        warnings: list[dict] = []
+        changed = False
+        for qid in expected_ids:
+            raw_item = by_id[qid]
+            try:
+                validated = Question.model_validate(
+                    raw_item, context={**data, "validate_short_answers": True}
+                )
+                recovered_questions.append(validated.model_dump())
+                continue
+            except ValidationError:
+                pass
+            changed = True
+            item, reasons = sanitize_question_dict(raw_item)
+            try:
+                validated = Question.model_validate(
+                    item, context={**data, "validate_short_answers": False}
+                )
+            except ValidationError:
+                if item.get("calculation") is None:
+                    return None
+                item["calculation"] = None
+                reasons.append("bỏ dấu vết phép tính tự động chưa hợp lệ")
+                try:
+                    validated = Question.model_validate(
+                        item, context={**data, "validate_short_answers": False}
+                    )
+                except ValidationError:
+                    return None
+            recovered_questions.append(validated.model_dump())
+            detail = "; ".join(reasons) if reasons else "một số ràng buộc định dạng chưa đạt chuẩn"
+            warnings.append(
+                {
+                    "code": "composer_soft_recovery",
+                    "questionId": qid,
+                    "message": (
+                        f"Câu {qid}: Composer chưa đạt hết ràng buộc sau các lượt thử lại "
+                        f"({detail}). Câu đã được giữ lại ở trạng thái cần giáo viên rà soát."
+                    ),
+                }
+            )
+
+        passage = packet.get("passage")
+        if isinstance(passage, str) and passage.strip():
+            cleaned_passage = _sanitize_math_text(passage, check_equations=False)
+            if cleaned_passage != passage:
+                changed = True
+                passage = cleaned_passage
+
+        if not changed:
+            return None
+        try:
+            response = contract.model_validate(
+                {"questions": recovered_questions, "passage": passage},
+                context={**data, "validate_short_answers": False},
+            )
+            if validate is not None:
+                validate(response)
+            return response, "composer_soft_recovery", warnings
+        except (ValidationError, ValueError):
+            return None
 
     def contract(self, data):
         @model_validator(mode="after")
@@ -142,11 +244,46 @@ class SubjectComposer(Agent):
         return data
 
 
+SUBJECT_SOLVER_INSTRUCTION = """Independently solve every student question from its content,
+shared passage (if any), and drawings. You do not receive Composer answers.
+The root JSON object has ONLY entries. EVERY entry must contain its OWN question_id, status
+(solved, ambiguous, or unsolvable), answer, reasoning, and optional calculation.
+Never put status at the root and NEVER include statement_solutions.
+- For P1: return one option letter (A, B, C, or D) in answer.
+- For P2: independently evaluate statements a, b, c, d in reasoning using the subject's laws and
+  facts, and return answer formatted as 'a: Đúng; b: Sai; c: Đúng; d: Sai' (no preset pattern).
+- For P3: return ONLY the bare final numeric answer using a decimal comma (e.g. '10,7' or '-2';
+  never include units or '%' in answer). Put exact numeric calculation in calculation only when
+  purely arithmetic; otherwise omit calculation or set calculation=null.
+Use the named subject checks and shared passage. Mark ambiguous/unsolvable explicitly."""
+
+
 class SubjectSolver(SolverAgent):
     common = SUBJECT_COMMON
     response = SubjectSolutions
     wire_schema = staticmethod(compact_schema)
-    instruction = SolverAgent.instruction + "\nUse the named subject checks and shared passage."
+    instruction = SUBJECT_SOLVER_INSTRUCTION
+    correction_instruction = (
+        SUBJECT_SOLVER_INSTRUCTION
+        + "\nRepair ONLY the failing entries in contract_feedback.previous_entries in exact "
+        "required_question_ids order. Root object contains ONLY entries."
+    )
+
+    def __init__(self, *, allow_soft_recovery: bool = False):
+        self.allow_soft_recovery = allow_soft_recovery
+
+    def contract(self, data):
+        count = len(data["questions"])
+        return create_model(
+            "CheckedSubjectSolutions",
+            __base__=SubjectSolutions,
+            entries=(list[SingleAnswerSolution], Field(min_length=count, max_length=count)),
+        )
+
+    def recover_unverified(self, data, contract, text, validate):
+        if not self.allow_soft_recovery:
+            return None
+        return recover_single_answer_entries(data, contract, text, validate)
 
 
 class SubjectReviewer(ReviewerAgent):
@@ -250,9 +387,17 @@ class SubjectOrchestrator(Orchestrator):
     async def solve(self, call, questions, drawings, revision, sections, request):
         entries = []
         for part, section in zip(self.parts(request), sections, strict=True):
-            ids = {q.id for q in section.questions}
+            expected = [q.id for q in section.questions]
+            ids = set(expected)
+
+            def check_batch(book, expected_ids=expected, batch_part=part):
+                if [entry.question_id for entry in book.entries] != expected_ids:
+                    raise ValueError(f"Solver must cover {batch_part} in matrix order")
+
             result = await call(
-                self.solver_type(),
+                self.solver_type(allow_soft_recovery=(revision == 1))
+                if self.solver_type is SubjectSolver
+                else self.solver_type(),
                 {
                     **subject_context(request.format_id),
                     "part": part,
@@ -265,6 +410,7 @@ class SubjectOrchestrator(Orchestrator):
                     },
                 },
                 revision,
+                validate=check_batch,
             )
             entries.extend(result.entries)
         return SubjectSolutions(entries=entries)
@@ -279,7 +425,9 @@ class SubjectOrchestrator(Orchestrator):
         # Keep contextual repair bounded by passing the review, not the full previous exam.
         return {"review": review.model_dump()}
 
-    async def illustrate(self, call, questions, revision):
+    async def illustrate(self, call, questions, revision, *, allow_soft_recovery: bool = False):
         if not any(q.illustration_request for q in questions):
             return Illustrations()
-        return await super().illustrate(call, questions, revision)
+        return await super().illustrate(
+            call, questions, revision, allow_soft_recovery=allow_soft_recovery
+        )

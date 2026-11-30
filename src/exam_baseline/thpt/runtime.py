@@ -28,6 +28,7 @@ class RecordingProvider:
         *,
         on_attempt=None,
         operation_id=None,
+        on_warnings=None,
     ):
         self.provider = provider
         self.stage = stage
@@ -38,6 +39,7 @@ class RecordingProvider:
         self.record = None
         self.on_attempt = on_attempt or (lambda: None)
         self.operation_id = operation_id
+        self.on_warnings = on_warnings
 
     async def complete(self, request):
         started = perf_counter()
@@ -122,3 +124,11 @@ class RecordingProvider:
 
     def record_contract(self, status, fields=None, normalized=False):
         self.record.update(status=status, fields=fields, normalized_json_fence=normalized)
+
+    def record_recovery(self, recovery: str, warnings: list[dict] | None = None):
+        if self.record is not None:
+            self.record["recovery"] = recovery
+            if warnings:
+                self.record["recovery_warnings"] = warnings
+        if warnings and self.on_warnings is not None:
+            self.on_warnings(warnings)

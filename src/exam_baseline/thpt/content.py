@@ -96,8 +96,14 @@ def _without_text_arguments(math: str) -> str:
 
 
 def content_latex(value: str, *, check_equations: bool = True) -> str:
-    if re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", value):
-        raise ValueError("Control character in content; escape LaTeX backslashes correctly in JSON")
+    if match := re.search(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]", value):
+        start = max(0, match.start() - 12)
+        end = min(len(value), match.end() + 12)
+        snippet = value[start:end]
+        raise ValueError(
+            f"Control character in content near {snippet!r}; "
+            "escape LaTeX backslashes correctly in JSON and remove stray control characters"
+        )
     output, cursor = [], 0
     for math in _MATH_SPANS.finditer(value):
         output.append(_prose_segment(value[cursor : math.start()], check_equations))
@@ -110,9 +116,15 @@ def content_latex(value: str, *, check_equations: bool = True) -> str:
     output.append(_prose_segment(value[cursor:], check_equations))
     for math in _MATH_SPANS.finditer(unicodedata.normalize("NFC", value)):
         outside = _without_text_arguments(math[0])
-        if any(unicodedata.name(c, "").startswith("LATIN") for c in _VIETNAMESE.findall(outside)):
+        bad = [
+            c for c in _VIETNAMESE.findall(outside) if unicodedata.name(c, "").startswith("LATIN")
+        ]
+        if bad:
+            snippet = math[0] if len(math[0]) <= 60 else math[0][:57] + "..."
+            chars = "".join(dict.fromkeys(bad))
             raise ValueError(
-                "Vietnamese prose inside math mode: move words outside $...$ or use \\text{...}"
+                f"Vietnamese prose inside math mode in {snippet!r} (chars: {chars!r}): "
+                r"move words outside $...$ or use \text{...}"
             )
     return "".join(output)
 

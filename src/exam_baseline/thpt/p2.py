@@ -1,12 +1,12 @@
 """Exact per-statement P2 evidence and a single source for rendered conclusions."""
 
 import re
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import Field, TypeAdapter, model_validator
+from pydantic import Discriminator, Field, Tag, TypeAdapter, model_validator
 
 from exam_baseline.core.models import Model, Text
-from exam_baseline.core.numerics import LIMITS, Calculation, exact_number
+from exam_baseline.core.numerics import LIMITS, Calculation, compare_exact, exact_number
 
 
 class ExactComparison(Model):
@@ -16,15 +16,7 @@ class ExactComparison(Model):
     rhs: Calculation
 
     def result(self):
-        left, right = self.lhs.exact(), self.rhs.exact()
-        return {
-            "eq": left == right,
-            "ne": left != right,
-            "lt": left < right,
-            "le": left <= right,
-            "gt": left > right,
-            "ge": left >= right,
-        }[self.relation]
+        return compare_exact(self.lhs.exact(), self.rhs.exact(), self.relation)
 
     def describe(self):
         return f"{self.lhs.exact()} {self.relation} {self.rhs.exact()}"
@@ -64,21 +56,37 @@ class PolynomialComparison(Model):
         )
 
 
+def _check_kind(value) -> str:
+    if isinstance(value, dict):
+        if "kind" in value:
+            return value["kind"]
+        if "lhs_coefficients" in value or "rhs_coefficients" in value:
+            return "polynomial"
+        return "numeric"
+    return getattr(value, "kind", "numeric")
+
+
+StatementCheck = Annotated[
+    Annotated[ExactComparison, Tag("numeric")] | Annotated[PolynomialComparison, Tag("polynomial")],
+    Discriminator(_check_kind),
+]
+
+
 class P2StatementSolve(Model):
     schema_version: Literal["1.0"] = "1.0"
     label: Literal["a", "b", "c", "d"]
     method: Text
-    checks: list[ExactComparison | PolynomialComparison] = Field(
-        default_factory=list, max_length=LIMITS["p2_checks"]
-    )
+    checks: list[StatementCheck] = Field(default_factory=list, max_length=LIMITS["p2_checks"])
     conclusion: bool | None = Field(strict=True)
 
     @model_validator(mode="after")
     def coherent(self):
         # The method describes a reduction, not a second free-text verdict.
-        if re.search(r"\b(?:đúng|sai|true|false)\b", self.method.casefold()):
+        if match := re.search(r"\b(?:đúng|sai|true|false)\b", self.method.casefold()):
             raise ValueError(
-                "Put the truth verdict only in conclusion; method must describe the reduction"
+                f"Put the truth verdict only in conclusion; method must describe the reduction "
+                f"(remove forbidden word {match.group(0)!r} from method; use phrases like "
+                f"'chính xác' or 'duy nhất' instead)"
             )
         if not self.checks:
             if self.conclusion is not None:

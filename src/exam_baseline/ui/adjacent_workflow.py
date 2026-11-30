@@ -5,13 +5,26 @@ import json
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, create_model, model_validator
+from pydantic import Field, ValidationError, create_model, model_validator
 
 from exam_baseline.core.models import Model, Text
 from exam_baseline.thpt import template
-from exam_baseline.thpt.agents import QUESTION_FORMAT, Agent, ReviewerAgent, SolverAgent
+from exam_baseline.thpt.agents import (
+    QUESTION_FORMAT,
+    Agent,
+    ReviewerAgent,
+    SolverAgent,
+    recover_single_answer_entries,
+    sanitize_question_dict,
+)
 from exam_baseline.thpt.fonts import DEFAULT_FONT_PROFILE, FontProfile, apply_font_profile
-from exam_baseline.thpt.models import Illustrations, Question, Review, Slot, Solution
+from exam_baseline.thpt.models import (
+    Illustrations,
+    Question,
+    Review,
+    SingleAnswerSolution,
+    Slot,
+)
 from exam_baseline.thpt.orchestrator import Orchestrator
 from exam_baseline.thpt.rendering import render_parts, student_view
 from exam_baseline.vact.schema import compact_schema
@@ -56,7 +69,7 @@ class AdjacentSection(Model):
 
 
 class AdjacentSolutions(Model):
-    entries: list[Solution] = Field(min_length=4, max_length=20)
+    entries: list[SingleAnswerSolution] = Field(min_length=4, max_length=20)
 
 
 class AdjacentReview(Review):
@@ -67,8 +80,71 @@ class AdjacentComposer(Agent):
     common = ADJACENT_COMMON
     role = "composer"
     response = AdjacentSection
+    supports_soft_recovery = True
     instruction = ADJACENT_INSTRUCTION
     wire_schema = staticmethod(compact_schema)
+
+    def __init__(self, *, allow_soft_recovery: bool = False):
+        self.allow_soft_recovery = allow_soft_recovery
+
+    def recover_unverified(self, data, contract, text, validate):
+        if not self.allow_soft_recovery or not text or not data.get("slots"):
+            return None
+        try:
+            packet = json.loads(text)
+            raw_questions = packet.get("questions") if isinstance(packet, dict) else None
+        except (ValueError, TypeError, AttributeError):
+            return None
+        if not isinstance(raw_questions, list):
+            return None
+        expected_ids = [slot["id"] for slot in data["slots"]]
+        by_id = {
+            item["id"]: item
+            for item in raw_questions
+            if isinstance(item, dict) and isinstance(item.get("id"), str)
+        }
+        if not all(qid in by_id for qid in expected_ids):
+            return None
+        recovered_questions = []
+        warnings: list[dict] = []
+        changed = False
+        for qid in expected_ids:
+            raw_item = by_id[qid]
+            try:
+                validated = Question.model_validate(raw_item, context=data)
+                recovered_questions.append(validated.model_dump())
+                continue
+            except ValidationError:
+                pass
+            changed = True
+            item, reasons = sanitize_question_dict(raw_item)
+            if item.get("calculation") is not None:
+                item["calculation"] = None
+            try:
+                validated = Question.model_validate(item, context=data)
+            except ValidationError:
+                return None
+            recovered_questions.append(validated.model_dump())
+            detail = "; ".join(reasons) if reasons else "một số ràng buộc định dạng chưa đạt chuẩn"
+            warnings.append(
+                {
+                    "code": "composer_soft_recovery",
+                    "questionId": qid,
+                    "message": (
+                        f"Câu {qid}: Composer chưa đạt hết ràng buộc sau các lượt thử lại "
+                        f"({detail}). Câu đã được giữ lại ở trạng thái cần giáo viên rà soát."
+                    ),
+                }
+            )
+        if not changed:
+            return None
+        try:
+            response = contract.model_validate({"questions": recovered_questions}, context=data)
+            if validate is not None:
+                validate(response)
+            return response, "composer_soft_recovery", warnings
+        except (ValidationError, ValueError):
+            return None
 
     def contract(self, data):
         @model_validator(mode="after")
@@ -92,7 +168,27 @@ class AdjacentSolver(SolverAgent):
     common = ADJACENT_COMMON
     response = AdjacentSolutions
     wire_schema = staticmethod(compact_schema)
-    instruction = SolverAgent.instruction + "\nSolve each multiple-choice item independently."
+    instruction = (
+        "Independently solve every multiple-choice item from its content and drawings. "
+        "Root object has ONLY entries. Each entry contains question_id, status "
+        "(solved, ambiguous, or unsolvable), answer (A, B, C, or D), and reasoning."
+    )
+
+    def __init__(self, *, allow_soft_recovery: bool = False):
+        self.allow_soft_recovery = allow_soft_recovery
+
+    def contract(self, data):
+        count = len(data["questions"])
+        return create_model(
+            "CheckedAdjacentSolutions",
+            __base__=AdjacentSolutions,
+            entries=(list[SingleAnswerSolution], Field(min_length=count, max_length=count)),
+        )
+
+    def recover_unverified(self, data, contract, text, validate):
+        if not self.allow_soft_recovery:
+            return None
+        return recover_single_answer_entries(data, contract, text, validate)
 
 
 class AdjacentReviewer(ReviewerAgent):
@@ -153,20 +249,31 @@ class AdjacentOrchestrator(Orchestrator):
     def render_source(self, questions, drawings, request, sections):
         return render_adjacent(questions, drawings, request)
 
-    async def illustrate(self, call, questions, revision):
+    async def illustrate(self, call, questions, revision, *, allow_soft_recovery: bool = False):
         if not any(q.illustration_request for q in questions):
             return Illustrations(drawings=[])
-        return await super().illustrate(call, questions, revision)
+        return await super().illustrate(
+            call, questions, revision, allow_soft_recovery=allow_soft_recovery
+        )
 
     async def solve(self, call, questions, drawings, revision, sections, request):
+        expected = [q.id for q in questions]
+
+        def check_solutions(book):
+            if [entry.question_id for entry in book.entries] != expected:
+                raise ValueError("Solver must cover every question in matrix order")
+
         return await call(
-            self.solver_type(),
+            self.solver_type(allow_soft_recovery=(revision == 1))
+            if self.solver_type is AdjacentSolver
+            else self.solver_type(),
             dict(
                 subject=request.subject,
                 questions=student_view(questions),
                 drawings=drawings.model_dump(),
             ),
             revision,
+            validate=check_solutions,
         )
 
 

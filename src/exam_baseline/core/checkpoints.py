@@ -3,6 +3,7 @@
 import json
 import os
 import tempfile
+import time
 from hashlib import sha256
 from pathlib import Path
 
@@ -32,8 +33,15 @@ def atomic_json(path: Path, value) -> None:
             json.dump(value, handle, ensure_ascii=False, indent=2)
             handle.flush()
             os.fsync(handle.fileno())
-        os.replace(temporary, path)
-        temporary = None
+        for attempt in range(6):
+            try:
+                os.replace(temporary, path)
+                temporary = None
+                break
+            except PermissionError:
+                if os.name != "nt" or attempt == 5:
+                    raise
+                time.sleep(0.02 * (attempt + 1))
     finally:
         if temporary is not None:
             temporary.unlink(missing_ok=True)
