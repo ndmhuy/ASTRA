@@ -972,10 +972,17 @@ class JobManager:
                     409,
                 )
             elif isinstance(exc, ContractError):
+                stage = {
+                    "composer": "soạn câu hỏi",
+                    "solver": "giải độc lập",
+                    "reviewer": "kiểm tra đề",
+                    "illustrator": "vẽ hình",
+                }.get(exc.stage, "xử lý AI")
                 error = UiError(
                     "invalid_contract",
-                    "Hệ thống soạn câu hỏi trả về nội dung chưa đúng định dạng. "
-                    "Đề chưa được xuất, thầy cô vui lòng thử lại.",
+                    f"Bước {stage} "
+                    "trả về nội dung không hợp lệ sau số lần hiệu chỉnh giới hạn. "
+                    "Đề chưa được xuất; cần kiểm tra chi tiết lỗi trước khi thử lại.",
                     details={"stage": exc.stage, "fields": exc.fields},
                 )
             elif isinstance(exc, ProviderError):

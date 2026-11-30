@@ -117,6 +117,9 @@ class Agent:
             "instruction": "Return the full corrected JSON; preserve question IDs.",
         }
 
+    def recover_contract(self, data, text, contract):
+        return None
+
     async def run(self, provider: LLMProvider, data: dict):
         contract = self.contract(data)
         schema = contract.model_json_schema()
@@ -165,6 +168,11 @@ class Agent:
                 if hasattr(provider, "record_contract"):
                     provider.record_contract("validated", normalized=normalized)
                 return response, completion
+        recovered = self.recover_contract(data, text, contract)
+        if recovered is not None:
+            if hasattr(provider, "record_recovery"):
+                provider.record_recovery("unverified_p2_evidence")
+            return recovered, completion
         raise ContractError(self.role, fields)
 
 
@@ -378,7 +386,8 @@ Legacy schemas without statement_solutions use a labeled verdict for every state
 with detailed reasoning; no preset verdict pattern.
 Only for question IDs starting P2 with statement_solutions in output_schema,
 return labels a,b,c,d. For each, method describes only the mathematical reduction:
-no Đúng/Sai/true/false verdict words.
+do not write a second independent verdict such as 'mệnh đề đúng' or 'statement false'.
+Ordinary mathematical wording such as 'thu được đúng biểu thức' is allowed.
 For numeric checks use kind=numeric with lhs/rhs Calculation objects and relation eq/ne/lt/le/gt/ge.
 For polynomial identities use kind=polynomial, lhs_coefficients and rhs_coefficients as exact
 number strings in ASCENDING degree order (constant first), and relation=eq. For example,
@@ -398,12 +407,24 @@ decreasing uses lt, even when that relation fails. Do not check the opposite dir
 then negate only conclusion. On contract feedback, repair ALL listed checks and conclusions.
 Recompute from
 the student givens, not prior answers. Never round intermediate checks or use approximate
-substitutes for symbolic quantities. For unsupported proof use checks=[], conclusion=null
+substitutes for symbolic quantities. The exact tool supports abs and square roots only
+when the result is rational and exact.
+For radical comparisons, a squared comparison is valid only after checking signs/domains;
+never square away a sign or replace an irrational value by a rounded decimal.
+For unsupported proof use checks=[], conclusion=null
 and status=ambiguous. Otherwise status=solved. Omit aggregate answer and reasoning: the
 server derives both from these checked conclusions. Never copy an example verdict pattern.
 For P3 return only the final numeric answer using a decimal comma (e.g. "10,7" or "-2").
 Check domains, units, rounding, uniqueness and diagrams.
 Mark ambiguous/unsolvable explicitly; never guess a missing condition."""
+
+    def recover_contract(self, data, text, contract):
+        # Failed repair passes retain their old evidence via the transaction handler.
+        if data.get("solver_repair") or solver_entry_type(data) is not P2Solution:
+            return None
+        from exam_baseline.thpt.p2_recovery import recover_p2
+
+        return recover_p2(data, text, contract)
 
     def contract_feedback(self, data, text, fields):
         feedback = super().contract_feedback(data, text, fields)

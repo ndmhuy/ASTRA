@@ -120,5 +120,9 @@ class RecordingProvider:
                 )
             self.on_attempt()
 
+    def record_recovery(self, reason):
+        # Keep invalid_contract, fields and the original response for honest metrics.
+        self.record["recovery"] = reason
+
     def record_contract(self, status, fields=None, normalized=False):
         self.record.update(status=status, fields=fields, normalized_json_fence=normalized)
