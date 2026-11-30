@@ -137,6 +137,10 @@ export const ExamPaperView: React.FC<ExamPaperViewProps> = ({
     () => buildQuestionReviewSummary(questions, warnings, visualWarnings),
     [questions, warnings, visualWarnings]
   );
+  const unresolvedRepairs = useMemo(
+    () => questions.filter(question => question.repair && question.answerCheck !== 'matched'),
+    [questions]
+  );
   const issueCount = reviewSummary.answerIssueItems.length;
   const lastAutoRequested = useRef<string>('');
   const questionElements = useRef(new Map<string, HTMLElement>());
@@ -427,12 +431,12 @@ export const ExamPaperView: React.FC<ExamPaperViewProps> = ({
                   </div>
                 </div>
 
-                {questions.some(question => question.repair) && (
+                {unresolvedRepairs.length > 0 && (
                   <details className="review-queue-unapproved" open>
-                    <summary>Báo cáo sửa câu bị đánh dấu ({questions.filter(question => question.repair).length} câu)</summary>
+                    <summary>Báo cáo sửa câu bị đánh dấu ({unresolvedRepairs.length} câu)</summary>
                     <p>Kết quả kiểm tra tự động sau lượt sửa; thầy cô vẫn cần duyệt câu và đề.</p>
                     <div className="review-queue-chips">
-                      {questions.filter(question => question.repair).map(question => (
+                      {unresolvedRepairs.map(question => (
                         <button key={questionNodeKey(question)} type="button" className="review-queue-chip" onClick={() => jumpToQuestion(questionNodeKey(question), true)}>
                           <strong>{formatQuestionLabel(question)}</strong><span>{getQuestionRepairLabel(question)}</span>
                         </button>

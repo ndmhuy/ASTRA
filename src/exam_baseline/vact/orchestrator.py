@@ -30,7 +30,7 @@ class Orchestrator(BaseWorkflow):
     def extra_output(self, sections):
         return dict(passages=[p.model_dump() for section in sections for p in section.passages])
 
-    async def illustrate(self, call, questions, revision):
+    async def illustrate(self, call, questions, revision, *, allow_soft_recovery: bool = False):
         requested = [
             dict(question_id=q.id, stem=q.stem, description=q.illustration_request)
             for q in questions
@@ -39,11 +39,19 @@ class Orchestrator(BaseWorkflow):
         drawings = []
         for offset in range(0, len(requested), 4):
             chunk = requested[offset : offset + 4]
+            expected = {r["question_id"] for r in chunk}
+
+            def check_chunk(book, expected_ids=expected):
+                actual = {d.question_id for d in book.drawings}
+                if len(actual) != len(book.drawings) or actual != expected_ids:
+                    raise ValueError("Illustrator returned drawings for the wrong batch")
+
             book = await call(
-                self.illustrator_type(), dict(part=f"drawings_{offset}", requests=chunk), revision
+                self.illustrator_type(),
+                dict(part=f"drawings_{offset}", requests=chunk),
+                revision,
+                validate=check_chunk,
             )
-            if {d.question_id for d in book.drawings} != {r["question_id"] for r in chunk}:
-                raise ValueError("Illustrator returned drawings for the wrong batch")
             drawings.extend(book.drawings)
         return Illustrations(drawings=drawings)
 
@@ -51,7 +59,12 @@ class Orchestrator(BaseWorkflow):
         # Each Solver batch receives complete student context, never private answers.
         async def solve_batch(item):
             batch, section = item
-            book = await call(
+
+            def check_batch(book, expected_ids=batch.ids):
+                if [entry.question_id for entry in book.entries] != expected_ids:
+                    raise ValueError("Solver batch IDs differ from the VACT matrix")
+
+            return await call(
                 self.solver_type(),
                 dict(
                     part=batch.id,
@@ -62,10 +75,8 @@ class Orchestrator(BaseWorkflow):
                     ],
                 ),
                 revision,
+                validate=check_batch,
             )
-            if [entry.question_id for entry in book.entries] != batch.ids:
-                raise ValueError("Solver batch IDs differ from the VACT matrix")
-            return book
 
         books = await run_bounded(
             list(zip(template.batches(), sections, strict=True)),

@@ -50,8 +50,8 @@ def test_roots_and_absolute_values_are_exact(expression, expected):
 @pytest.mark.parametrize(
     "expression",
     [
-        "sqrt(2)",
-        "2**(1/2)",
+        "2**(1/3)",
+        "sin(2)",
         "sqrt(-1)",
         "sqrt(9, 4)",
         "abs(x=1)",
@@ -66,7 +66,7 @@ def test_new_operations_never_approximate_or_allow_arbitrary_calls(expression):
 
 def invalid_packet():
     entries = [p2_solve_fixture(f"P2-{i}") for i in (1, 2)]
-    entries[0]["statement_solutions"][0]["checks"][0]["lhs"]["expression"] = "sqrt(2)"
+    entries[0]["statement_solutions"][0]["checks"][0]["lhs"]["expression"] = "2**(1/3)"
     entries[0]["statement_solutions"][1]["conclusion"] = False
     return {"entries": entries}
 
@@ -88,7 +88,7 @@ def test_only_invalid_statements_become_unverified_with_raw_failure_preserved(tm
     first, second = result.entries
     assert first.status == "ambiguous" and second.status == "solved"
     assert [s.conclusion for s in first.statement_solutions] == [None, None, True, True]
-    assert "Irrational square root" in first.reasoning
+    assert "Unsupported arithmetic operation" in first.reasoning
     assert "contradicts exact" in first.reasoning
     assert (
         compare_answer(question(request().slots[12]).model_dump(), first.model_dump())[0]

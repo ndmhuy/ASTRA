@@ -150,3 +150,16 @@ test('Solver repair labels preserve unresolved teacher review', () => {
   assert.equal(getQuestionReviewState(q).kind, 'matched_unapproved');
   assert.equal(getQuestionRepairLabel({ ...q, repair: { ...repair, status: 'needs_review', failed: true } }), 'Chưa sửa được · Cần xem lại');
 });
+
+test('matched repaired questions hide repair warning boxes and queue chips', () => {
+  const paper = fs.readFileSync(
+    new URL('../src/components/Workspace/LiveCanvas/ExamPaperView.tsx', import.meta.url),
+    'utf8'
+  );
+  const card = fs.readFileSync(
+    new URL('../src/components/Workspace/LiveCanvas/QuestionCard.tsx', import.meta.url),
+    'utf8'
+  );
+  assert.match(paper, /question\.repair && question\.answerCheck !== 'matched'/);
+  assert.match(card, /question\.repair && !matched && \(/);
+});

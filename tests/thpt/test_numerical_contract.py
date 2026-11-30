@@ -87,7 +87,7 @@ def test_mathematical_power_alias_preserves_exact_precedence(expression, expecte
     assert Calculation(expression=expression).exact() == Fraction(expected)
 
 
-@pytest.mark.parametrize("expression", ["2^101", "2^(1/2)", "True^2", "2^^3"])
+@pytest.mark.parametrize("expression", ["2^101", "2^(1/3)", "True^2", "2^^3"])
 def test_power_alias_does_not_bypass_exact_arithmetic_limits(expression):
     with pytest.raises(ValidationError):
         Calculation(expression=expression)
@@ -153,12 +153,57 @@ def test_final_rounding_has_no_binary_float_or_intermediate_quantization(value, 
     assert finalize(Fraction(value), digits) == expected
 
 
-@pytest.mark.parametrize("expression", ["1/0", "sqrt(2)", "1e9999"])
+@pytest.mark.parametrize("expression", ["1/0", "sin(1)", "sqrt(-2)", "1e9999"])
 def test_unsupported_arithmetic_is_not_fabricated(expression):
     with pytest.raises(ValidationError):
         Calculation(expression=expression)
     with pytest.raises(ValueError, match="nonterminating"):
         finalize(Fraction(1, 3), None)
+    with pytest.raises(ValueError, match="nonterminating"):
+        finalize(Calculation(expression="sqrt(2)").exact(), None)
+
+
+def test_certified_square_root_intervals_verify_p3_rounding_and_reject_fake_claims():
+    from exam_baseline.thpt.p2 import ExactComparison
+
+    # Real cases from runs 449d786d (P3-3) and ba59147b (P3-2, P3-3)
+    assert finalize(Calculation(expression="sqrt(162)").exact(), 2) == "12,73"
+    assert finalize(Calculation(expression="15/sqrt(34)").exact(), 2) == "2,57"
+    assert finalize(Calculation(expression="12*sqrt(10)/13").exact(), 1) == "2,9"
+    assert finalize(Calculation(expression="2^(1/2)").exact(), 2) == "1,41"
+    verify_final(
+        Calculation(
+            steps=[dict(name="d", expression="15/sqrt(34)")],
+            expression="d",
+        ),
+        "Tính khoảng cách. Làm tròn kết quả đến hàng phần trăm.",
+        "2,57",
+    )
+    # Wrong rounding on an irrational radical is still rejected.
+    with pytest.raises(ValueError, match="final step"):
+        verify_final(
+            Calculation(expression="15/sqrt(34)"),
+            "Tính khoảng cách. Làm tròn kết quả đến hàng phần trăm.",
+            "2,58",
+        )
+    # Rounded claimed_exact on a radical step is rejected (no intermediate rounding).
+    with pytest.raises(ValidationError, match="omit claimed_exact"):
+        Calculation(
+            steps=[dict(name="d", expression="15/sqrt(34)", claimed_exact="2.57")],
+            expression="d",
+        )
+    # Disjoint radical inequality is certified; overlapping radical equality requires squaring.
+    assert ExactComparison(
+        lhs=Calculation(expression="sqrt(173)/3"),
+        relation="gt",
+        rhs=Calculation(expression="4"),
+    ).result()
+    with pytest.raises(ValueError, match="square both sides"):
+        ExactComparison(
+            lhs=Calculation(expression="sqrt(8)"),
+            relation="eq",
+            rhs=Calculation(expression="2*sqrt(2)"),
+        ).result()
 
 
 @pytest.mark.parametrize("role", ["composer", "solver"])
