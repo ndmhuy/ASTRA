@@ -104,3 +104,20 @@ def test_job_manager_progress_transitions_deduplicates_and_caps_thinking_steps(t
     assert len(capped) == MAX_THINKING_STEPS
     assert sum(1 for step in capped if step["status"] == "active") == 1
     assert capped[-1]["status"] == "active"
+
+
+def test_repair_pass_keeps_stage_monotonic_and_preserves_thinking_steps(tmp_path):
+    manager = JobManager(Settings(_env_file=None, demo_mode=True, ui_output_root=tmp_path), root=tmp_path)
+    job_id = _seed_job(manager)
+
+    manager.progress(job_id, "solver", "P1", 1)
+    assert manager.status(job_id)["stage"] == 4
+    assert manager.status(job_id)["percent"] == 65
+
+    # Looping back to composer for revision 2 must never regress stage/percent
+    manager.progress(job_id, "composer", "P1", 2)
+    view = manager.status(job_id)
+    assert view["stage"] == 4
+    assert view["percent"] == 65
+    assert [step["id"] for step in view["thinking"]] == ["solver:P1:1", "composer:P1:2"]
+    assert [step["status"] for step in view["thinking"]] == ["done", "active"]

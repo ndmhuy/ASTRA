@@ -836,7 +836,7 @@ class JobManager:
             )
             thinking = thinking[-MAX_THINKING_STEPS:]
         job["progress"].update(
-            stage=stage,
+            stage=max(stage, job["progress"].get("stage", 0)),
             stageName=role,
             percent=max(percent, job["progress"]["percent"]),
             statusMessage=_format_progress_message(role, part, revision),
@@ -1063,12 +1063,16 @@ class JobManager:
                     contractExport=bool(contract_artifacts.profile(job["request"]["formatId"])),
                     **extra_fields,
                 )
+                thinking = [
+                    {**item, "status": "done"} for item in (job["progress"].get("thinking") or [])
+                ]
                 job["progress"].update(
                     stage=6,
                     stageName="completed",
                     percent=100,
                     completedItems=len(questions),
                     statusMessage="Đề đã sẵn sàng để kiểm tra",
+                    thinking=thinking,
                 )
                 await self._save_version(job, "generated")
         except GenerationPaused:
