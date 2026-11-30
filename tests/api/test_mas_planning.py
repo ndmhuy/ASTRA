@@ -5,6 +5,7 @@ import json
 import sys
 from threading import Event
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
@@ -12,6 +13,7 @@ from fastapi.testclient import TestClient
 from exam_baseline.core.checkpoints import GenerationPaused
 from exam_baseline.core.contracts import Completion, ProviderError
 from exam_baseline.thpt.rag import default_request
+from exam_baseline.ui.contracts import format_catalog
 from tests.api.test_generation_recovery import until
 from tests.api.test_ui_jobs import PAYLOAD, fixture_app, wait
 
@@ -75,7 +77,7 @@ def fake_runtime(monkeypatch, state="ready"):
 def start(client, **updates):
     response = client.post(
         "/api/exams/generate?prepare_with_mas=true",
-        json={**PAYLOAD, **updates},
+        json={**PAYLOAD, "confirmed": True, **updates},
         headers={"Idempotency-Key": "synthetic-mas"},
     )
     assert response.status_code == 202, response.json()
@@ -138,6 +140,115 @@ def test_blocked_never_starts_generation_and_retry_preserves_details(tmp_path, m
         assert not (tmp_path / job / "_generation").exists()
     assert len(captured) == 1
     assert not any(provider.calls for provider in providers.values())
+
+
+@pytest.mark.parametrize(
+    "format_id, subject",
+    [
+        ("thpt-math", "Toán"),
+        ("thpt-physics", "Vật lí"),
+        ("thpt-chemistry", "Hoá học"),
+        ("thpt-biology", "Sinh học"),
+        ("thpt-history", "Lịch sử"),
+        ("thpt-geography", "Địa lí"),
+        ("thpt-english", "Tiếng Anh"),
+    ],
+)
+def test_confirmed_catalog_mapping_uses_no_unselected_uploads(
+    tmp_path, monkeypatch, format_id, subject
+):
+    captured, _ = fake_runtime(monkeypatch, "blocked")
+    app, _ = fixture_app(tmp_path)
+    preset = next(item for item in format_catalog() if item["id"] == format_id)
+    instruction = "Chủ đề: Nội dung tổng hợp\nĐộ khó: Vừa phải\nYêu cầu bổ sung: Giữ ký hiệu x²."
+    with TestClient(app) as client:
+        upload(client, "unused.txt", "supplementary", b"Unselected.")
+        job = start(
+            client,
+            formatId=format_id,
+            subject=preset["subjects"][0],
+            prompt=instruction,
+            durationMinutes=preset["durationMinutes"],
+            itemCount=preset["totalQuestions"],
+        )
+        assert wait(client, job)["error"]["code"] == "mas_plan_blocked"
+    (value,) = captured
+    assert (value.exam_type, value.subject, value.grade) == ("THPTQG", subject, 12)
+    assert (value.instruction, value.matrix, value.materials) == (instruction, None, ())
+
+
+@pytest.mark.parametrize(
+    "case, code",
+    [
+        ("two-matrices", "mas_matrix_conflict"),
+        ("missing-original", "mas_document_original_missing"),
+        ("wrong-part", "mas_matrix_incompatible"),
+    ],
+)
+def test_bad_selected_matrix_stops_before_planner(tmp_path, monkeypatch, case, code):
+    captured, _ = fake_runtime(monkeypatch)
+    app, providers = fixture_app(tmp_path)
+    row = b"P1,100" if case == "wrong-part" else b"P1,1"
+    with TestClient(app) as client:
+        files = [upload(client, "matrix.csv", "matrix", b"Part,Question\n" + row)]
+        if case == "two-matrices":
+            files.append(upload(client, "second.csv", "matrix", b"Part,Question\nP1,1"))
+        if case == "missing-original":
+            (tmp_path / "input-documents" / f"{files[0]}.bin").unlink()
+        status = wait(client, start(client, uploadedFiles=files))
+        assert status["error"]["code"] == code
+        assert status["resumeAvailable"] is False
+    assert not captured
+    assert not any(provider.calls for provider in providers.values())
+
+
+@pytest.mark.parametrize(
+    "updates, code",
+    [
+        ({"confirmed": None}, "mas_confirmation_required"),
+        ({"prompt": "Yêu cầu bổ sung: Bỏ phần II."}, "mas_structure_conflict"),
+        ({"prompt": "Yêu cầu bổ sung: Thời lượng 50 phút."}, "mas_structure_conflict"),
+        (
+            {"uploadedFiles": ["83fbe67d-5e7a-4608-85a9-2aa3314b809f"]},
+            "document_not_found",
+        ),
+    ],
+)
+def test_invalid_confirmed_payload_is_rejected_before_queueing(tmp_path, updates, code):
+    app, _ = fixture_app(tmp_path)
+    with TestClient(app) as client:
+        response = client.post(
+            "/api/exams/generate?prepare_with_mas=true",
+            json={**PAYLOAD, "confirmed": True, **updates},
+            headers={"Idempotency-Key": "rejected-mas"},
+        )
+    assert response.status_code == 422
+    assert response.json()["error"]["code"] == code
+
+
+def test_existing_upload_must_belong_to_the_linked_workspace(tmp_path):
+    app, _ = fixture_app(tmp_path)
+    workspace = uuid4()
+    with TestClient(app) as client:
+        saved = client.put(
+            f"/api/workspaces/{workspace}",
+            json={
+                "mode": "custom",
+                "title": "Synthetic",
+                "draft": "",
+                "messages": [],
+                "revision": 0,
+            },
+        )
+        assert saved.is_success
+        foreign = upload(client, "foreign.txt", "supplementary", b"Another workspace.")
+        rejected = client.post(
+            f"/api/exams/generate?prepare_with_mas=true&workspace_id={workspace}",
+            json={**PAYLOAD, "confirmed": True, "uploadedFiles": [foreign]},
+            headers={"Idempotency-Key": "outside-workspace"},
+        )
+    assert rejected.status_code == 422
+    assert rejected.json()["error"]["code"] == "mas_document_not_in_workspace"
 
 
 @pytest.mark.parametrize("operation", ["resume", "retry"])

@@ -141,11 +141,22 @@ class JobStore:
                 return job, False
             if workspace_id is not None:
                 current = db.execute(
-                    "SELECT 1 FROM workspaces WHERE id=? AND archived=0",
+                    "SELECT draft FROM workspaces WHERE id=? AND archived=0",
                     (workspace_id,),
                 ).fetchone()
                 if current is None:
                     raise UiError("workspace_not_found", "Không tìm thấy đề đã lưu.", 404)
+                request = data.get("request", {})
+                if request.get("prepareWithMas") and request.get("uploadedFiles"):
+                    available = {
+                        item["id"] for item in json.loads(current[0]).get("inputDocuments", [])
+                    }
+                    if not available.issuperset(request["uploadedFiles"]):
+                        raise UiError(
+                            "mas_document_not_in_workspace",
+                            "Tài liệu đã chọn không gắn với đề này. Hãy chọn lại tệp.",
+                            422,
+                        )
                 if resumed_from := data.get("resumedFrom"):
                     latest = db.execute(
                         "SELECT job_id FROM workspace_jobs WHERE workspace_id=? "

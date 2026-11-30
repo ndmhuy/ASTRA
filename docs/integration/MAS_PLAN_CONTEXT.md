@@ -28,8 +28,10 @@ bốn ý riêng. Math RAG tiếp tục kiểm tra phạm vi và bằng chứng c
 ## Hợp đồng với chatbot và UI
 
 - Gửi yêu cầu đã xác nhận qua `POST /api/exams/generate?prepare_with_mas=true`.
-  Giữ generation body, `Idempotency-Key`, workspace và các ID `uploadedFiles`.
-  Backend đọc metadata đã lưu để tìm ma trận và kiểm SHA-256 của nội dung gốc.
+  Body gồm preset `formatId`/`formatVersion`, các thông số đã khóa, nội dung
+  `prompt`, `confirmed: true` và `uploadedFiles` chỉ gồm ID được chọn cho lượt đó.
+  Giữ `Idempotency-Key` và workspace. Backend ánh xạ mã môn từ preset, phân loại
+  ID ma trận và tài liệu theo metadata đã lưu, rồi kiểm SHA-256 của tệp gốc.
   Hỗ trợ một ma trận CSV hoặc DOCX qua upload hiện tại. Tệp tải bằng bản cũ
   cần được đính kèm lại nếu thiếu bản gốc. Dùng cờ này cho preset THPT có model.
 - Lấy `GET /api/exams/{jobId}/status` hoặc luồng events. Sau lập kế hoạch có

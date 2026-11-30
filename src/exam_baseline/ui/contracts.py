@@ -3,10 +3,10 @@
 import json
 from datetime import datetime
 from importlib.resources import files
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, ConfigDict, Field, model_validator
+from pydantic import AwareDatetime, ConfigDict, Field, StringConstraints, model_validator
 
 from exam_baseline.core.models import Model
 from exam_baseline.thpt.models import Slot
@@ -23,7 +23,13 @@ def format_catalog(*, demo_mode: bool = False) -> list[dict]:
     ] + [dict(item, available=not demo_mode) for item in subject_catalog()]
 
 
-class GenerateRequest(Model):
+class ThptIntake(Model):
+    prompt: Annotated[str, StringConstraints(max_length=10000, strip_whitespace=False)] = ""
+    uploadedFiles: DocumentIds = Field(default_factory=list)
+    confirmed: Literal[True] | None = None
+
+
+class GenerateRequest(ThptIntake):
     formatId: Literal["thpt-math"] = "thpt-math"
     formatVersion: Literal["1"] = "1"
     subject: Literal["Toán Học"]
@@ -31,8 +37,6 @@ class GenerateRequest(Model):
     examType: Literal["THPT_STANDARD"]
     durationMinutes: Literal[90]
     itemCount: Literal[22]
-    prompt: str = Field(default="", max_length=10000)
-    uploadedFiles: DocumentIds = Field(default_factory=list)
     slots: list[Slot] | None = None
 
     @model_validator(mode="after")
@@ -65,7 +69,7 @@ class VactGenerateRequest(Model):
         return self
 
 
-class SubjectGenerateRequest(Model):
+class SubjectGenerateRequest(ThptIntake):
     formatId: FormatId
     formatVersion: Literal["1"] = "1"
     subject: str
@@ -73,8 +77,6 @@ class SubjectGenerateRequest(Model):
     examType: Literal["THPT_STANDARD"]
     durationMinutes: Literal[DURATION]
     itemCount: int = Field(strict=True)
-    prompt: str = Field(default="", max_length=10000)
-    uploadedFiles: DocumentIds = Field(default_factory=list)
 
     @model_validator(mode="after")
     def validate_format(self):
