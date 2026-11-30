@@ -1,7 +1,7 @@
 import guide from '../../../src/exam_baseline/resources/agent/app-guide.json' with { type: 'json' };
 import type { ExamFormat } from '../types/exam.ts';
 import { familyFor, namedTemplate } from './knowledge.ts';
-import { fold } from './language.ts';
+import { fold, withoutQuestionParticle } from './language.ts';
 import { polite, requestText } from './local.ts';
 
 export type GuideTopic = keyof typeof guide.topics;
@@ -15,7 +15,7 @@ const choices = (formats: ExamFormat[]) => formats.filter(format => format.avail
 const numbered = (steps: string[]) => steps.map((step, index) => `${index + 1}. ${step}`).join('\n');
 
 export function guideQuestion(text: string, formats: ExamFormat[]): { helpTopic: GuideTopic; subject?: string; family?: string } | undefined {
-  const topic = aliases.get(text);
+  const topic = aliases.get(text) ?? aliases.get(withoutQuestionParticle(text));
   if (topic) return { helpTopic: topic };
   const subject = /^(?:cach (?:tao|soan)|huong dan (?:tao|soan)|lam sao de (?:tao|soan)) de(?: thi)?(?: (.+))?$/.exec(text);
   if (!subject) return;

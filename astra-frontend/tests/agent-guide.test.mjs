@@ -51,6 +51,28 @@ test('general usage explains both ways to start and what to do after generation'
   assert.deepEqual(practice.parameters, { topic: 'SAT Math', count: 10, minutes: 20 });
 });
 
+test('help paraphrases work locally with casual wording and no catalog', () => {
+  const overview = meaning('CAPABILITY_INQUIRY', {}, 'QUESTION');
+  const usage = meaning('CAPABILITY_INQUIRY', { helpTopic: 'usage' }, 'GUIDANCE');
+
+  for (const [queries, expected] of [
+    [['ASTRA CÓ THỂ LÀM GÌ VẬY Ạ?', 'cai app ni lam duoc chi he?', 'App này làm dc gì?'], overview],
+    [['Bạn ơi, xài cái app ni răng rứa?', 'chi tui cach xai app ni voi', 'App này dùng kiểu gì vậy ạ?'], usage],
+  ]) {
+    for (const query of queries) {
+      assert.deepEqual(understandLocal(query, { formats: [] }).frame, expected, query);
+    }
+  }
+
+  for (const query of [
+    'Ứng dụng này làm được gì rồi tạo đề Toán THPT',
+    'Hướng dẫn xài app và mở PDF',
+    '“App này có những tính năng gì?”',
+  ]) {
+    assert.equal(understandLocal(query, { formats }).kind, 'defer', query);
+  }
+});
+
 test('step-by-step guide offers available templates and waits for explicit progress', () => {
   const live = formats.filter(format => format.available);
   const guide = startGuide('create', live);
