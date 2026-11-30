@@ -49,7 +49,6 @@ test('saved exam navigation uses the sidebar title and keeps a library query on 
     {id: 'OPEN_SESSION', args: {title: 'de thi sinh hoc'}},
   ]);
   assert.equal(understandLocal('“Mở đề Toán”', context).kind, 'defer');
-  assert.equal(understandLocal('Mở đề A rồi xem đáp án câu 5', context).kind, 'defer');
   const source = {
     id: 'current', title: 'Nháp đang mở', mode: 'custom',
     messages: [{id: 'turn', role: 'user', content: 'Mở đề Vắng Mặt'}],
@@ -63,6 +62,22 @@ test('saved exam navigation uses the sidebar title and keeps a library query on 
   assert.deepEqual(matchLibraryTitles(sessions, 'inh'), []);
   assert.deepEqual(matchLibraryTitles(sessions, 'Vắng Mặt'), []);
   assert.deepEqual(searchSessions(sessions, 'Vắng Mặt', 'turn'), []);
+});
+
+test('ordered actions keep a quoted exam name and a specific question together', () => {
+  assert.deepEqual(planMeaning(read('Mở đề “Sinh học và sức khỏe” rồi xem đáp án câu 5 phần I')).intents, [
+    {id: 'OPEN_SESSION', args: {title: 'sinh hoc va suc khoe'}},
+    {id: 'FOCUS_QUESTION', args: {number: 5, part: 'P1', aspect: 'answer'}},
+  ]);
+  assert.deepEqual(planMeaning(read('Mở đề Hóa A, mở PDF rồi duyệt đề rồi xuất PDF')).intents.map(intent => intent.id),
+    ['OPEN_SESSION', 'SET_VIEW', 'APPROVE', 'EXPORT']);
+  for (const message of [
+    'Mở đề Hóa A rồi đừng xuất PDF',
+    'Mở đề Hóa A rồi “duyệt đề”',
+    'Mở đề Hóa A rồi làm công việc khác',
+    'Nếu đã kiểm tra thì mở PDF rồi duyệt đề',
+    'Mở PDF rồi duyệt đề được không?',
+  ]) assert.equal(understandLocal(message, context).kind, 'defer', message);
 });
 
 test('coordinated read requests run together while incompatible requests defer intact', () => {

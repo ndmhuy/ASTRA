@@ -3,6 +3,7 @@ import type { IExamService, SavedWorkspace, WorkspaceDraft } from '../services/e
 import { conversationFor, suggestedTitle, titleFrom, touched, type Conversation } from '../agent/memory.ts';
 import type { InputDocument, InputDocumentsUpdate } from '../services/inputDocuments';
 import type { Intake } from '../agent/intake.ts';
+import type { ExamView } from '../agent/intelligence.ts';
 import { reconcileNotes, type Note } from '../agent/notes.ts';
 import { activeGeneration, restingGeneration, generationJob } from '../agent/lifecycle.ts';
 export { activeGeneration, restingGeneration, generationJob } from '../agent/lifecycle.ts';
@@ -20,6 +21,7 @@ export interface ExamSession {
   inputDocuments?: InputDocument[];
   jobId: string | null;
   generationId?: string;
+  generationFollowUp?: { jobId: string; views: ExamView[] };
   generationError?: string;
   generationStopped?: boolean;
   stoppedJobId?: string;
@@ -58,8 +60,9 @@ interface WorkspaceSave {
 
 const LEGACY_SESSIONS_KEY = 'astra.sessions.v1';
 const AGENT_MEMORY_KEY = 'astra.agent.workspaces.v1';
-type AgentMemory = Pick<ExamSession, 'conversation' | 'intake' | 'notes'>;
-const agentMemory = ({ conversation, intake, notes }: AgentMemory): AgentMemory => ({ conversation, intake, notes });
+type AgentMemory = Pick<ExamSession, 'conversation' | 'intake' | 'notes' | 'generationFollowUp'>;
+const agentMemory = ({ conversation, intake, notes, generationFollowUp }: AgentMemory): AgentMemory =>
+  ({ conversation, intake, notes, generationFollowUp });
 const BROWSER_ID_PREFIX = 'browser:';
 
 function originalId(session: ExamSession) {
@@ -605,14 +608,21 @@ export class ExamSessions {
   }
 
   setIntake(id: string, intake: Intake | undefined) { this.update(id, session => ({ ...session, intake })); }
-  moveUserTurn(sourceId:string,targetId:string,messageId:string) {
+  clearGenerationFollowUp(id: string, jobId?: string) {
+    const next = this.sessions.find(session => session.id === id)?.generationFollowUp;
+    if (!next || (jobId && next.jobId !== jobId)) return false;
+    this.update(id, session => ({ ...session, generationFollowUp: undefined }));
+    return true;
+  }
+  moveUserTurn(sourceId: string, targetId: string, messageId: string, intoSavedExam = false) {
     const source=this.sessions.find(session=>session.id===sourceId);
     const target=this.sessions.find(session=>session.id===targetId);
     const message=source?.messages.find(item=>item.id===messageId&&item.role==='user');
-    if(!message || !target || target.jobId || target.messages.length)return false;
+    if (!message || !target || sourceId === targetId || (!intoSavedExam && (target.jobId || target.messages.length))) return false;
+    const examVersion = target.jobId && target.package?.revision ? { jobId: target.jobId, revision: target.package.revision } : null;
     // Move exactly this turn; background receipts and the old job stay in place.
     this.update(sourceId,session=>({...session,messages:session.messages.filter(item=>item.id!==messageId)}),true);
-    this.update(targetId,session=>({...session,messages:[{...message,examVersion:null}]}),true);
+    this.update(targetId, session => ({ ...session, messages: [...session.messages, { ...message, examVersion }] }), true);
     return true;
   }
   rememberQuestion(id: string, stableId: string, jobId: string, revision: number, sourceId: string) {
@@ -723,14 +733,14 @@ export class ExamSessions {
     }, true);
   }
   sendMessage(id: string, content: string) { this.appendMessage(id, 'user', content); }
-  async generate(id: string, params: ExamRequestParams) {
+  async generate(id: string, params: ExamRequestParams, views?: ExamView[]) {
     const start = () => {
       if (this.storageReadOnly || (typeof localStorage !== 'undefined' &&
         localStorage.getItem('astra.sessions.v1') !== this.storageImage)) {
         this.setError(id, new Error('Tủ đề đã thay đổi trong tab khác. Hãy tải lại trước khi tạo đề.'));
         return undefined;
       }
-      return this.startGeneration(id, params);
+      return this.startGeneration(id, params, views);
     };
     if (typeof navigator !== 'undefined' && navigator.locks) {
       return navigator.locks.request(`astra-generate:${id}`, { ifAvailable: true }, lock => {
@@ -743,7 +753,7 @@ export class ExamSessions {
     return start();
   }
 
-  private async startGeneration(id: string, params: ExamRequestParams) {
+  private async startGeneration(id: string, params: ExamRequestParams, views?: ExamView[]) {
     const existing = this.sessions.find(session => session.id === id);
     if (!existing || existing.status === 'generating' || existing.generationId || this.starting.has(id)) return;
     const shared = this.workspaceSaves.has(id);
@@ -770,6 +780,7 @@ export class ExamSessions {
       errorCode: undefined,
       progress: undefined,
       generationError: undefined,
+      generationFollowUp: undefined,
       generationStopped: false,
       stoppedJobId: undefined,
       ...(keepExam ? {} : {
@@ -796,6 +807,7 @@ export class ExamSessions {
       const { jobId, executionVersion, status } = await this.service.startGeneration({ ...params, clientRequestId: requestId }, shared ? id : undefined);
       if (this.disposed || !this.sessions.some(session => session.id === id)) return;
       this.update(id, session => ({ ...session, ...(keepExam ? { generationId: jobId } : { jobId }),
+        generationFollowUp: views?.length ? { jobId, views } : undefined,
         ...(executionVersion ? { progress: { stage: 0, stageName: 'queued', percent: 0,
           completedItems: 0, totalItems: params.itemCount, estimatedSecondsLeft: 0,
           statusMessage: 'Đã xếp hàng tạo đề', jobId, executionVersion, status: status ?? 'queued' } } : {}),
