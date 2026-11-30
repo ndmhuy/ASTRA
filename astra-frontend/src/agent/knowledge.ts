@@ -30,6 +30,20 @@ export function matchAdjacentTopic(message: string): AdjacentTopicConfig | undef
   return matches.length === 1 ? matches[0] : undefined;
 }
 
+export function unsupportedPracticeMode(topicId: string, value: string) {
+  const text = fold(value).replace(/\bkhong (?:can |co |gom |dung |lam )?(?:phan )?(?:tu luan|dung sai|tra loi ngan|nghe|noi|listening|speaking)\b/g, '');
+  if (/\b(?:(?:chi|dang|phan|cau|gom|them|co) (?:phan |cau )?(?:tu luan|dung sai|tra loi ngan)|(?:sat|ielts|toeic|toefl|act) (?:tu luan|essay))\b/.test(text)) {
+    return 'Dạng bài luyện này hiện hỗ trợ câu trắc nghiệm A–D. ASTRA chưa tạo được kiểu câu bạn yêu cầu.';
+  }
+  const oralSection = /\b(?:ielts|toeic|toefl(?: ibt)?|phan|chi phan|chi|tap trung vao) (?:nghe|noi|listening|speaking)\b/;
+  const writingSection = /\b(?:ielts|toefl(?: ibt)?|phan|chi phan|chi) (?:writing|viet)\b/;
+  if ((['ielts', 'toeic', 'toefl'].includes(topicId) && oralSection.test(text)) ||
+      (['ielts', 'toefl'].includes(topicId) && writingSection.test(text)) ||
+      (topicId === 'toeic' && /\bpart [1-4]\b/.test(text))) {
+    return 'ASTRA chưa hỗ trợ phần thi này. Bạn có thể chọn một bài luyện trắc nghiệm đọc hiểu hoặc ngôn ngữ của dạng đề đó.';
+  }
+}
+
 export const familyFor = (format: ExamFormat) =>
   (Object.keys(domain.families) as Array<keyof typeof domain.families>)
     .find(key => domain.families[key].examType === format.examType);

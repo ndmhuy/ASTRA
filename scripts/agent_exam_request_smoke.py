@@ -61,8 +61,27 @@ def observe(base):
             "Tạo đề Tiếng Anh THPT": "template_extras",
             "Tạo đề": "practice",
             "Tạo đề SAT Math 14 câu 35 phút, chủ đề phép tính tỷ lệ": "practice_complete",
+            (
+                "Tìm trên web đề SAT Math 12 câu trong 1 giờ, "
+                "chủ đề đại số, mức độ vừa, kèm lời giải"
+            ): "freestyle_web",
+            (
+                "Tạo đề tự do môn Toán 10 câu 25 phút, chỉ về đạo hàm, tham khảo SAT"
+            ): "freestyle_unsupported",
+            "Soạn đề Hóa 10 câu trong 25 phút": "freestyle_implicit",
+            "Tạo đề ACT Math 30 câu": "freestyle_limits",
+            "Tạo đề tự do IELTS Speaking 12 câu 25 phút": "freestyle_mode",
         }
         cases.extend(("draft", message, None, False, None) for message in chat_stories)
+        cases.append(
+            (
+                "draft",
+                "Làm bài kiểm tra pháp luật 12 câu trong 30 phút",
+                None,
+                False,
+                "freestyle_hallucination",
+            )
+        )
         other_templates = {
             "Tạo đề Vật Lí THPT ưu tiên dao động": "Vật Lý",
             "Tạo đề Hóa THPT": "Hóa Học",
@@ -76,7 +95,7 @@ def observe(base):
         )
         for state, message, subject, fresh, model in cases:
             story = chat_stories.get(message)
-            submitted = []
+            submitted, researched = [], []
             context = browser.new_context(reduced_motion="reduce")
             page = context.new_page()
             workspace, job = str(uuid4()), str(uuid4())
@@ -128,6 +147,7 @@ def observe(base):
                 story=story,
                 workspace=workspace,
                 submitted=submitted,
+                researched=researched,
             ):
                 request = route.request
                 path = urlsplit(request.url).path
@@ -156,10 +176,23 @@ def observe(base):
                             "frame": {
                                 "schemaVersion": "astra-semantic-v3",
                                 "dialogueAct": "QUESTION" if model == "question" else "REQUEST",
-                                "goals": [
-                                    {"goal": "PREPARE_EXAM", "parameters": params},
-                                    {"goal": "REQUEST_GENERATION", "parameters": second},
-                                ],
+                                "goals": (
+                                    [
+                                        {
+                                            "goal": "PREPARE_PRACTICE",
+                                            "parameters": {
+                                                "topic": "SAT Math",
+                                                "count": 12,
+                                                "minutes": 30,
+                                            },
+                                        }
+                                    ]
+                                    if model == "freestyle_hallucination"
+                                    else [
+                                        {"goal": "PREPARE_EXAM", "parameters": params},
+                                        {"goal": "REQUEST_GENERATION", "parameters": second},
+                                    ]
+                                ),
                                 "constraints": ["NO_EXECUTION"] if model == "negated" else [],
                             },
                         }
@@ -195,6 +228,23 @@ def observe(base):
                     else:
                         forbidden.append(path)
                         route.abort()
+                elif story == "freestyle_web" and path == "/agent/research":
+                    payload = request.post_data_json
+                    researched.append(payload)
+                    route.fulfill(
+                        json={
+                            "sources": [
+                                {
+                                    "title": "Nguồn giả lập",
+                                    "url": "https://example.com/fixture",
+                                    "snippet": "Dữ liệu kiểm thử",
+                                }
+                            ]
+                        }
+                    )
+                elif path == "/agent/research":
+                    forbidden.append(path)
+                    route.abort()
                 elif story and path == "/api/exams/generate" and request.method == "POST":
                     counters["generation"] += 1
                     submitted.append(request.post_data_json)
@@ -318,6 +368,41 @@ def observe(base):
                 assert submitted[0]["formatId"] == "adjacent-sat"
                 assert (submitted[0]["itemCount"], submitted[0]["durationMinutes"]) == (14, 35)
                 assert "phép tính tỷ lệ" in submitted[0]["prompt"]
+            elif story == "freestyle_limits":
+                send(message, "số câu từ 4 đến 20")
+                send("12", "Bạn muốn bao nhiêu phút?")
+                send("30 phút", "Nhắn “Xác nhận tạo đề”")
+                assert not submitted
+                send("Tạo luôn", "Yêu cầu soạn đề luyện tập đã được nhận")
+                assert len(submitted) == 1
+                assert submitted[0]["formatId"] == "adjacent-act"
+                assert (submitted[0]["itemCount"], submitted[0]["durationMinutes"]) == (12, 30)
+            elif story == "freestyle_web":
+                send(message, "Nhắn “Xác nhận tạo đề”")
+                reply = page.locator(".chat-message-row.is-assistant").last.inner_text()
+                assert all(
+                    text in reply for text in ("12 câu", "60 phút", "đại số", "vừa", "lời giải")
+                )
+                assert not researched and not submitted
+                send("Đồng ý", "Yêu cầu soạn đề luyện tập đã được nhận")
+                assert len(researched) == 1 and len(submitted) == 1
+                assert (researched[0]["count"], researched[0]["minutes"]) == (12, 60)
+                assert (submitted[0]["itemCount"], submitted[0]["durationMinutes"]) == (12, 60)
+                assert submitted[0]["formatId"] == "adjacent-sat"
+                assert all(word in submitted[0]["prompt"] for word in ("đại số", "vừa", "lời giải"))
+                assert submitted[0]["webSources"][0]["title"] == "Nguồn giả lập"
+            elif story in {"freestyle_unsupported", "freestyle_implicit", "freestyle_mode"}:
+                expected = {
+                    "freestyle_unsupported": "chưa hỗ trợ đề tự do",
+                    "freestyle_implicit": "chưa tạo được đề Hóa Học",
+                    "freestyle_mode": "chưa hỗ trợ phần thi này",
+                }
+                send(message, expected[story])
+                send("Xác nhận tạo đề", "Chưa có cấu hình đang chờ xác nhận")
+                expect(page.get_by_role("region", name="Cấu hình đề thi từ yêu cầu")).to_have_count(
+                    0
+                )
+                assert not submitted
             elif story == "preset_consent":
                 send(message, "Dùng mẫu chuẩn và tạo đề")
                 send("Xác nhận tạo đề", "Mẫu chuẩn có thông số khác yêu cầu ban đầu")
@@ -347,7 +432,9 @@ def observe(base):
                 expect(page.get_by_role("dialog")).to_have_count(0)
             else:
                 expected = (
-                    "chưa thống nhất"
+                    "chưa hỗ trợ đề tự do"
+                    if model == "freestyle_hallucination"
+                    else "chưa thống nhất"
                     if model == "conflicting"
                     else "có 22 câu"
                     if model == "question"
@@ -369,7 +456,14 @@ def observe(base):
                 assert child["messages"][0]["content"] == message
             assert counters["interpretations"] == (1 if model else 0), counters
             assert counters["evaluations"] == 0, counters
-            assert counters["generation"] == (1 if story else 0) and not forbidden and not errors, (
+            should_generate = bool(story) and story not in {
+                "freestyle_unsupported",
+                "freestyle_implicit",
+                "freestyle_mode",
+            }
+            assert (
+                counters["generation"] == int(should_generate) and not forbidden and not errors
+            ), (
                 forbidden,
                 errors,
             )

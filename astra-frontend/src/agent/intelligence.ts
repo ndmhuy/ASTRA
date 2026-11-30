@@ -8,7 +8,7 @@ import { fold } from './language.ts';
 import { requestText } from './local.ts';
 import { quickRead, productOverview } from './quickRead.ts';
 import { guideQuestion, type GuideTopic } from './guide.ts';
-import { shortSubjectIntake, mentionedFamilies, matchAdjacentTopic, familyFor, namedTemplate } from './knowledge.ts';
+import { shortSubjectIntake, mentionedFamilies, matchAdjacentTopic, listAdjacentTopics, familyFor, namedTemplate, unsupportedPracticeMode } from './knowledge.ts';
 import { sectionId } from './examActions.ts';
 import { generationConfirmation, specDraft } from './examSpec.ts';
 
@@ -23,7 +23,7 @@ const examFieldLabels: Record<string, string> = {
   family: 'dạng đề', subject: 'môn học', count: 'số câu', minutes: 'thời gian', grade: 'khối lớp',
   topic: 'chủ đề', difficulty: 'độ khó', requirements: 'yêu cầu thêm', sourcePreference: 'nguồn tài liệu',
 };
-const freeformHelp = 'ASTRA chưa hỗ trợ tự đặt cấu trúc đề ngoài danh mục. Bạn muốn chọn mẫu THPT theo môn, mẫu V-ACT, hay một bài luyện SAT, IELTS, TOEIC, TOEFL hoặc ACT?';
+export const freeformHelp = 'ASTRA chưa hỗ trợ đề tự do ngoài các dạng bài luyện SAT, IELTS, TOEIC, TOEFL và ACT. Bạn vẫn có thể chọn mẫu THPT hoặc V-ACT nếu cấu trúc mẫu phù hợp.';
 const approvalGoals = new Set<GoalId>(['APPROVE_EXAM', 'EXPORT_EXAM', 'EXPORT_DOCUMENT', 'EXPORT_ARTIFACT']);
 
 export function examConsent(message: string): 'generate' | 'preset' | 'general' | undefined {
@@ -115,6 +115,17 @@ type LocalContext = {formats: ExamFormat[]; intake?: Intake; practiceDraft?: Int
 function classifyLocal(message: string, context: LocalContext, compose = true): LocalResult {
   const text = requestText(message);
   const done = (frame:Frame):LocalResult=>({kind:frame.dialogueAct==='QUESTION'?'information':frame.dialogueAct==='AMBIGUOUS'?'ambiguity':'resolved',frame});
+  const outsideQuotes = text.replace(/"[^"]*"|“[^”]*”|«[^»]*»|\x60[^\x60]*\x60/g, '');
+  const exam = examRequestTail(outsideQuotes);
+  const requested = outsideQuotes === text ? exam : examRequestTail(text);
+  const declaredPractice = requested === undefined ? undefined : practiceFromTail(requested);
+  if (declaredPractice) {
+    const unsupported = unsupportedPracticeMode(declaredPractice.id, outsideQuotes);
+    if (unsupported) return done(parseCanonical({schemaVersion: SEMANTIC_VERSION, dialogueAct: 'UNSUPPORTED', reply: unsupported}));
+  }
+  if (exam && isFreestyle(exam) && !declaredPractice && !/\b(?:neu|gia su|hay|hoac)\b/.test(exam)) {
+    return done(parseCanonical({schemaVersion: SEMANTIC_VERSION, dialogueAct: 'UNSUPPORTED', reply: freeformHelp}));
+  }
   // Quoted, hypothetical and conflicting intent belongs to the configured interpreter.
   if (/["“”«»\x60]/.test(message) || /\b(?:neu|gia su|dong thoi)\b/.test(text)) return {kind:'defer'};
   if (examConsent(message)) return done(parseCanonical({schemaVersion: SEMANTIC_VERSION, dialogueAct: 'CONFIRM'}));
@@ -134,9 +145,19 @@ function classifyLocal(message: string, context: LocalContext, compose = true): 
   if (practiceDraft?.topic && !/[?？]\s*$/.test(message)) {
     const detail = message.replace(/^(?:đổi|chỉnh|sửa|doi|chinh|sua) (?:(?:thành|sang|thanh) )?/iu, '');
     const options = practiceDetails(detail);
-    if (/^\d+$/.test(text) && (practiceDraft.count === undefined) !== (practiceDraft.minutes === undefined)) {
-      return done(meaning('PREPARE_PRACTICE', {
-        topic: practiceDraft.topic, [practiceDraft.count === undefined ? 'count' : 'minutes']: Number(text),
+    if (typeof options?.requirements === 'string' && practiceDraft.requirements && /^(?:them|bo sung|kem) /.test(text)) {
+      options.requirements = [practiceDraft.requirements, options.requirements].join('\n');
+    }
+    if (/^\d+$/.test(text)) {
+      const maxMinutes = practiceDraft.sourcePreference === 'web' ? PRACTICE_LIMITS.researchMinutesMax : PRACTICE_LIMITS.minutesMax;
+      const invalidCount = practiceDraft.count !== undefined &&
+        (practiceDraft.count < PRACTICE_LIMITS.countMin || practiceDraft.count > PRACTICE_LIMITS.countMax);
+      const invalidTime = practiceDraft.minutes !== undefined &&
+        (practiceDraft.minutes < PRACTICE_LIMITS.minutesMin || practiceDraft.minutes > maxMinutes);
+      const needsCount = invalidCount || (!invalidTime && practiceDraft.count === undefined);
+      const needsTime = invalidTime || (!invalidCount && practiceDraft.minutes === undefined);
+      if (needsCount !== needsTime) return done(meaning('PREPARE_PRACTICE', {
+        topic: practiceDraft.topic, [needsCount ? 'count' : 'minutes']: Number(text),
       }, 'CORRECT'));
     }
     if (options && Object.keys(options).length) {
@@ -183,13 +204,9 @@ function classifyLocal(message: string, context: LocalContext, compose = true): 
     return done(meaning('READ_PROGRESS',{},/roi$/.test(statusText)?'INFORM':'QUESTION'));
   if (!/[?？]\s*$/.test(message) && /^(?:dong y|xac nhan(?: lam)?|ok(?: lam)?|uh lam|roi lam)$/.test(text)) return done(parseCanonical({schemaVersion:SEMANTIC_VERSION,dialogueAct:'CONFIRM'}));
   if(/^(?:huy tac vu|huy yeu cau|thoi dung lai)$/.test(text)) return done(parseCanonical({schemaVersion:SEMANTIC_VERSION,dialogueAct:'CANCEL'}));
-  if (/^(?:tao|soan|ra|gen|chuan bi)(?: (?:mot|1))? de(?: thi)? (?:tu do|tuy chinh|ngau nhien|freestyle|khong theo mau)\b/.test(text)
-      && !matchAdjacentTopic(message)) {
-    return done(parseCanonical({schemaVersion: SEMANTIC_VERSION, dialogueAct: 'UNSUPPORTED', reply: freeformHelp}));
-  }
   const noGeneration = /^(?:dung|khong(?: can)?|chua(?: can)?) (?:tao|sinh|soan) de[,;]? (?:co |toi |minh )?chi (?:muon )?/.test(text);
-  const reading = noGeneration ? text.replace(/^(?:dung|khong(?: can)?|chua(?: can)?) (?:tao|sinh|soan) de[,;]? (?:co |toi |minh )?chi (?:muon )?/,'') : text;
-  if (!noGeneration && (/đừng/iu.test(message) || /\b(?:khong|ko|chua)\b/.test(text))) {
+  const reading = noGeneration ? text.replace(/^(?:dung|khong(?: can)?|chua(?: can)?) (?:tao|sinh|soan) de[,;]? (?:co |toi |minh )?chi (?:muon )?/,'') : declaredPractice ? text.replace(/\bkhong (?:theo|dung|theo dung|phai) (?:mau|form|format)\b/, '').replace(/\s+/g, ' ').trim() : text;
+  if (!noGeneration && (/đừng/iu.test(message) || /\b(?:khong|ko|chua)\b/.test(reading))) {
     if(/^dung han (?:tao|sinh) de,? khong can tiep tuc$/.test(text)) return done(meaning('CANCEL_GENERATION'));
     return {kind:'defer'};
   }
@@ -203,23 +220,31 @@ function classifyLocal(message: string, context: LocalContext, compose = true): 
     ?? reading.match(/^(lam cho) (?:co|thay|toi|minh|tao|tui|to|em|t) (?:mot|1) de(?: thi)?(?: |$)(.*)$/);
   const practiceRequest = reading.match(/^(tim(?: kiem)?(?: tren (?:web|mang))?|tao|soan|ra|gen|chuan bi|chon|luyen)(?: (?:de|bai(?: luyen)?|tap))*\s+(.+)$/);
   const waitingForType = context.intake?.missing === 'family' && context.intake.requestGeneration && !/[?？]\s*$/.test(message);
-  if ((practiceRequest || structure || waitingForType) && !mentionedFamilies(reading).some(family => family !== 'custom')) {
-    const practice = matchAdjacentTopic(reading);
+  if ((practiceRequest || declaredPractice || structure || waitingForType) && !mentionedFamilies(reading).some(family => family !== 'custom')) {
+    const practice = declaredPractice ?? matchAdjacentTopic(reading);
     if (practice) {
+      const unsupported = unsupportedPracticeMode(practice.id, reading);
+      if (unsupported) return done(parseCanonical({schemaVersion: SEMANTIC_VERSION, dialogueAct: 'UNSUPPORTED', reply: unsupported}));
       if (structure || (practiceRequest && /[?？]\s*$/.test(message))) {
         const reply = 'Bài luyện ' + practice.label + ' cho chọn ' + PRACTICE_LIMITS.countMin + '–' +
           PRACTICE_LIMITS.countMax + ' câu và ' + PRACTICE_LIMITS.minutesMin + '–' + PRACTICE_LIMITS.minutesMax + ' phút.';
         return done(parseCanonical({schemaVersion: SEMANTIC_VERSION, dialogueAct: 'QUESTION', reply}));
       }
-      const {parameters, tail} = practiceNumbers((practiceRequest?.[2] ?? reading)
-        .replace(/^(?:(?:theo |tu )?mau|thi thu|thu|(?:tu do|tuy chinh|freestyle)(?: dang)?)\s+/, ''));
-      const term = [practice.label, ...practice.terms].find(option => fold(option).replace(/[,.;:]/g, ' ') === tail);
-      if (!term) return {kind:'defer'};
-      parameters.topic = term;
-      if (practiceRequest?.[1].startsWith('tim')) parameters.sourcePreference = 'web';
-      const frame = meaning('PREPARE_PRACTICE', parameters);
-      if (noGeneration) frame.constraints.push('NO_GENERATION');
-      return done(frame);
+      const input = practiceName(practiceRequest?.[2] ?? (declaredPractice && exam ? exam.trim() : reading));
+      if (/\b\d+\s*(?:cau|phut)?\s+(?:hay|hoac)\s+\d+\s*(?:cau|phut)\b/.test(input)) {
+        return done(parseCanonical({schemaVersion: SEMANTIC_VERSION, dialogueAct: 'AMBIGUOUS',
+          reply: 'Bạn muốn chốt số câu và thời lượng nào cho bài luyện?'}));
+      }
+      const {parameters, tail} = practiceNumbers(input);
+      const term = [practice.label, ...practice.terms].find(option =>
+        fold(option).replace(/[,.;:]/g, ' ') === tail.replace(/\s+(?:tu do|tuy chinh|ngau nhien|freestyle|khong theo mau)$/, ''));
+      if (term) {
+        parameters.topic = term;
+        if (practiceRequest?.[1].startsWith('tim')) parameters.sourcePreference = 'web';
+        const frame = meaning('PREPARE_PRACTICE', parameters);
+        if (noGeneration) frame.constraints.push('NO_GENERATION');
+        return done(frame);
+      }
     }
   }
   if(structure || request) {
@@ -233,11 +258,11 @@ function classifyLocal(message: string, context: LocalContext, compose = true): 
     const parameters: Slots = {};
     const families = mentionedFamilies(tail);
     if (families.length === 1 && families[0] === 'custom') return done(parseCanonical({schemaVersion: SEMANTIC_VERSION, dialogueAct: 'UNSUPPORTED', reply: freeformHelp}));
-    for(const [slot,unit] of [['count','cau'],['minutes','phut'],['grade','lop']] as const) {
-      const pattern = slot==='grade'?/\blop\s+(\d+)\b/:new RegExp('\\b(\\d+)\\s*'+unit+'\\b');
-      const found=tail.match(pattern);
-      if(found){parameters[slot]=Number(found[1]);tail=tail.replace(pattern,' ');}
-    }
+    const dimensions = practiceNumbers(tail);
+    Object.assign(parameters, dimensions.parameters);
+    tail = dimensions.tail;
+    const grade = tail.match(/\blop\s+(\d+)\b/);
+    if (grade) { parameters.grade = Number(grade[1]); tail = tail.replace(grade[0], ' '); }
     if(/\b(?:moi|khac)\b/.test(tail)){parameters.fresh=true;tail=tail.replace(/\b(?:moi|khac)\b/g,' ');}
     const choice = namedTemplate(tail, context.formats);
     if (tail.replace(/[,.;:?!]/g, '').trim() && !choice) return {kind:'defer'};
@@ -300,8 +325,8 @@ function questionRead(text: string): Slots | undefined {
 // the full message when a clause cannot be represented locally.
 function examDetails(clause: string): Slots | undefined {
   const plain = requestText(clause);
-  const quantity = /^(?:(?:so cau|thoi gian|thoi luong) )?([1-9]\d{0,2}) (cau|phut)$/.exec(plain);
-  if (quantity) return {[quantity[2] === 'cau' ? 'count' : 'minutes']: Number(quantity[1])};
+  const {parameters, tail} = practiceNumbers(plain);
+  if (!tail && Object.keys(parameters).length) return parameters;
   const grade = /^lop ([1-9]\d?)$/.exec(plain);
   if (grade) return {grade: Number(grade[1])};
   return templateSupplement(clause);
@@ -310,7 +335,7 @@ function examDetails(clause: string): Slots | undefined {
 function templateSupplement(clause: string): Slots | undefined {
   const text = requestText(clause);
   if (/\b(?:roi|sau do|dong thoi|va (?:tao|mo|sua|xoa|duyet|xuat|tai))\b/.test(text)) return;
-  const detail = /^(chủ đề|chuyên đề|chu de|chuyen de|độ khó|do kho|yêu cầu thêm|yeu cau them|yêu cầu bổ sung|yeu cau bo sung|tập trung vào|tap trung vao|tập trung|tap trung|về|ve)\s*(?::\s*|\s+)(.+)$/iu.exec(clause);
+  const detail = /^(?:(?:chỉ|chi) )?(chủ đề|chuyên đề|chu de|chuyen de|độ khó|do kho|yêu cầu thêm|yeu cau them|yêu cầu bổ sung|yeu cau bo sung|tập trung vào|tap trung vao|tập trung|tap trung|về|ve)\s*(?::\s*|\s+)(.+)$/iu.exec(clause);
   if (detail) {
     const label = fold(detail[1]);
     return {[label === 'do kho' ? 'difficulty' : label.startsWith('yeu cau') ? 'requirements' : 'topic']: detail[2]};
@@ -322,28 +347,68 @@ function templateSupplement(clause: string): Slots | undefined {
   }
 }
 
+function practiceName(text: string) {
+  return text.replace(/^(?:(?:theo |tu )?mau|thi thu|thu|tu do|tuy chinh|ngau nhien|freestyle|khong theo mau|dang|kieu|mon)\s+/, '')
+    .replace(/^(?:dang|kieu|mon)\s+/, '');
+}
+
+function examRequestTail(text: string) {
+  return /^(?:(?:tao|soan|ra|gen|sinh|lam|chuan bi)(?: (?:cho|giup) (?:toi|minh|tao|tui|co|thay|em))? (?:mot |1 )?|(?:mot |1 ))(?:(?:cai )?de(?: thi)?|bai (?:kiem tra|thi|luyen))(?:\s|$)(.*)$/.exec(text)?.[1];
+}
+
+function practiceAtStart(text: string) {
+  const name = practiceName(text.trim()).replace(/^["“'‘]/, '');
+  return listAdjacentTopics().find(topic => [topic.label, ...topic.terms].some(alias => {
+    const prefix = fold(alias);
+    return name === prefix || (name.startsWith(prefix) && /^[\s,.:;"”'’]/.test(name.slice(prefix.length)));
+  }));
+}
+
+function practiceFromTail(tail: string) {
+  const style = /\btheo (?:dang|kieu|format) (.+)$/.exec(tail);
+  return practiceAtStart(tail) ?? (style && !/\b(?:tham khao|vi du|giong nhu)\b/.test(tail.slice(0, style.index))
+    ? practiceAtStart(style[1]) : undefined);
+}
+
+export function requestedPractice(message: string) {
+  const text = requestText(message);
+  const tail = examRequestTail(text);
+  return tail === undefined ? matchAdjacentTopic(text) : practiceFromTail(tail);
+}
+
+function isFreestyle(text: string) {
+  return /\b(?:freestyle|khong (?:theo|dung|theo dung|phai) (?:mau|form|format)|ngoai (?:danh muc|mau|form|format)|tu thiet (?:lap|ke))\b/.test(text)
+    || /^(?:(?:mon )?[\w ]{1,35} )?(?:tu do|tuy chinh|ngau nhien)\b/.test(text.split(/[,;:]|\b(?:chu de|chuyen de|uu tien|ve)\b/)[0]);
+}
+
 function practiceNumbers(text: string) {
   const parameters: Slots = {};
-  for (const [slot, pattern] of [
-    ['count', /\b(?:so cau\s*:?\s*(\d+)(?:\s*cau)?|(\d+)\s*cau)\b/],
-    ['minutes', /\b(?:(?:thoi luong|thoi gian)\s*:?\s*)?(\d+)\s*phut\b/],
-  ] as const) {
-    const match = text.match(pattern);
-    if (match) {
-      parameters[slot] = Number(match[1] ?? match[2]);
-      text = text.replace(pattern, ' ');
-    }
+  const count = text.match(/\b(?:so cau\s*:?\s*(\d+)(?:\s*cau)?|(\d+)\s*cau)\b/);
+  if (count) {
+    parameters.count = Number(count[1] ?? count[2]);
+    text = text.replace(count[0], ' ');
   }
-  return {parameters, tail:text.replace(/[,.;:]/g, ' ').replace(/\bva\b/g, ' ').replace(/\s+/g, ' ').trim()};
+  const duration = text.match(/\b(?:(?:trong|lam bai|thoi luong|thoi gian)\s*:?\s*)?(\d+)\s*(phut|gio|tieng|h)\b(?:\s*(\d+)\s*phut\b)?/);
+  if (duration) {
+    parameters.minutes = Number(duration[1]) * (duration[2] === 'phut' ? 1 : 60) + Number(duration[3] ?? 0);
+    text = text.replace(duration[0], ' ');
+  }
+  return {parameters, tail:text.replace(/[,.;:/]/g, ' ').replace(/\bva\b/g, ' ').replace(/\s+/g, ' ').trim()};
 }
 
 function practiceDetails(clause: string): Slots | undefined {
-  const {parameters, tail} = practiceNumbers(requestText(clause));
+  const text = requestText(clause);
+  const {parameters, tail} = practiceNumbers(text);
   if (!tail && Object.keys(parameters).length) return parameters;
-  if (/^(?:tim(?: kiem)? tren|dung nguon tren) (?:web|mang)$/.test(requestText(clause))) {
-    return {sourcePreference: 'web'};
-  }
-  const notes = templateSupplement(clause);
+  if (/^(?:tim(?: kiem)? tren|dung nguon tren) (?:web|mang)$/.test(text)) return {sourcePreference: 'web'};
+  if (/^khong (?:tim(?: tren)?|dung|su dung)(?: nguon tren)? (?:web|mang)$/.test(text)) return {sourcePreference: 'no_web'};
+  if (/^(?:muc do|muc) /.test(text)) return {difficulty: clause.replace(/^(?:mức độ|mức|muc do|muc)\s+/iu, '')};
+  if (/^(?:theo|dung|chi dung) (?:tai lieu|tep|file) (?:da )?dinh kem$/.test(text)) return {sourcePreference: 'attachments'};
+  const notes = templateSupplement(clause
+    .replace(/^(?:chỉ|chi) (?:phần|phan|mục|muc)\s+/iu, 'Chủ đề ')
+    .replace(/^(?:chỉ|chi) (?=(?:tập trung|tap trung|về|ve)\b)/iu, ''));
+  if (!notes && /^(?:kem (?:loi giai|dap an|giai thich)|chi (?:gom |co )?trac nghiem)\b/.test(text)
+      && !/\b(?:roi|va (?:tao|mo|sua|xoa|duyet|xuat|tai))\b/.test(text)) return {requirements: clause};
   if (!notes) return;
   if (typeof notes.topic === 'string') return {requirements: 'Tập trung vào ' + notes.topic};
   return notes;
@@ -352,7 +417,7 @@ function practiceDetails(clause: string): Slots | undefined {
 function compoundExam(message: string, context: LocalContext): Frame | undefined {
   if (/[?？]/.test(message)) return;
   const parts = message.trim().split(/\s*[,;]\s*(?:(?:rồi|roi|sau đó|sau do|và|va)\s+)?|\s+(?:rồi|roi|sau đó|sau do)\s+|\s+(?:và|va)\s+(?=\d|mở |mo |xem |chủ đề|chu de|độ khó|do kho)/iu);
-  const lead = /^(.+?)\s+((?:chủ đề|chu de|chuyên đề|chuyen de|độ khó|do kho|yêu cầu (?:thêm|bổ sung)|yeu cau (?:them|bo sung)|ưu tiên|uu tien|tập trung vào|tap trung vao|về|ve)(?=[:\s]).+)$/iu.exec(parts[0]);
+  const lead = /^(.+?)(?:\s+(?:nhưng|nhung|và|va))?\s+((?:chủ đề|chu de|chuyên đề|chuyen de|độ khó|do kho|yêu cầu (?:thêm|bổ sung)|yeu cau (?:them|bo sung)|ưu tiên|uu tien|mức độ|muc do|(?:chỉ |chi )?(?:tập trung(?: vào)?|tap trung(?: vao)?|về|ve)|chỉ (?:phần|mục)|chi (?:phan|muc)|kèm lời giải|kem loi giai|không dùng web|khong dung web)(?=[:\s]|$).*)$/iu.exec(parts[0]);
   if (lead) parts.splice(0, 1, lead[1], lead[2]);
   if (parts.length < 2 || parts.some(part => !part.trim())) return;
   const first = classifyLocal(parts[0], context, false);
@@ -367,6 +432,10 @@ function compoundExam(message: string, context: LocalContext): Frame | undefined
     const detail = followups.length ? undefined : (practice ? practiceDetails(clause) : examDetails(clause));
     if (detail) {
       for (const [key, value] of Object.entries(detail)) {
+        if (practice && key === 'requirements' && typeof parameters[key] === 'string' && parameters[key] !== value) {
+          parameters[key] += '\n' + value;
+          continue;
+        }
         if (parameters[key] !== undefined && parameters[key] !== value) {
           return parseCanonical({schemaVersion: SEMANTIC_VERSION, dialogueAct: 'AMBIGUOUS',
             reply: 'Mình thấy hai thông số khác nhau cho cùng một đề. Bạn muốn giữ số câu, thời gian hoặc yêu cầu nào?'});
