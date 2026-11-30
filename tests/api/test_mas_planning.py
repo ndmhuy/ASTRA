@@ -1,13 +1,16 @@
 """Exercise confirmed MAS intake and transactional plan reuse at the UI entry point."""
 
+import asyncio
 import json
 import sys
+from threading import Event
 from types import SimpleNamespace
 
 import pytest
 from fastapi.testclient import TestClient
 
-from exam_baseline.core.contracts import ProviderError
+from exam_baseline.core.checkpoints import GenerationPaused
+from exam_baseline.core.contracts import Completion, ProviderError
 from exam_baseline.thpt.rag import default_request
 from tests.api.test_generation_recovery import until
 from tests.api.test_ui_jobs import PAYLOAD, fixture_app, wait
@@ -183,3 +186,56 @@ def test_recovery_keeps_exact_plan_and_rejects_mismatched_revision(
             data["mas_context"]["plan_revision"] == REVISION
             for data in resumed_providers["composer"].calls
         )
+
+
+def test_pause_during_planning_resumes_without_an_uncommitted_plan(tmp_path, monkeypatch):
+    captured, result = fake_runtime(monkeypatch)
+    runtime = sys.modules["astra_mas"]
+    app, providers = fixture_app(tmp_path)
+    entered, release = Event(), Event()
+
+    class CallbackError(ValueError):
+        code = "mas_llm_failed"
+
+    async def plan(value, complete):
+        captured.append(value)
+        prompt = SimpleNamespace(system="Plan fixture", user="Planning callback", images=())
+        try:
+            await complete(prompt)
+            await complete(prompt)
+        except GenerationPaused as exc:
+            raise CallbackError from exc
+        return result
+
+    runtime.MasError = CallbackError
+    runtime.prepare_plan = plan
+    composer = providers["composer"]
+    generate = composer.complete
+
+    async def complete(prompt):
+        if prompt.user == "Planning callback":
+            entered.set()
+            while not release.is_set():
+                await asyncio.sleep(0.01)
+            return Completion(text="{}", model="offline-fixture")
+        return await generate(prompt)
+
+    composer.complete = complete
+    with TestClient(app) as client:
+        job_id = start(client)
+        url = f"/api/exams/{job_id}"
+        try:
+            assert entered.wait(5)
+            response = client.post(url + "/pause", json={"executionVersion": 1})
+            assert response.status_code == 202
+        finally:
+            release.set()
+        paused = until(client, job_id, "paused")
+        assert "masPlan" not in paused
+        assert not (tmp_path / job_id / "_generation").exists()
+        response = client.post(url + "/resume", json={"executionVersion": 1})
+        assert response.status_code == 202, response.json()
+        final = wait(client, job_id)
+        assert final["status"] == "completed", final
+        assert final["masPlan"]["revision"] == REVISION
+    assert len(captured) == 2
