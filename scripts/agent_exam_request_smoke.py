@@ -116,6 +116,7 @@ def observe(base):
 
             def route_request(
                 route,
+                request,
                 *,
                 forbidden=forbidden,
                 counters=counters,
@@ -129,7 +130,6 @@ def observe(base):
                 workspace=workspace,
                 submitted=submitted,
             ):
-                request = route.request
                 path = urlsplit(request.url).path
                 if urlsplit(request.url).hostname in {"fonts.googleapis.com", "fonts.gstatic.com"}:
                     # Suppress existing external font assets; no external request is sent.
@@ -198,7 +198,11 @@ def observe(base):
                 elif story and path == "/api/exams/generate" and request.method == "POST":
                     counters["generation"] += 1
                     submitted.append(request.post_data_json)
-                    target = parse_qs(urlsplit(request.url).query)["workspace_id"][0]
+                    query = parse_qs(urlsplit(request.url).query)
+                    if submitted[-1]["examType"] == "THPT_STANDARD":
+                        assert query["prepare_with_mas"] == ["true"]
+                        assert submitted[-1]["confirmed"] is True
+                    target = query["workspace_id"][0]
                     assert target == workspace
                     progress.update(status="running", stage=2, stageName="composer")
                     entries[target].update(
@@ -282,14 +286,14 @@ def observe(base):
                 if message == "Soạn đề":
                     send(message, "Bạn muốn soạn theo mẫu nào?")
                     assert not submitted
-                    send("Tiếng Anh THPT", "Bạn có thể gửi yêu cầu bổ sung trước khi chốt.")
+                    send("Tiếng Anh THPT", "Nhắn “Xác nhận tạo đề”")
                 else:
-                    send(message, "Bạn có thể gửi yêu cầu bổ sung trước khi chốt.")
-                reply = page.locator(".chat-message-row.is-assistant").last.inner_text()
+                    send(message, "Nhắn “Xác nhận tạo đề”")
+                reply = page.get_by_role("region", name="Cấu hình đề thi từ yêu cầu").inner_text()
                 assert "Tiếng Anh THPT" in reply
-                assert "số câu" not in reply and "thời gian" not in reply and "phút" not in reply
+                assert "40 câu" in reply and "50 phút" in reply
                 assert not submitted
-                send("Yêu cầu bổ sung: Ưu tiên đọc hiểu", "Yêu cầu thêm Ưu tiên đọc hiểu")
+                send("Yêu cầu bổ sung: Ưu tiên đọc hiểu", "Yêu cầu bổ sung: Ưu tiên đọc hiểu")
                 send("Không thêm gì", "Mình giữ yêu cầu đã ghi nhận")
                 assert not submitted
                 send("Không, tạo luôn", "Yêu cầu đã được nhận")
@@ -335,15 +339,21 @@ def observe(base):
                 expect(card).to_be_visible()
                 formats = page.request.get(f"{base}/api/exam-formats").json()["formats"]
                 selected = next(format["id"] for format in formats if subject in format["subjects"])
-                if message in other_templates:
+                if message in other_templates and selected == "vact":
                     prompt = (
                         "Nhắn “Xác nhận tạo đề”"
                         if "ưu tiên" in message
                         else "Bạn có thể gửi yêu cầu bổ sung trước khi chốt."
                     )
                     expect(page.get_by_text(prompt, exact=False).last).to_be_visible()
+                review = card.get_by_role("button", name="Chỉnh sửa", exact=True)
+                if selected != "vact":
+                    review.or_(card.get_by_role("combobox", name="Chọn mẫu đề")).wait_for()
+                    if review.is_visible():
+                        review.click()
                 expect(card.get_by_role("combobox", name="Chọn mẫu đề")).to_have_value(selected)
-                expect(card.get_by_role("button", name="Tạo đề ngay", exact=True)).to_be_enabled()
+                button = "Tạo đề ngay" if selected == "vact" else "Xem lại yêu cầu"
+                expect(card.get_by_role("button", name=button, exact=True)).to_be_enabled()
                 expect(page.get_by_role("dialog")).to_have_count(0)
             else:
                 expected = (

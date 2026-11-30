@@ -3,6 +3,7 @@ import type { Intake } from './intake.ts';
 import { presetParams } from './intake.ts';
 import { fold } from './recipes.ts';
 import { detectSubjectInMessage, familyFor, shortSubjectIntake } from './knowledge.ts';
+import thptIntake from '../../../src/exam_baseline/resources/agent/thpt-intake-v1.json' with { type: 'json' };
 
 export interface ChatConfigDraft {
   id: string;
@@ -14,12 +15,27 @@ export interface ChatConfigDraft {
   requestedMinutes?: number;
   requestedGrade?: number;
   topic: string;
+  scope?: string;
   difficulty: string;
   extraNotes: string;
   limitations: string[];
   needsClarification: string[];
   applied: string[];
   hasMismatch: boolean;
+  structureConflict?: boolean;
+}
+
+export function thptStructureConflict(value: string, format?: ExamFormat): boolean {
+  return value.split(/\r?\n/).some(line => {
+    const text = fold(line).replace(/:/g, ' ').replace(/\s+/g, ' ').trim();
+    const types = thptIntake.types as Record<string, string>;
+    const typeConflict = [...text.matchAll(new RegExp(thptIntake.typePattern, 'g'))].some(match =>
+      !format || format.sections.some(section => section.type !== types[match[1]]));
+    return typeConflict || new RegExp(thptIntake.changePattern).test(text) || Boolean(format && (
+      [...text.matchAll(new RegExp(thptIntake.countPattern, 'g'))].some(match => Number(match[1]) !== format.totalQuestions) ||
+      [...text.matchAll(new RegExp(thptIntake.minutesPattern, 'g'))].some(match => Number(match[1]) !== format.durationMinutes)
+    ));
+  });
 }
 
 const DIFFICULTY_PATTERNS: Array<{ pattern: RegExp; label: string }> = [
@@ -158,6 +174,7 @@ export function recomputeDraftStatus(draft: ChatConfigDraft, formats: ExamFormat
   const limitations: string[] = [];
   const needsClarification: string[] = [];
   let hasMismatch = false;
+  let structureConflict = false;
 
   if (format) {
     applied.push(`${format.displayName} (${format.totalQuestions} câu · ${format.durationMinutes} phút)`);
@@ -180,6 +197,11 @@ export function recomputeDraftStatus(draft: ChatConfigDraft, formats: ExamFormat
         `Chưa đổi được ${mismatches.join(' và ')}. Bạn có thể giữ cấu trúc của mẫu và thêm yêu cầu riêng.`
       );
     }
+    structureConflict = format.examType === 'THPT_STANDARD' &&
+      [draft.topic, draft.scope ?? '', draft.difficulty, draft.extraNotes].some(text => thptStructureConflict(text, format));
+    if (structureConflict) limitations.push(
+      'Có yêu cầu có thể làm đổi cấu trúc cố định. Nếu muốn dùng mẫu này, hãy sửa nội dung yêu cầu, bỏ phần thay đổi cấu trúc rồi xem lại trước khi xác nhận.'
+    );
   } else {
     needsClarification.push('Chưa chọn môn hoặc mẫu đề cụ thể.');
     if (draft.requestedCount !== undefined || draft.requestedMinutes !== undefined) {
@@ -195,7 +217,7 @@ export function recomputeDraftStatus(draft: ChatConfigDraft, formats: ExamFormat
     if (draft.difficulty.trim()) applied.push(draft.difficulty.trim());
   }
 
-  return { ...draft, applied, limitations, needsClarification, hasMismatch };
+  return { ...draft, applied, limitations, needsClarification, hasMismatch, structureConflict };
 }
 
 export function buildCustomPrompt(
@@ -219,6 +241,12 @@ export function buildParamsFromDraft(
   const format = formats.find(f => f.id === draft.formatId && f.available);
   if (!format) return null;
   const base = presetParams(format);
+  if (format.examType === 'THPT_STANDARD') {
+    return { ...base, uploadedFiles: uploadedFileIds, prompt: [
+      ['Chủ đề', draft.topic], ['Phạm vi kiến thức', draft.scope], ['Độ khó', draft.difficulty],
+      ['Yêu cầu bổ sung', draft.extraNotes],
+    ].filter(([, value]) => value?.trim()).map(([label, value]) => `${label}: ${value}`).join('\n') };
+  }
   return {
     ...base,
     prompt: buildCustomPrompt(format, draft.topic, draft.difficulty, draft.extraNotes),

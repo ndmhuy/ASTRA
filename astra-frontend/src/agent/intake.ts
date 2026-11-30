@@ -16,6 +16,7 @@ export type Intake = {
   missing?: 'family' | 'subject';
   validation?: 'passed' | 'failed';
   topic?: string;
+  scope?: string;
   difficulty?: string;
   requirements?: string;
   sourcePreference?: 'attachments' | 'web' | 'default' | 'no_web';

@@ -89,8 +89,12 @@ export function formatOverview(format: ExamFormat) {
   const sectionNames: Record<string, string> = {
     mcq: 'trắc nghiệm', true_false: 'đúng/sai', short_answer: 'trả lời ngắn',
   };
-  const sections = format.sections.map(section =>
-    (section.title || sectionNames[section.type] || section.id) + ' (' + section.count + ' câu)').join(', ');
+  const partNames: Record<string, string> = { P1: 'Phần I', P2: 'Phần II', P3: 'Phần III' };
+  const sections = format.sections.map(section => {
+    const part = format.examType === 'THPT_STANDARD' ? partNames[section.id] : undefined;
+    const title = [part, sectionNames[section.type] || section.id].filter(Boolean).join(' · ');
+    return (section.title || title) + ' (' + section.count + ' câu)';
+  }).join(', ');
   return format.displayName + ' có ' + format.totalQuestions + ' câu, ' +
     format.durationMinutes + ' phút' + (sections ? '. Các phần gồm ' + sections : '') + '.';
 }

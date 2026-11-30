@@ -65,10 +65,10 @@ test('spec retains requested mismatch while submission uses acknowledged real pr
   assert.equal(spec.count,20);
 });
 
-test('subject correction clears stale topic, retains difficulty/notes and invalidates phase',()=>{
+test('THPT subject correction keeps content visible for review and invalidates phase',()=>{
   const before=reduceSpec(undefined,{mode:'request',family:'thpt',subject:'Toán',topic:'Hàm số',difficulty:'Nâng cao',requirements:'Giữ $x^2$ và hình',sourcePreference:'attachments'},formats,'u1');
   const after=reduceSpec({...before,phase:'confirmed'},{mode:'request',subject:'Sinh'},formats,'u2');
-  assert.equal(after.topic,undefined);assert.equal(after.difficulty,'Nâng cao');
+  assert.equal(after.topic,'Hàm số');assert.equal(after.difficulty,'Nâng cao');
   assert.equal(after.requirements,'Giữ $x^2$ và hình');assert.equal(after.sourcePreference,'attachments');
   assert.equal(after.phase,'collecting');assert.deepEqual(after.sourceIds,['u1','u2']);
   assert.equal(after.provenance.subject,'u2');
@@ -76,6 +76,21 @@ test('subject correction clears stale topic, retains difficulty/notes and invali
   assert.equal(clear.difficulty,undefined);
   const patch=patchSpec(after,{extraNotes:'Giữ nguyên (a+b)^2'},formats);
   assert.ok(buildParamsFromDraft(specDraft(patch,formats),formats,[]).prompt.includes('(a+b)^2'));
+});
+
+test('THPT intake sends exactly the chosen documents and preserves the confirmed content',()=>{
+  const spec=reduceSpec(undefined,{mode:'request',family:'thpt',subject:'Toán',topic:'Đạo hàm'},formats,'u1');
+  const documents=[{id:'first',kind:'supplementary',filename:'first.txt'},{id:'matrix',kind:'matrix',filename:'matrix.csv'}];
+  assert.deepEqual(paramsForSpec(spec,formats,documents).params.uploadedFiles,[]);
+  const draft=patchSpec(spec,{scope:'Lớp 12, chương 1',difficulty:'Vừa',extraNotes:'Giữ ký hiệu x².\nDùng dữ liệu tổng hợp.'},formats);
+  const {params}=paramsForSpec({...draft,documentIds:['matrix']},formats,documents);
+  assert.deepEqual(params.uploadedFiles,['matrix']);
+  assert.equal(params.prompt,'Chủ đề: Đạo hàm\nPhạm vi kiến thức: Lớp 12, chương 1\nĐộ khó: Vừa\nYêu cầu bổ sung: Giữ ký hiệu x².\nDùng dữ liệu tổng hợp.');
+  const conflict=understandLocal('Soạn đề Toán THPT, bỏ phần II',context);
+  const plan=planMeaning(conflict.frame);
+  const conflicting=reduceSpec(undefined,plan.proposal,formats,'u2');
+  assert.equal(conflicting.requirements,'bỏ phần II');
+  assert.match(paramsForSpec(conflicting,formats,[]).error,/cấu trúc cố định/);
 });
 
 test('unsupported Literature preserves the requested subject without math substitution',()=>{

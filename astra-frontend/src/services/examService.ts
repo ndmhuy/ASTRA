@@ -763,8 +763,10 @@ export class ApiExamService implements IExamService {
 
   async startGeneration(params: ExamRequestParams, workspaceId?: string): Promise<{ jobId: string }> {
     const { clientRequestId, ...payload } = params;
-    const query = workspaceId ? `?${new URLSearchParams({ workspace_id: workspaceId })}` : '';
-    return requestJson(`${this.baseUrl}/exams/generate${query}`, {
+    const query = new URLSearchParams();
+    if (workspaceId) query.set('workspace_id', workspaceId);
+    if (payload.confirmed) query.set('prepare_with_mas', 'true');
+    return requestJson(`${this.baseUrl}/exams/generate${query.size ? '?' + query : ''}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'Idempotency-Key': clientRequestId || crypto.randomUUID() },
       body: JSON.stringify(payload)

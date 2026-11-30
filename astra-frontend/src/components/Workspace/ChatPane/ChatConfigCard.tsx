@@ -2,10 +2,12 @@ import React from 'react';
 import { AlertTriangle, CheckCircle2, HelpCircle, Play, Settings2, X } from 'lucide-react';
 import type { ExamFormat } from '../../../types/exam';
 import type { ChatConfigDraft } from '../../../agent/chatConfig';
+import type { InputDocument } from '../../../services/inputDocuments';
 
 interface PendingActionProps {
   label: string;
   confirmLabel?: string;
+  review?: boolean;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -13,9 +15,12 @@ interface PendingActionProps {
 interface ChatConfigCardProps {
   draft?: ChatConfigDraft | null;
   formats: ExamFormat[];
+  documents?: InputDocument[];
+  selectedIds?: string[];
+  onSelectDocuments?: (ids: string[]) => void;
   pendingAction?: PendingActionProps | null;
   disabled?: boolean;
-  onChange?: (patch: Partial<Pick<ChatConfigDraft, 'formatId' | 'topic' | 'difficulty' | 'extraNotes'>>) => void;
+  onChange?: (patch: Partial<Pick<ChatConfigDraft, 'formatId' | 'topic' | 'scope' | 'difficulty' | 'extraNotes'>>) => void;
   onGenerate?: () => void;
   onOpenModal?: () => void;
   onDismiss?: () => void;
@@ -24,6 +29,9 @@ interface ChatConfigCardProps {
 export const ChatConfigCard: React.FC<ChatConfigCardProps> = ({
   draft,
   formats,
+  documents = [],
+  selectedIds = [],
+  onSelectDocuments,
   pendingAction,
   disabled = false,
   onChange,
@@ -33,12 +41,16 @@ export const ChatConfigCard: React.FC<ChatConfigCardProps> = ({
 }) => {
   if (!draft && !pendingAction) return null;
 
-  const availableFormats = formats.filter(f => f.available);
+  const thpt = draft?.family === 'thpt';
+  const availableFormats = formats.filter(f => f.available && (!thpt || f.examType === 'THPT_STANDARD'));
   const selectedFormat = draft?.formatId ? availableFormats.find(f => f.id === draft.formatId) : undefined;
+  const matrices = documents.filter(doc => doc.kind === 'matrix');
+  const materials = documents.filter(doc => doc.kind !== 'matrix');
+  const limited = draft?.hasMismatch || draft?.structureConflict;
 
   const cardTone = draft?.needsClarification.length
     ? 'is-missing'
-    : draft?.hasMismatch
+    : limited
       ? 'is-limit'
       : 'is-ready';
 
@@ -48,7 +60,7 @@ export const ChatConfigCard: React.FC<ChatConfigCardProps> = ({
         <div className="chat-config-pending">
           <div className="chat-config-pending-header">
             <span className="chat-config-badge is-ready">Chờ xác nhận</span>
-            <strong>{pendingAction.label}</strong>
+            {pendingAction.label && <strong>{pendingAction.label}</strong>}
           </div>
           <div className="chat-config-actions">
             <button
@@ -67,22 +79,22 @@ export const ChatConfigCard: React.FC<ChatConfigCardProps> = ({
               onClick={pendingAction.onCancel}
             >
               <X size={14} aria-hidden="true" />
-              <span>Huỷ</span>
+              <span>{pendingAction.review ? 'Chỉnh sửa' : 'Huỷ'}</span>
             </button>
           </div>
         </div>
       )}
 
-      {draft && (
+      {draft && !pendingAction?.review && (
         <div className="chat-config-body">
           <div className="chat-config-head">
             <div>
-              <span className={`chat-config-badge ${draft.needsClarification.length > 0 ? 'is-missing' : draft.hasMismatch ? 'is-limit' : 'is-ready'}`}>
+              <span className={`chat-config-badge ${cardTone}`}>
                 {draft.needsClarification.length > 0
                   ? 'Cần chọn mẫu'
-                  : draft.hasMismatch
+                  : limited
                     ? 'Mẫu có cấu trúc cố định'
-                    : 'Sẵn sàng tạo đề'}
+                    : thpt ? 'Bản nháp' : 'Sẵn sàng tạo đề'}
               </span>
               <h4>{selectedFormat ? selectedFormat.displayName : 'Cấu hình đề từ trao đổi'}</h4>
             </div>
@@ -121,7 +133,7 @@ export const ChatConfigCard: React.FC<ChatConfigCardProps> = ({
             </div>
           )}
 
-          {draft.applied.length > 0 && (
+          {!thpt && draft.applied.length > 0 && (
             <ul className="chat-config-applied" aria-label="Đã áp dụng">
               {draft.applied.map((item, idx) => (
                 <li key={idx}>
@@ -163,6 +175,12 @@ export const ChatConfigCard: React.FC<ChatConfigCardProps> = ({
                   />
                 </label>
 
+                {thpt && <label className="chat-config-field">
+                  <span>Phạm vi kiến thức</span>
+                  <input value={draft.scope ?? ''} disabled={disabled}
+                    onChange={event => onChange?.({ scope: event.target.value })} />
+                </label>}
+
                 <label className="chat-config-field">
                   <span>Mức độ / phân bố câu hỏi</span>
                   <input
@@ -182,8 +200,30 @@ export const ChatConfigCard: React.FC<ChatConfigCardProps> = ({
             <textarea value={draft.extraNotes} disabled={disabled} onChange={event=>onChange?.({extraNotes:event.target.value})} />
           </label>
 
+          {thpt && <div className="chat-config-fields">
+            <label className="chat-config-field">
+              <span>Ma trận cho lần tạo đề</span>
+              <select disabled={disabled} value={matrices.find(doc => selectedIds.includes(doc.id))?.id ?? ''}
+                onChange={event => onSelectDocuments?.([
+                  ...selectedIds.filter(id => materials.some(doc => doc.id === id)),
+                  ...(event.target.value ? [event.target.value] : []),
+                ])}>
+                <option value="">Không chọn ma trận</option>
+                {matrices.map(doc => <option key={doc.id} value={doc.id}>{doc.filename}</option>)}
+              </select>
+            </label>
+            <fieldset className="chat-config-field chat-config-sources" disabled={disabled}>
+              <legend>Tài liệu tham khảo cho lần tạo đề</legend>
+              {materials.length ? materials.map(doc => <label key={doc.id}>
+                <input type="checkbox" checked={selectedIds.includes(doc.id)}
+                  onChange={event => onSelectDocuments?.(event.target.checked ? [...selectedIds, doc.id] : selectedIds.filter(id => id !== doc.id))} />
+                {' '}{doc.filename}
+              </label>) : <span>Chưa có tài liệu đã tải lên</span>}
+            </fieldset>
+          </div>}
+
           <div className="chat-config-actions">
-            {selectedFormat && onGenerate && (
+            {selectedFormat && onGenerate && (!thpt || !pendingAction) && (
               <button
                 type="button"
                 className="button-primary"
@@ -191,7 +231,7 @@ export const ChatConfigCard: React.FC<ChatConfigCardProps> = ({
                 onClick={onGenerate}
               >
                 <Play size={14} aria-hidden="true" />
-                <span>{draft.hasMismatch ? `Dùng mẫu này (${selectedFormat.totalQuestions} câu · ${selectedFormat.durationMinutes}p)` : 'Tạo đề ngay'}</span>
+                <span>{thpt ? 'Xem lại yêu cầu' : draft.hasMismatch ? `Dùng mẫu này (${selectedFormat.totalQuestions} câu · ${selectedFormat.durationMinutes}p)` : 'Tạo đề ngay'}</span>
               </button>
             )}
             {onOpenModal && (
