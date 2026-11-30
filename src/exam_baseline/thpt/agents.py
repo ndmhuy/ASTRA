@@ -318,9 +318,7 @@ def sanitize_question_dict(raw_item: dict, *, part: str | None = None) -> tuple[
                 if isinstance(stmt.get("text"), str):
                     stmt["text"] = _sanitize_math_text(stmt["text"], check_equations=True)
                 if isinstance(stmt.get("solution"), str):
-                    stmt["solution"] = _sanitize_math_text(
-                        stmt["solution"], check_equations=False
-                    )
+                    stmt["solution"] = _sanitize_math_text(stmt["solution"], check_equations=False)
 
     if isinstance(item.get("stem"), str):
         v_issues = visual_issues(item["stem"], item.get("illustration_request"))
@@ -936,9 +934,7 @@ The server places and draws all signs, arrows and lines."""
             and is_variation_table(request["stem"], request["description"])
         ]
         if not targets:
-            return await super().run(
-                provider, data, validate=validate, max_attempts=max_attempts
-            )
+            return await super().run(provider, data, validate=validate, max_attempts=max_attempts)
         response, completion = await super().run(
             provider,
             {**data, "variation_table_question_ids": targets},
