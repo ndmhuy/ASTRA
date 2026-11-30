@@ -4,6 +4,7 @@ import formats from '../../eval/agent-semantic/local-catalog.fixture.json' with 
 import text from '../../eval/agent-v3/input-admission.fixture.json' with { type: 'json' };
 import { admit } from '../src/agent/inputPolicy.ts';
 import { guardInferredMeaning, meaning, planMeaning, understandLocal } from '../src/agent/intelligence.ts';
+import { matchLibraryTitles, searchSessions } from '../src/agent/memory.ts';
 
 const context = {formats};
 const read = message => {
@@ -23,6 +24,7 @@ test('unlisted address, accent, regional and typing variations preserve meaning'
   const cases = [
     ['Ad ơi, tui muốn coi bản đề với ạ！', 'VIEW_EXAM', {view: 'paper'}],
     ['TỚ MUỐN MỞ BẢN IN NHA', 'VIEW_EXAM', {view: 'pdf'}],
+    ['Mở xem trước PDF để duyệt', 'VIEW_EXAM', {view: 'pdf'}],
     ['co the mo bang dap an dc hong?', 'VIEW_EXAM', {view: 'review'}],
     ['Bạn ơi, tớ cần xem lại đề gần nhất', 'OPEN_WORKSPACE', {}],
     ['Đề ni răng rồi?', 'READ_PROGRESS', {}],
@@ -39,6 +41,28 @@ test('unlisted address, accent, regional and typing variations preserve meaning'
   for (const [utterance, goal, parameters] of cases) {
     assert.deepEqual(read(utterance).goals, [{goal, parameters}], utterance);
   }
+});
+
+test('saved exam navigation uses the sidebar title and keeps a library query on the current exam', () => {
+  assert.deepEqual(planMeaning(read('Mở tủ đề cũ')).intents, [{id: 'LIST_SESSIONS', args: {}}]);
+  assert.deepEqual(planMeaning(read('Mở lại đề “Đề thi Sinh Học” trong tủ đề đã lưu')).intents, [
+    {id: 'OPEN_SESSION', args: {title: 'de thi sinh hoc'}},
+  ]);
+  assert.equal(understandLocal('“Mở đề Toán”', context).kind, 'defer');
+  assert.equal(understandLocal('Mở đề A rồi xem đáp án câu 5', context).kind, 'defer');
+  const source = {
+    id: 'current', title: 'Nháp đang mở', mode: 'custom',
+    messages: [{id: 'turn', role: 'user', content: 'Mở đề Vắng Mặt'}],
+  };
+  const saved = {id: 'old', title: 'Tiêu đề lưu cũ', mode: 'template', meta: {title: 'Đề thi Sinh Học'}, messages: []};
+  const near = {id: 'near', title: 'Đề Sinh Học mở rộng', mode: 'custom', messages: []};
+  const sessions = [source, near, saved];
+  assert.deepEqual(matchLibraryTitles(sessions, 'Sinh Học'), [saved]);
+  assert.deepEqual(matchLibraryTitles(sessions, 'Tiêu đề lưu cũ'), [saved]);
+  assert.deepEqual(matchLibraryTitles(sessions, 'Sinh'), [near, saved]);
+  assert.deepEqual(matchLibraryTitles(sessions, 'inh'), []);
+  assert.deepEqual(matchLibraryTitles(sessions, 'Vắng Mặt'), []);
+  assert.deepEqual(searchSessions(sessions, 'Vắng Mặt', 'turn'), []);
 });
 
 test('coordinated read requests run together while incompatible requests defer intact', () => {

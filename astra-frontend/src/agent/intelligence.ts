@@ -6,7 +6,7 @@ import type { ExamFormat } from '../types/exam.ts';
 import { fastRoute } from './recipes.ts';
 import { fold } from './language.ts';
 import { requestText } from './local.ts';
-import { quickRead, productOverview } from './quickRead.ts';
+import { quickRead, productOverview, savedExamTitle } from './quickRead.ts';
 import { guideQuestion, type GuideTopic } from './guide.ts';
 import { shortSubjectIntake, mentionedFamilies, matchAdjacentTopic, familyFor, namedTemplate } from './knowledge.ts';
 import { sectionId } from './examActions.ts';
@@ -115,8 +115,12 @@ type LocalContext = {formats: ExamFormat[]; intake?: Intake; practiceDraft?: Int
 function classifyLocal(message: string, context: LocalContext, compose = true): LocalResult {
   const text = requestText(message);
   const done = (frame:Frame):LocalResult=>({kind:frame.dialogueAct==='QUESTION'?'information':frame.dialogueAct==='AMBIGUOUS'?'ambiguity':'resolved',frame});
-  // Quoted, hypothetical and conflicting intent belongs to the configured interpreter.
-  if (/["“”«»\x60]/.test(message) || /\b(?:neu|gia su|dong thoi)\b/.test(text)) return {kind:'defer'};
+  const savedTitle = savedExamTitle(message);
+  // A quoted title in an explicit open command is a target, not a quoted command.
+  if (/["“”«»\x60]/.test(message)) {
+    return savedTitle ? done(meaning('OPEN_WORKSPACE', {title: savedTitle})) : {kind:'defer'};
+  }
+  if (/\b(?:neu|gia su|dong thoi)\b/.test(text)) return {kind:'defer'};
   if (examConsent(message)) return done(parseCanonical({schemaVersion: SEMANTIC_VERSION, dialogueAct: 'CONFIRM'}));
   if (context.intake?.requestGeneration && /^(?:dung|chua|khong) (?:tao|soan|sinh) de$/.test(text)) {
     return done(parseCanonical({schemaVersion: SEMANTIC_VERSION, dialogueAct: 'CANCEL'}));
@@ -127,6 +131,7 @@ function classifyLocal(message: string, context: LocalContext, compose = true): 
   }
   const quick = quickRead(text);
   if (quick) return done(meaning(quick.goal, quick.parameters, quick.act));
+  if (savedTitle) return done(meaning('OPEN_WORKSPACE', {title: savedTitle}));
   const reads = compoundRead(text);
   if (reads) return done(reads);
   if (/\bsau do\b/.test(text)) return {kind:'defer'};
