@@ -13,6 +13,7 @@ from exam_baseline.thpt.p2 import P2StatementSolve, assemble_p2
 from exam_baseline.thpt.short_answers import (
     MAX_ANSWER_CHARACTERS,
     NUMERIC_ANSWER_PATTERN,
+    solver_numeric_answer,
     validate_short_answer_precision,
 )
 from exam_baseline.thpt.visuals import validate_table_source, visual_issues
@@ -192,7 +193,9 @@ class Solution(Model):
                 (q for q in info.context.get("questions", []) if q["id"] == self.question_id), None
             )
             if question and self.question_id.startswith("P3-"):
-                verify_final(self.calculation, question["stem"], self.answer)
+                answer = solver_numeric_answer(self.answer, question["stem"])
+                verify_final(self.calculation, question["stem"], answer)
+                self.answer = answer  # Only a verified representation change, never new arithmetic.
         return self
 
 

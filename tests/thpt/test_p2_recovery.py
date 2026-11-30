@@ -156,3 +156,35 @@ def test_valid_checks_do_not_excuse_inconsistent_summary(field, value, tmp_path)
     assert result.entries[0].status == "ambiguous"
     assert all(s.conclusion is None for s in result.entries[0].statement_solutions)
     assert result.entries[1].status == "solved"
+
+
+@pytest.mark.parametrize(
+    "answer,stem,expression,accepted",
+    [
+        ("27,27%", "Biểu diễn dưới dạng phần trăm, làm tròn đến hàng phần trăm.", "300/11", True),
+        ("27,27 %", "Tính theo phần trăm, làm tròn đến hàng phần trăm.", "300/11", True),
+        ("27,28%", "Biểu diễn dưới dạng phần trăm, làm tròn đến hàng phần trăm.", "300/11", False),
+        ("27,27%", "Tính xác suất, làm tròn đến hàng phần trăm.", "3/11", False),
+        ("27,27%", "Biểu diễn dưới dạng phần trăm, làm tròn đến hàng phần trăm.", "3/11", False),
+    ],
+)
+def test_percent_suffix_requires_explicit_unit_and_exact_final_check(
+    answer, stem, expression, accepted
+):
+    from exam_baseline.thpt.models import SingleAnswerSolution
+
+    entry = dict(
+        question_id="P3-6",
+        answer=answer,
+        reasoning="Giữ 300/11 đến bước cuối.",
+        status="solved",
+        calculation=dict(expression=expression),
+    )
+    context = {"questions": [{"id": "P3-6", "stem": stem}]}
+    if accepted:
+        result = SingleAnswerSolution.model_validate(entry, context=context)
+        assert result.answer == "27,27"
+        assert result.calculation.exact() == Fraction(300, 11)
+    else:
+        with pytest.raises(ValidationError):
+            SingleAnswerSolution.model_validate(entry, context=context)

@@ -64,3 +64,12 @@ def validate_short_answer_precision(stem: str, answer: str) -> None:
     step = Decimal(1).scaleb(-digits)
     if len(answer.partition(",")[2]) > max(0, digits) or Decimal(answer.replace(",", ".")) % step:
         raise ValueError("P3 key has more precision than the rounding place specified in the stem")
+
+
+def solver_numeric_answer(answer: str, stem: str) -> str:
+    """Strip a redundant percent unit only when the question explicitly requests percent."""
+    if answer.endswith("%") and re.search(
+        r"(?:dưới dạng|theo|đơn vị|bằng)\s+(?:đơn vị\s+)?(?:phần trăm|%)", stem.casefold()
+    ):
+        return answer[:-1].strip()
+    return answer

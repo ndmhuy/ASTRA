@@ -189,7 +189,14 @@ def verify_final(calculation: Calculation, stem: str, answer: str) -> None:
     exact = calculation.exact()
     places = rounding_places(stem)
     result = finalize(exact, places)
-    if exact_number(answer.replace(",", ".")) != exact_number(result.replace(",", ".")):
+    try:
+        provided = exact_number(answer.replace(",", "."))
+    except ValueError as exc:
+        raise ValueError(
+            "P3 answer must contain only the final number, e.g. 27,27; put units such as % "
+            "in reasoning, not answer. Preserve the exact calculation and requested quantity."
+        ) from exc
+    if provided != exact_number(result.replace(",", ".")):
         raise ValueError(
             "Answer differs from exact calculation rounded only at the final step: "
             f"answer={answer!r}, exact final value={exact}, required answer={result!r}, "

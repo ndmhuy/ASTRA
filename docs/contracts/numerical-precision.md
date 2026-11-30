@@ -104,3 +104,7 @@ giữ kết quả trước và cờ lỗi. JSON hỏng, ID sai, lỗi xác thự
 khác vẫn dừng đúng chỗ và báo tên bước; không coi một đề chưa hợp lệ là thành công.
 Đây là phục hồi an toàn cho lỗi đã xác định, không cam kết dịch vụ AI không bao giờ lỗi.
 Quy tắc không làm tròn trung gian và yêu cầu giáo viên duyệt trước xuất đề không đổi.
+
+Solver P3 được bỏ hậu tố `%` thừa chỉ khi đề yêu cầu rõ đơn vị phần trăm và
+đáp án sau khi bỏ hậu tố vượt kiểm tra phép tính chính xác/làm tròn cuối. Không nhân
+hoặc chia 100 ngầm; “làm tròn đến hàng phần trăm” không phải yêu cầu đơn vị phần trăm.
