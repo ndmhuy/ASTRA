@@ -1697,6 +1697,7 @@ class JobManager:
                     "version_source_missing", "Không tìm thấy tệp nguồn của phiên bản này."
                 )
             fork = self._version_job(original, snapshot, 1)
+            fork.pop("masPlan", None)
             fork.update(
                 jobId=str(uuid4()),
                 workspaceId=destination_id,
