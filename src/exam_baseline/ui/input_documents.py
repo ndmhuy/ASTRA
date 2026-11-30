@@ -54,20 +54,46 @@ def validate_filename(filename: str) -> str:
     return name
 
 
-def extract_text(filename: str, content: bytes) -> str:
+def _fold(value: str) -> str:
+    decomposed = unicodedata.normalize("NFD", value.replace("đ", "d").replace("Đ", "D"))
+    stripped = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+    return " ".join(stripped.casefold().split())
+
+
+def looks_like_matrix_table(text: str) -> bool:
+    folded = _fold(text[:4000])
+    if "ma tran" in folded:
+        return True
+    return (
+        "phan i" in folded
+        and "phan ii" in folded
+        and ("chu de" in folded or "muc do" in folded or "chuyen de" in folded)
+    )
+
+
+def _compact_layout(text: str) -> str:
+    raw_lines = [line.rstrip() for line in text.splitlines() if line.strip()]
+    if not raw_lines:
+        return ""
+    margin = min(len(line) - len(line.lstrip(" ")) for line in raw_lines)
+    return "\n".join(line[margin:] for line in raw_lines)
+
+
+def extract_text(filename: str, content: bytes, *, kind: DocumentKind | None = None) -> str:
     if not content:
         raise UiError("empty_document", "Tài liệu rỗng. Hãy chọn tệp có nội dung.", 422)
     if len(content) > POLICY["max_bytes"]:
         raise UiError("document_too_large", "Mỗi tài liệu tối đa 10 MiB.", 413)
     extension = Path(filename).suffix.lower()
+    pdf_reader: PdfReader | None = None
     try:
         if extension == ".pdf":
-            reader = PdfReader(BytesIO(content))
-            if reader.is_encrypted:
+            pdf_reader = PdfReader(BytesIO(content))
+            if pdf_reader.is_encrypted:
                 raise UiError("encrypted_document", "Hãy bỏ mật khẩu PDF trước khi tải lên.", 422)
-            if len(reader.pages) > POLICY["max_pdf_pages"]:
+            if len(pdf_reader.pages) > POLICY["max_pdf_pages"]:
                 raise UiError("document_too_long", "PDF tối đa 100 trang.", 422)
-            chunks = (page.extract_text() or "" for page in reader.pages)
+            chunks = (page.extract_text() or "" for page in pdf_reader.pages)
         elif extension == ".docx":
             with ZipFile(BytesIO(content)) as archive:
                 if (
@@ -93,6 +119,22 @@ def extract_text(filename: str, content: bytes) -> str:
                 )
             parts.append(chunk)
         text = "\n".join(parts).replace("\x00", "").strip()
+        if pdf_reader is not None and text and (kind == "matrix" or looks_like_matrix_table(text)):
+            try:
+                layout_pages = [
+                    _compact_layout(
+                        page.extract_text(
+                            extraction_mode="layout", layout_mode_space_vertically=False
+                        )
+                        or ""
+                    )
+                    for page in pdf_reader.pages
+                ]
+                layout_text = "\n".join(p for p in layout_pages if p).replace("\x00", "").strip()
+                if layout_text and len(layout_text) <= POLICY["max_characters"]:
+                    text = layout_text
+            except Exception:
+                pass
     except UiError:
         raise
     except Exception as exc:
@@ -118,12 +160,6 @@ def _pdf_quality_warnings(filename: str, text: str) -> list[str]:
     if garbled / len(text) > threshold:
         return ["pdf_low_text_quality"]
     return []
-
-
-def _fold(value: str) -> str:
-    decomposed = unicodedata.normalize("NFD", value.replace("đ", "d").replace("Đ", "D"))
-    stripped = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
-    return " ".join(stripped.casefold().split())
 
 
 def _sanitize_pipe_tables(text: str) -> str:
@@ -200,7 +236,7 @@ def _prioritize_paragraphs(text: str, topic_hints: list[str], budget: int) -> st
 
 def save_document(root: Path, filename: str, kind: DocumentKind, content: bytes) -> dict:
     filename = validate_filename(filename)
-    text = extract_text(filename, content)
+    text = extract_text(filename, content, kind=kind)
     info = DocumentInfo(
         id=str(uuid4()),
         filename=filename,

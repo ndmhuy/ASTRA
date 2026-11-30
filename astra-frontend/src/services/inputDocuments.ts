@@ -15,6 +15,19 @@ export interface DocumentPolicy {
 export const documentKinds: Record<DocumentKind, string> = {
   sample_exam: 'Đề mẫu', matrix: 'Ma trận', supplementary: 'Tài liệu thêm',
 };
+export function inferDocumentKind(filename: string, selectedKind: DocumentKind): DocumentKind {
+  if (selectedKind !== 'supplementary') return selectedKind;
+  const folded = filename
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, 'd')
+    .toLowerCase();
+  if (/(?:^|[\s._-])(?:ma[\s._-]*tran|matrix)(?:$|[\s._-])/.test(folded)) return 'matrix';
+  if (/(?:^|[\s._-])(?:de[\s._-]*(?:mau|minh[\s._-]*hoa|tham[\s._-]*khao)|sample[\s._-]*exam)(?:$|[\s._-])/.test(folded)) {
+    return 'sample_exam';
+  }
+  return selectedKind;
+}
 async function documentRequest<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try { response = await fetch(resolveApiUrl(path), init); }

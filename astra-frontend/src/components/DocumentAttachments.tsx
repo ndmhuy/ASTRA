@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { HelpCircle, Paperclip, X } from 'lucide-react';
-import { documentKinds, getDocumentPolicy, updateDocumentKind, uploadDocument, validateDocument } from '../services/inputDocuments';
+import { documentKinds, getDocumentPolicy, inferDocumentKind, updateDocumentKind, uploadDocument, validateDocument } from '../services/inputDocuments';
 import type { DocumentKind, DocumentPolicy, InputDocument, InputDocumentsUpdate } from '../services/inputDocuments';
 import './DocumentAttachments.css';
 
@@ -77,7 +77,8 @@ export function DocumentAttachments({ documents, onChange, disabled, onBusyChang
         const invalid = validateDocument(file, uploaded.length, policy);
         if (invalid) { errors.push(`${file.name}: ${invalid}`); continue; }
         try {
-          const saved = await uploadDocument(file, kind, controller.signal);
+          const targetKind = inferDocumentKind(file.name, kind);
+          const saved = await uploadDocument(file, targetKind, controller.signal);
           if (!mounted.current || controller.signal.aborted) return;
           uploaded.push(saved);
           onChange(current => current.some(item => item.id === saved.id) || current.length >= policy.max_files

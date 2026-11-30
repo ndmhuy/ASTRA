@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from docx import Document
 from fastapi.testclient import TestClient
+from reportlab.pdfgen.canvas import Canvas
 
 from exam_baseline.api.app import create_app
 from exam_baseline.config import Settings
@@ -347,3 +348,127 @@ def test_reference_budget_section_splitting_pipe_table_and_pdf_warning(tmp_path)
         ]
         assert _pdf_quality_warnings("clean.pdf", "Câu 1: Hàm số đồng biến trên R") == []
         assert _pdf_quality_warnings("notes.txt", "\ufffd" * 20) == []
+
+
+def _vietnamese_matrix_pdf() -> bytes:
+    """Build a synthetic 1-page PDF mirroring a 22-question THPT Math matrix table."""
+    buf = BytesIO()
+    c = Canvas(buf, pagesize=(600, 840))
+    y = 800
+    c.drawString(120, y, "MA TRAN DE THI TOT NGHIEP THPT QUOC GIA NAM 2026")
+    y -= 28
+    c.drawString(30, y, "STT")
+    c.drawString(65, y, "LOP")
+    c.drawString(110, y, "CHU DE")
+    c.drawString(370, y, "Nhan biet -")
+    c.drawString(470, y, "Van dung -")
+    y -= 14
+    c.drawString(370, y, "Thong hieu")
+    c.drawString(470, y, "Van dung cao")
+    rows = [
+        ("SECTION", "Phan I. Cau trac nghiem nhieu phuong an lua chon"),
+        ("1", "10", "He phuong trinh - Mien nghiem", "1", ""),
+        ("2", "11", "Cap so cong - Cap so nhan", "2", ""),
+        ("3", "11", "Thong ke", "1", ""),
+        ("4", "11", "Mu - Logarit", "1", ""),
+        ("5", "11", "Xac suat", "1", ""),
+        ("6", "12", "Ham so", "2", ""),
+        ("7", "12", "Toa do Oxyz", "2", ""),
+        ("8", "12", "Nguyen ham - Tich phan", "2", ""),
+        ("SECTION", "Phan II. Cau trac nghiem dung - sai"),
+        ("9", "12", "Ham so", "1", ""),
+        ("10", "12", "Toa do Oxyz", "", "1"),
+        ("11", "12", "Nguyen ham - Tich phan", "", "1"),
+        ("12", "12", "Xac suat co dieu kien", "", "1"),
+        ("SECTION", "Phan III. Cau trac nghiem tra loi ngan"),
+        ("13", "10", "He phuong trinh", "1", ""),
+        ("14", "11", "Hinh hoc khong gian", "1", ""),
+        ("15", "11", "Xac suat co dien", "", "2"),
+        ("16", "12", "Ham so", "", "1"),
+        ("17", "12", "Nguyen ham - Tich phan", "", "1"),
+    ]
+    for item in rows:
+        y -= 20
+        if item[0] == "SECTION":
+            c.drawString(30, y, item[1])
+        else:
+            stt, grade, topic, basic, adv = item
+            c.drawString(30, y, stt)
+            c.drawString(65, y, grade)
+            c.drawString(110, y, topic)
+            if basic:
+                c.drawString(395, y, basic)
+            if adv:
+                c.drawString(495, y, adv)
+    y -= 24
+    c.drawString(300, y, "Tong")
+    c.drawString(395, y, "15")
+    c.drawString(495, y, "7")
+    c.save()
+    return buf.getvalue()
+
+
+def test_vietnamese_pdf_matrix_preserves_columns_and_allocates_exact_22_slots(tmp_path):
+    app, _ = fixture_app(tmp_path)
+    with TestClient(app) as client:
+        # Even if uploaded as supplementary, matrix table header + exact 22 slots auto-applies.
+        uploaded = client.post(
+            "/api/input-documents",
+            params={"filename": "Ma_tran_Toan_THPT_2026_Text.pdf", "kind": "supplementary"},
+            content=_vietnamese_matrix_pdf(),
+        )
+        assert uploaded.status_code == 201, uploaded.text
+        doc_id = uploaded.json()["id"]
+
+        evaluated = client.post(
+            "/api/exam-formats/evaluate",
+            json={**PAYLOAD, "uploadedFiles": [doc_id]},
+        )
+        assert evaluated.status_code == 200, evaluated.text
+        body = evaluated.json()
+        slots = body["request"]["slots"]
+        assert len(slots) == 22
+        assert body["inputWarnings"] == []
+
+        # P1: 12 slots in exact PDF matrix order and NB/TH levels.
+        p1 = [s for s in slots if s["part"] == "P1"]
+        assert p1[0]["topic"] == "He phuong trinh - Mien nghiem"
+        assert "Lớp 10" in p1[0]["objective"]
+        assert [s["topic"] for s in p1[1:3]] == [
+            "Cap so cong - Cap so nhan",
+            "Cap so cong - Cap so nhan",
+        ]
+        assert p1[3]["topic"] == "Thong ke"
+        assert p1[4]["topic"] == "Mu - Logarit"
+        assert p1[5]["topic"] == "Xac suat"
+        assert all(s["level"] in {"NB", "TH"} for s in p1)
+
+        # P2: P2-1 is NB-TH (TH), while P2-2..4 are VD-VDC (VD with VD/VDC statements).
+        p2 = [s for s in slots if s["part"] == "P2"]
+        assert [s["topic"] for s in p2] == [
+            "Ham so",
+            "Toa do Oxyz",
+            "Nguyen ham - Tich phan",
+            "Xac suat co dieu kien",
+        ]
+        assert p2[0]["level"] == "TH"
+        assert [s["level"] for s in p2[1:]] == ["VD", "VD", "VD"]
+        assert p2[1]["statement_levels"] == ["NB", "TH", "VD", "VDC"]
+
+        # P3: 2 NB-TH + 4 VD-VDC in exact order (2 Xac suat co dien, 0 Oxyz).
+        p3 = [s for s in slots if s["part"] == "P3"]
+        assert [s["topic"] for s in p3] == [
+            "He phuong trinh",
+            "Hinh hoc khong gian",
+            "Xac suat co dien",
+            "Xac suat co dien",
+            "Ham so",
+            "Nguyen ham - Tich phan",
+        ]
+        assert [s["level"] for s in p3[:2]] == ["TH", "TH"]
+        assert all(s["level"] in {"VD", "VDC"} for s in p3[2:])
+
+    # Unparseable matrix text always emits an honest matrix_unparsed warning (never silent).
+    unparsed = parse_matrix_document("Just some random prose", "weird.txt", {"P1": 12})
+    assert unparsed.applied_structured is False
+    assert any(w["code"] == "matrix_unparsed" for w in unparsed.warnings)

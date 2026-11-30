@@ -695,7 +695,11 @@ class JobManager:
 
     def resolve_with_warnings(self, payload):
         from exam_baseline.thpt.models import COUNTS as THPT_COUNTS
-        from exam_baseline.ui.input_documents import load_documents, reference_material
+        from exam_baseline.ui.input_documents import (
+            load_documents,
+            looks_like_matrix_table,
+            reference_material,
+        )
         from exam_baseline.ui.matrix_parser import parse_matrix_document
 
         spec = getattr(payload, "inputSpec", None)
@@ -735,6 +739,19 @@ class JobManager:
                     matrix_applied_ids.add(doc.info.id)
                 extra_topics.extend(parsed.topics)
                 input_warnings.extend(parsed.warnings)
+            elif (
+                doc.info.kind == "supplementary"
+                and custom_slots is None
+                and section_counts is not None
+                and getattr(payload, "slots", None) is None
+                and looks_like_matrix_table(doc.text)
+            ):
+                parsed = parse_matrix_document(doc.text, doc.info.filename, section_counts)
+                if parsed.applied_structured:
+                    custom_slots = parsed.slots
+                    matrix_applied_ids.add(doc.info.id)
+                    extra_topics.extend(parsed.topics)
+                    input_warnings.extend(parsed.warnings)
 
         request, matrix = resolve_request(
             payload,

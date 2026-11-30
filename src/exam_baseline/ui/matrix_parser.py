@@ -1,4 +1,4 @@
-"""Deterministic parser for user-uploaded exam matrices (JSON, CSV, Markdown/DOCX tables)."""
+"""Deterministic parser for user-uploaded exam matrices (JSON, CSV, Markdown/DOCX, PDF tables)."""
 
 from __future__ import annotations
 
@@ -60,11 +60,19 @@ _LEVEL_MAP: dict[str, Level] = {
 
 _HEADER_ALIASES = {
     "part": {"part", "phan", "muc", "loai", "section"},
+    "grade": {"grade", "lop", "khoi"},
     "topic": {"topic", "chu de", "chuyen de", "noi dung", "chuong", "kien thuc"},
     "level": {"level", "muc do", "cap do", "do kho", "nhan thuc"},
     "count": {"count", "so cau", "sl", "so luong", "cau"},
     "objective": {"objective", "muc tieu", "yeu cau can dat", "mo ta"},
 }
+
+_SECTION_HEADING_RE = re.compile(
+    r"^\s*(?:phần|phan)\s+(iii|ii|i|3|2|1)\b",
+    re.IGNORECASE,
+)
+
+_TOTAL_ROW_RE = re.compile(r"^\s*(?:tổng|tong|total)\b", re.IGNORECASE)
 
 
 @dataclass
@@ -86,6 +94,9 @@ def _normalize_part(raw: str | None) -> Part | None:
         ("phan iii", "P3"),
         ("phan ii", "P2"),
         ("phan i", "P1"),
+        ("phan 3", "P3"),
+        ("phan 2", "P2"),
+        ("phan 1", "P1"),
         ("p3", "P3"),
         ("p2", "P2"),
         ("p1", "P1"),
@@ -110,12 +121,81 @@ def _normalize_level(raw: str | None) -> Level:
     return "TH"
 
 
+def _classify_level_bucket(header_text: str) -> str | None:
+    key = _fold(header_text)
+    if not key:
+        return None
+    has_nb = "nhan biet" in key or bool(re.search(r"\bnb\b", key))
+    has_th = "thong hieu" in key or bool(re.search(r"\bth\b", key))
+    has_vdc = "van dung cao" in key or bool(re.search(r"\bvdc\b", key))
+    has_vd = ("van dung" in key and not has_vdc) or bool(re.search(r"\bvd\b", key))
+    if has_nb and has_th:
+        return "NB_TH"
+    if (has_vd or "van dung" in key) and has_vdc:
+        return "VD_VDC"
+    if has_vdc:
+        return "VDC"
+    if has_vd:
+        return "VD"
+    if has_nb:
+        return "NB"
+    if has_th:
+        return "TH"
+    return None
+
+
+def _expand_bucket_levels(bucket: str, count: int, part: Part) -> list[tuple[Level, list[Level]]]:
+    """Expand a level bucket (NB, TH, NB_TH, VD, VDC, VD_VDC) into per-slot levels."""
+    items: list[tuple[Level, list[Level]]] = []
+    for idx in range(count):
+        if bucket == "NB":
+            lvl: Level = "NB"
+            stmts: list[Level] = ["NB", "NB", "TH", "TH"]
+        elif bucket == "TH":
+            lvl = "TH"
+            stmts = ["NB", "TH", "TH", "VD"]
+        elif bucket == "NB_TH":
+            if part == "P2":
+                lvl = "TH"
+                stmts = ["NB", "TH", "TH", "VD"]
+            elif count >= 2:
+                lvl = "NB" if idx % 2 == 0 else "TH"
+                stmts = []
+            else:
+                lvl = "TH"
+                stmts = []
+        elif bucket == "VD":
+            lvl = "VD"
+            stmts = ["NB", "TH", "VD", "VD"]
+        elif bucket == "VDC":
+            lvl = "VDC"
+            stmts = ["TH", "TH", "VD", "VDC"]
+        elif bucket == "VD_VDC":
+            if part == "P2":
+                lvl = "VD"
+                stmts = ["NB", "TH", "VD", "VDC"]
+            elif count >= 2:
+                lvl = "VD" if idx < count - 1 else "VDC"
+                stmts = []
+            else:
+                lvl = "VD"
+                stmts = []
+        else:
+            lvl = _normalize_level(bucket)
+            stmts = ["NB", "TH", lvl, "VD" if lvl in {"NB", "TH"} else lvl]
+        items.append((lvl, stmts if part == "P2" else []))
+    return items
+
+
 def _parse_positive_int(raw: str | int | None) -> int | None:
     if isinstance(raw, int) and not isinstance(raw, bool):
-        return raw if raw > 0 else None
+        return raw if 0 < raw <= 120 else None
     if not isinstance(raw, str):
         return None
-    match = re.search(r"\d+", raw.strip())
+    stripped = raw.strip()
+    if not stripped:
+        return None
+    match = re.fullmatch(r"\d+", stripped)
     if not match:
         return None
     val = int(match.group(0))
@@ -152,14 +232,19 @@ def _rows_from_json(text: str) -> list[dict] | None:
     return rows or None
 
 
-def _map_header_indices(headers: list[str]) -> dict[str, int]:
+def _map_header_indices(headers: list[str]) -> tuple[dict[str, int], dict[int, str]]:
     mapping: dict[str, int] = {}
+    level_cols: dict[int, str] = {}
     for idx, cell in enumerate(headers):
+        bucket = _classify_level_bucket(cell)
+        if bucket:
+            level_cols[idx] = bucket
+            continue
         key = _fold(cell)
         for canonical, aliases in _HEADER_ALIASES.items():
             if canonical not in mapping and (key in aliases or any(a in key for a in aliases)):
                 mapping[canonical] = idx
-    return mapping
+    return mapping, level_cols
 
 
 def _rows_from_tabular(rows_raw: list[list[str]]) -> list[dict] | None:
@@ -173,29 +258,87 @@ def _rows_from_tabular(rows_raw: list[list[str]]) -> list[dict] | None:
         return None
     header_idx = None
     col_map: dict[str, int] = {}
-    for idx, row in enumerate(cleaned_rows[:5]):
-        candidate = _map_header_indices(row)
-        if "part" in candidate and "topic" in candidate:
+    level_cols: dict[int, str] = {}
+    for idx, row in enumerate(cleaned_rows[:6]):
+        cand_map, cand_levels = _map_header_indices(row)
+        if "topic" in cand_map and ("part" in cand_map or cand_levels):
             header_idx = idx
-            col_map = candidate
+            col_map = cand_map
+            level_cols = cand_levels
             break
     if header_idx is None:
         return None
+
     rows: list[dict] = []
+    current_part: Part | None = None
     for row in cleaned_rows[header_idx + 1 :]:
-        if len(row) <= max(col_map["part"], col_map["topic"]):
+        joined = " ".join(cell for cell in row if cell)
+        if _TOTAL_ROW_RE.match(joined):
+            break
+        section_part = (
+            _normalize_part(row[0]) if row and _SECTION_HEADING_RE.match(row[0]) else None
+        )
+        if not section_part and _SECTION_HEADING_RE.match(joined):
+            section_part = _normalize_part(joined)
+        if section_part and (len(row) == 1 or all(not c for c in row[1:])):
+            current_part = section_part
             continue
-        item: dict[str, object] = {
-            "part": row[col_map["part"]],
-            "topic": row[col_map["topic"]],
-        }
-        if "level" in col_map and col_map["level"] < len(row):
-            item["level"] = row[col_map["level"]]
-        if "count" in col_map and col_map["count"] < len(row):
-            item["count"] = row[col_map["count"]]
-        if "objective" in col_map and col_map["objective"] < len(row):
-            item["objective"] = row[col_map["objective"]]
-        rows.append(item)
+        if section_part and (col_map["topic"] >= len(row) or not row[col_map["topic"]].strip()):
+            current_part = section_part
+            continue
+
+        if col_map["topic"] >= len(row):
+            continue
+        topic = row[col_map["topic"]].strip()
+        if not topic or _TOTAL_ROW_RE.match(topic):
+            continue
+        part_raw = (
+            row[col_map["part"]]
+            if "part" in col_map and col_map["part"] < len(row)
+            else current_part
+        )
+        part = _normalize_part(str(part_raw or "")) or current_part
+        if not part:
+            continue
+        current_part = part
+        grade = (
+            row[col_map["grade"]].strip()
+            if "grade" in col_map and col_map["grade"] < len(row)
+            else ""
+        )
+        objective = (
+            row[col_map["objective"]].strip()
+            if "objective" in col_map and col_map["objective"] < len(row)
+            else ""
+        )
+        if level_cols:
+            for col_idx, bucket in sorted(level_cols.items()):
+                if col_idx >= len(row):
+                    continue
+                count = _parse_positive_int(row[col_idx])
+                if count:
+                    rows.append(
+                        {
+                            "part": part,
+                            "topic": topic,
+                            "grade": grade,
+                            "bucket": bucket,
+                            "count": count,
+                            "objective": objective,
+                        }
+                    )
+        else:
+            item: dict[str, object] = {
+                "part": part,
+                "topic": topic,
+                "grade": grade,
+                "objective": objective,
+            }
+            if "level" in col_map and col_map["level"] < len(row):
+                item["level"] = row[col_map["level"]]
+            if "count" in col_map and col_map["count"] < len(row):
+                item["count"] = row[col_map["count"]]
+            rows.append(item)
     return rows or None
 
 
@@ -213,6 +356,189 @@ def _rows_from_pipe_table(text: str) -> list[dict] | None:
         return None
     parsed = [[cell.strip() for cell in line.strip().strip("|").split("|")] for line in pipe_lines]
     return _rows_from_tabular(parsed)
+
+
+def _detect_layout_level_columns(header_lines: list[str]) -> list[tuple[float, str]]:
+    """Detect horizontal level-column centers from 1-or-2-line layout PDF headers."""
+    spans: list[tuple[int, int, str]] = []
+    for line in header_lines:
+        for match in re.finditer(r"\S(?:[^\n]*?\S)?(?=\s{2,}|$)", line):
+            chunk = match.group(0).strip()
+            if _classify_level_bucket(chunk):
+                spans.append((match.start(), match.end(), chunk))
+    if not spans:
+        return []
+    # Merge vertically wrapped header spans whose x-intervals overlap (e.g. NB / TH).
+    clusters: list[dict[str, object]] = []
+    for start, end, chunk in spans:
+        matched = None
+        for cluster in clusters:
+            c_start = int(cluster["start"])
+            c_end = int(cluster["end"])
+            if start <= c_end + 3 and end >= c_start - 3:
+                matched = cluster
+                break
+        if matched is not None:
+            matched["start"] = min(int(matched["start"]), start)
+            matched["end"] = max(int(matched["end"]), end)
+            matched["texts"].append(chunk)  # type: ignore[union-attr]
+        else:
+            clusters.append({"start": start, "end": end, "texts": [chunk]})
+    columns: list[tuple[float, str]] = []
+    for cluster in clusters:
+        combined = " ".join(cluster["texts"])  # type: ignore[arg-type]
+        bucket = _classify_level_bucket(combined)
+        if bucket:
+            center = (int(cluster["start"]) + int(cluster["end"])) / 2.0
+            columns.append((center, bucket))
+    columns.sort(key=lambda item: item[0])
+    return columns
+
+
+def _rows_from_layout_matrix(text: str) -> list[dict] | None:
+    """Parse layout-preserved PDF matrix tables with section headings and aligned level columns."""
+    lines = [line.rstrip() for line in text.splitlines() if line.strip()]
+    first_section = next(
+        (idx for idx, line in enumerate(lines) if _SECTION_HEADING_RE.match(line)),
+        None,
+    )
+    if first_section is None:
+        return None
+    header_lines = lines[max(0, first_section - 8) : first_section]
+    level_columns = _detect_layout_level_columns(header_lines)
+    if not level_columns:
+        return None
+
+    rows: list[dict] = []
+    current_part: Part | None = None
+    row_re = re.compile(r"^\s*(\d{1,2})\s+(?:(10|11|12)\s+)?(.+?)\s{2,}(\d[\d\s]*)$")
+    for line in lines[first_section:]:
+        if _TOTAL_ROW_RE.match(line):
+            break
+        if _SECTION_HEADING_RE.match(line):
+            part = _normalize_part(line)
+            if part:
+                current_part = part
+            continue
+        if not current_part:
+            continue
+        match = row_re.match(line)
+        if not match:
+            continue
+        grade = match.group(2) or ""
+        topic = " ".join(match.group(3).split()).strip()
+        if not topic or _TOTAL_ROW_RE.match(topic):
+            continue
+        nums_start = match.start(4)
+        nums_slice = match.group(4)
+        for num_match in re.finditer(r"\d+", nums_slice):
+            count = _parse_positive_int(num_match.group(0))
+            if not count:
+                continue
+            center = nums_start + (num_match.start() + num_match.end()) / 2.0
+            _, bucket = min(level_columns, key=lambda col: abs(col[0] - center))
+            rows.append(
+                {
+                    "part": current_part,
+                    "topic": topic,
+                    "grade": grade,
+                    "bucket": bucket,
+                    "count": count,
+                }
+            )
+    return rows or None
+
+
+def _rows_from_flattened_section_lines(text: str) -> tuple[list[dict] | None, bool]:
+    """Fallback parser for pypdf default-mode tables where each cell sits on its own line."""
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    first_section = next(
+        (idx for idx, line in enumerate(lines) if _SECTION_HEADING_RE.match(line)),
+        None,
+    )
+    if first_section is None:
+        return None, False
+
+    raw_entries: list[dict[str, object]] = []
+    current_part: Part | None = None
+    total_counts: list[int] = []
+    idx = first_section
+    while idx < len(lines):
+        line = lines[idx]
+        if _TOTAL_ROW_RE.match(line):
+            for tail in lines[idx + 1 : idx + 6]:
+                val = _parse_positive_int(tail)
+                if val is not None:
+                    total_counts.append(val)
+                else:
+                    break
+            break
+        if _SECTION_HEADING_RE.match(line):
+            part = _normalize_part(line)
+            if part:
+                current_part = part
+            idx += 1
+            continue
+        if not current_part:
+            idx += 1
+            continue
+        # Pattern: STT (1..30) -> optional grade (10|11|12) -> non-numeric topic -> count (1..20)
+        stt = _parse_positive_int(line)
+        if stt is not None and stt <= 40 and idx + 2 < len(lines):
+            cursor = idx + 1
+            grade = ""
+            if lines[cursor] in {"10", "11", "12"} and cursor + 2 < len(lines):
+                grade = lines[cursor]
+                cursor += 1
+            topic_cand = lines[cursor]
+            if (
+                not re.fullmatch(r"\d+", topic_cand)
+                and not _SECTION_HEADING_RE.match(topic_cand)
+                and not _TOTAL_ROW_RE.match(topic_cand)
+            ):
+                count_cand = (
+                    _parse_positive_int(lines[cursor + 1]) if cursor + 1 < len(lines) else None
+                )
+                if count_cand is not None and count_cand <= 20:
+                    raw_entries.append(
+                        {
+                            "part": current_part,
+                            "grade": grade,
+                            "topic": topic_cand,
+                            "count": count_cand,
+                        }
+                    )
+                    idx = cursor + 2
+                    continue
+        idx += 1
+
+    if not raw_entries:
+        return None, False
+
+    # Assign part-aware buckets cleanly; use total_counts [basic, advanced] when it matches total.
+    total_slots = sum(int(item["count"]) for item in raw_entries)
+    basic_remaining = (
+        total_counts[0] if len(total_counts) == 2 and sum(total_counts) == total_slots else None
+    )
+    rows: list[dict] = []
+    for entry in raw_entries:
+        part = entry["part"]
+        count = int(entry["count"])
+        if basic_remaining is not None:
+            if basic_remaining >= count:
+                bucket = "NB_TH"
+                basic_remaining -= count
+            elif basic_remaining == 0:
+                bucket = "VD_VDC"
+            else:
+                rows.append({**entry, "count": basic_remaining, "bucket": "NB_TH"})
+                rows.append({**entry, "count": count - basic_remaining, "bucket": "VD_VDC"})
+                basic_remaining = 0
+                continue
+        else:
+            bucket = "NB_TH" if part == "P1" else ("TH" if part == "P2" else "VD")
+        rows.append({**entry, "bucket": bucket})
+    return rows, True
 
 
 def _extract_freeform_topics(text: str) -> list[str]:
@@ -240,17 +566,25 @@ def parse_matrix_document(
     """Parse a user-uploaded matrix file into validated Slots or honest topic hints + warnings."""
     ext = Path(filename).suffix.lower()
     rows: list[dict] | None = None
+    inferred_levels = False
     if ext == ".json":
         rows = _rows_from_json(text)
     elif ext == ".csv":
         rows = _rows_from_csv(text)
     else:
-        rows = _rows_from_json(text) or _rows_from_pipe_table(text) or _rows_from_csv(text)
+        rows = (
+            _rows_from_json(text)
+            or _rows_from_pipe_table(text)
+            or _rows_from_layout_matrix(text)
+            or _rows_from_csv(text)
+        )
+        if not rows:
+            rows, inferred_levels = _rows_from_flattened_section_lines(text)
 
     if not rows:
         topics = _extract_freeform_topics(text)
-        warnings = (
-            [
+        if topics:
+            warnings = [
                 {
                     "code": "matrix_freeform_fallback",
                     "message": (
@@ -259,9 +593,16 @@ def parse_matrix_document(
                     ),
                 }
             ]
-            if topics
-            else []
-        )
+        else:
+            warnings = [
+                {
+                    "code": "matrix_unparsed",
+                    "message": (
+                        f"Chưa đọc được cấu trúc bảng từ tệp ma trận '{filename}'; hệ thống giữ "
+                        "khung chuẩn của mẫu đề. Nên dùng DOCX/CSV/JSON hoặc PDF bảng rõ cột."
+                    ),
+                }
+            ]
         return MatrixParseResult(topics=topics, warnings=warnings)
 
     grouped: dict[str, list[tuple[str, Level, str, list[Level]]]] = {
@@ -283,20 +624,33 @@ def parse_matrix_document(
         if part not in grouped:
             unexpected_parts.append(part)
             continue
-        level = _normalize_level(str(row.get("level", "")))
         count = _parse_positive_int(row.get("count")) or 1
-        objective = str(row.get("objective") or "").strip() or (
-            f"Kiểm tra kiến thức về {topic} ở mức độ {level}."
-        )
-        raw_stmt_levels = row.get("statement_levels")
-        stmt_levels: list[Level] = []
-        if part == "P2":
-            if isinstance(raw_stmt_levels, list) and len(raw_stmt_levels) == 4:
-                stmt_levels = [_normalize_level(str(lv)) for lv in raw_stmt_levels]
-            else:
-                stmt_levels = ["NB", "TH", level, "VD" if level in {"NB", "TH"} else level]
-        for _ in range(count):
-            grouped[part].append((topic, level, objective, stmt_levels))
+        grade = str(row.get("grade") or "").strip()
+        grade_prefix = f"Lớp {grade} — " if grade in {"10", "11", "12"} else ""
+        custom_obj = str(row.get("objective") or "").strip()
+
+        bucket = str(row.get("bucket") or "")
+        if bucket:
+            expanded = _expand_bucket_levels(bucket, count, part)
+            for lvl, stmt_levels in expanded:
+                objective = custom_obj or (
+                    f"{grade_prefix}Kiểm tra kiến thức về {topic} ở mức độ {lvl}."
+                )
+                grouped[part].append((topic, lvl, objective, stmt_levels))
+        else:
+            level = _normalize_level(str(row.get("level", "")))
+            objective = custom_obj or (
+                f"{grade_prefix}Kiểm tra kiến thức về {topic} ở mức độ {level}."
+            )
+            raw_stmt_levels = row.get("statement_levels")
+            stmt_levels: list[Level] = []
+            if part == "P2":
+                if isinstance(raw_stmt_levels, list) and len(raw_stmt_levels) == 4:
+                    stmt_levels = [_normalize_level(str(lv)) for lv in raw_stmt_levels]
+                else:
+                    stmt_levels = ["NB", "TH", level, "VD" if level in {"NB", "TH"} else level]
+            for _ in range(count):
+                grouped[part].append((topic, level, objective, stmt_levels))
 
     actual_counts = {part: len(items) for part, items in grouped.items()}
     if not unexpected_parts and actual_counts == section_counts:
@@ -314,7 +668,23 @@ def parse_matrix_document(
                         statement_levels=stmt_levels if part == "P2" else [],
                     )
                 )
-        return MatrixParseResult(slots=slots, topics=topics, applied_structured=True)
+        extra_warnings = (
+            [
+                {
+                    "code": "matrix_levels_inferred",
+                    "message": (
+                        f"Tệp ma trận '{filename}' đã áp dụng đủ {len(slots)} câu theo từng phần "
+                        "và chuyên đề; mức độ được ước lượng từ cột tổng do PDF cũ không giữ tọa "
+                        "độ cột. Tải lại tệp PDF để trích tọa độ cột chính xác hơn."
+                    ),
+                }
+            ]
+            if inferred_levels
+            else []
+        )
+        return MatrixParseResult(
+            slots=slots, topics=topics, warnings=extra_warnings, applied_structured=True
+        )
 
     return MatrixParseResult(
         slots=None,

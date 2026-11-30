@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { validateDocument, uploadDocument, updateDocumentKind, getActiveUploads } from '../src/services/inputDocuments.ts';
+import { validateDocument, uploadDocument, updateDocumentKind, inferDocumentKind, getActiveUploads } from '../src/services/inputDocuments.ts';
 import { fastRoute } from '../src/agent/recipes.ts';
 import { ExamSessions } from '../src/state/examSessions.ts';
 
@@ -88,4 +88,12 @@ test('updateDocumentKind sends PATCH /api/input-documents/:id with selected kind
   };
   const updated = await updateDocumentKind('doc-123', 'matrix');
   assert.equal(updated.kind, 'matrix');
+});
+
+test('inferDocumentKind auto-detects matrix and sample_exam filenames when default supplementary is selected', () => {
+  assert.equal(inferDocumentKind('Ma_tran_Toan_THPT_2026_Text.pdf', 'supplementary'), 'matrix');
+  assert.equal(inferDocumentKind('Ma trận Hóa 12.docx', 'supplementary'), 'matrix');
+  assert.equal(inferDocumentKind('de-minh-hoa-toan-2026.pdf', 'supplementary'), 'sample_exam');
+  assert.equal(inferDocumentKind('tai-lieu-on-tap.pdf', 'supplementary'), 'supplementary');
+  assert.equal(inferDocumentKind('Ma_tran_Toan.pdf', 'sample_exam'), 'sample_exam');
 });
