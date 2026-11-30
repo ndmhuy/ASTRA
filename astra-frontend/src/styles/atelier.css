@@ -2515,6 +2515,8 @@
   font-size: 13px;
   color: #12261e;
   line-height: 1.4;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .chat-config-head {
@@ -2636,7 +2638,8 @@
 }
 
 .chat-config-field select,
-.chat-config-field input {
+.chat-config-field input:not([type="checkbox"]),
+.chat-config-field textarea {
   width: 100%;
   height: 34px;
   box-sizing: border-box;
@@ -2651,10 +2654,15 @@
 }
 
 .chat-config-field select:focus,
-.chat-config-field input:focus {
+.chat-config-field input:not([type="checkbox"]):focus,
+.chat-config-field textarea:focus {
   border-color: #183a2c;
   outline: none;
 }
+
+.chat-config-field textarea { min-height: 70px; padding-block: 7px; resize: vertical; }
+.chat-config-sources { min-width: 0; padding: 0; border: 0; overflow-wrap: anywhere; }
+.chat-config-sources input { accent-color: #183a2c; }
 
 .chat-config-actions {
   display: flex;

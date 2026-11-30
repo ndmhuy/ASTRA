@@ -16,6 +16,7 @@ interface Props {
   onDialogMount?: (node: HTMLDivElement | null) => void;
   title?: string;
   onStart: (params: ExamRequestParams) => void;
+  onConfigureThpt: (format: ExamFormat, formats: ExamFormat[]) => void;
   onClose: () => void;
   agentSelection?: { formats: ExamFormat[]; id: string; expanded: boolean; summary?: string };
   initialFormatId?: string;
@@ -48,7 +49,7 @@ function formatSummary(format: ExamFormat): string {
   return `Môn ${format.subjects[0]} · Lớp ${format.grades[0]}`;
 }
 
-export const QuickPresetModal: React.FC<Props> = ({ documents, onDocumentsChange, onStart, onClose, onDialogMount, agentSelection, initialFormatId, spec, onManualSelect, title = 'Tạo đề từ mẫu' }) => {
+export const QuickPresetModal: React.FC<Props> = ({ documents, onDocumentsChange, onStart, onConfigureThpt, onClose, onDialogMount, agentSelection, initialFormatId, spec, onManualSelect, title = 'Tạo đề từ mẫu' }) => {
   const [formats, setFormats] = useState<ExamFormat[]>([]);
   const [manualGroup, setMasterGroup] = useState<'thpt' | 'dgnl'>('thpt');
   const [pickerOpen, setThptPickerOpen] = useState(false);
@@ -80,6 +81,7 @@ export const QuickPresetModal: React.FC<Props> = ({ documents, onDocumentsChange
     thptFormats.find(format => format.available) ||
     thptFormats[0];
   const selected = masterGroup === 'thpt' ? selectedThpt : dgnlFormat;
+  const configureThpt = selected?.examType === 'THPT_STANDARD' && !(health?.demoMode && !spec);
 
   const toggleGroupExpand = (group: 'thpt' | 'dgnl') => {
     setExpandedGroup(prev => ({ ...prev, [group]: !expandedGroup[group] }));
@@ -155,6 +157,10 @@ export const QuickPresetModal: React.FC<Props> = ({ documents, onDocumentsChange
 
   const start = () => {
     if (!selected?.available || uploading) return;
+    if (configureThpt) {
+      onConfigureThpt(selected, catalog);
+      return;
+    }
     if(spec){
       const {params,error:problem}=paramsForSpec(patchSpec(spec,{formatId:selected.id},formats),formats,documents);
       if(params){onStart(params);return;}
@@ -363,7 +369,9 @@ export const QuickPresetModal: React.FC<Props> = ({ documents, onDocumentsChange
       {agentSelection?.summary && <p className="preset-details-summary">{agentSelection.summary}</p>}
       <div className="preset-modal-actions">
         <button type="button" className="button-secondary" onClick={onClose}>Huỷ</button>
-        <button type="button" className="button-primary" disabled={!selected?.available || !!error || uploading} onClick={start}>Tạo đề thi</button>
+        <button type="button" className="button-primary" disabled={!selected?.available || !!error || uploading} onClick={start}>
+          {configureThpt ? 'Tiếp tục với mẫu này' : 'Tạo đề thi'}
+        </button>
       </div>
       </div>
     </div>

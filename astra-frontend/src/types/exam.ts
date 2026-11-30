@@ -179,6 +179,7 @@ export interface ExamRequestParams {
   subject: Subject; grade: number; examType: ExamType; durationMinutes: number;
   itemCount: number; prompt: string; uploadedFiles: string[];
   formatId?: string; formatVersion?: string; clientRequestId?: string;
+  confirmed?: true;
   adjacentTopicId?: string;
   webSources?: WebSearchSource[];
 }

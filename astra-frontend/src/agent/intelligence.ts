@@ -11,6 +11,7 @@ import { guideQuestion, type GuideTopic } from './guide.ts';
 import { shortSubjectIntake, mentionedFamilies, matchAdjacentTopic, familyFor, namedTemplate } from './knowledge.ts';
 import { sectionId } from './examActions.ts';
 import { generationConfirmation, specDraft } from './examSpec.ts';
+import { thptStructureConflict } from './chatConfig.ts';
 
 export const SEMANTIC_VERSION = registry.schemaVersion;
 export const GOALS = registry.goals;
@@ -156,7 +157,8 @@ function classifyLocal(message: string, context: LocalContext, compose = true): 
     const detail = message.replace(/^(?:đổi|chỉnh|sửa|doi|chinh|sua) (?:thành |sang |thanh )?/iu, '');
     const options = spec.requestGeneration ? examDetails(detail) : undefined;
     // Choosing a template can also be followed by an explicit note before asking to start.
-    const extra = options ?? (standard ? templateSupplement(detail) : undefined);
+    const extra = options ?? (standard ? templateSupplement(detail) : undefined) ??
+      (spec.family === 'thpt' && thptStructureConflict(detail) ? {requirements: detail} : undefined);
     if (extra) {
       if (typeof extra.requirements === 'string' && spec.requirements && /^(?:bo sung|them) /.test(text)) {
         extra.requirements = [spec.requirements, extra.requirements].join('\n');
@@ -310,9 +312,10 @@ function examDetails(clause: string): Slots | undefined {
 function templateSupplement(clause: string): Slots | undefined {
   const text = requestText(clause);
   if (/\b(?:roi|sau do|dong thoi|va (?:tao|mo|sua|xoa|duyet|xuat|tai))\b/.test(text)) return;
-  const detail = /^(chủ đề|chuyên đề|chu de|chuyen de|độ khó|do kho|yêu cầu thêm|yeu cau them|yêu cầu bổ sung|yeu cau bo sung|tập trung vào|tap trung vao|tập trung|tap trung|về|ve)\s*(?::\s*|\s+)(.+)$/iu.exec(clause);
+  const detail = /^(chủ đề|chuyên đề|chu de|chuyen de|phạm vi(?: kiến thức)?|pham vi(?: kien thuc)?|độ khó|do kho|yêu cầu thêm|yeu cau them|yêu cầu bổ sung|yeu cau bo sung|tập trung vào|tap trung vao|tập trung|tap trung|về|ve)\s*(?::\s*|\s+)(.+)$/iu.exec(clause);
   if (detail) {
     const label = fold(detail[1]);
+    if (label.startsWith('pham vi')) return {requirements: clause};
     return {[label === 'do kho' ? 'difficulty' : label.startsWith('yeu cau') ? 'requirements' : 'topic']: detail[2]};
   }
   // A request like "ưu tiên từ vựng" is a note. Accessory actions remain full-turn interpretation.
@@ -364,7 +367,8 @@ function compoundExam(message: string, context: LocalContext): Frame | undefined
   const followups: Goal[] = [];
   for (const fragment of parts.slice(1)) {
     const clause = fragment.trim();
-    const detail = followups.length ? undefined : (practice ? practiceDetails(clause) : examDetails(clause));
+    const detail = followups.length ? undefined : (practice ? practiceDetails(clause) : examDetails(clause) ??
+      (parameters.family === 'thpt' && thptStructureConflict(clause) ? {requirements: clause} : undefined));
     if (detail) {
       for (const [key, value] of Object.entries(detail)) {
         if (parameters[key] !== undefined && parameters[key] !== value) {
