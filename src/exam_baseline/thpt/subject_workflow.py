@@ -20,6 +20,7 @@ from exam_baseline.thpt.agents import (
 )
 from exam_baseline.thpt.content import content_latex, normalize_subject_content
 from exam_baseline.thpt.fonts import apply_font_profile
+from exam_baseline.thpt.mas_context import context_for_slots
 from exam_baseline.thpt.models import (
     Illustrations,
     Question,
@@ -221,6 +222,7 @@ class SubjectComposer(Agent):
             "subject_checks": profile.checks,
             "part": part,
             "slots": [s.model_dump() for s in request.slots if s.id in ids],
+            **context_for_slots(request.mas_context, ids),
             "requirements": request.requirements,
             "reference_material": request.reference_material,
             "feedback": feedback,

@@ -13,6 +13,7 @@ from uuid import uuid4
 
 import httpx
 from jsonschema import ValidationError
+from pydantic import ValidationError as NativeValidationError
 
 from exam_baseline.agent.research import ADJACENT_TOPICS
 from exam_baseline.core.checkpoints import CheckpointError, GenerationPaused
@@ -24,6 +25,7 @@ from exam_baseline.providers.worker_mas import configured_worker_mas
 from exam_baseline.thpt import contract_artifacts
 from exam_baseline.thpt.agents import QUESTION_FORMAT, Agent, IllustratorAgent, SolverAgent
 from exam_baseline.thpt.content import choice_latex
+from exam_baseline.thpt.mas_context import MasPlanError, adapt_mas_result, context_for_slots
 from exam_baseline.thpt.models import Illustrations, Question, Request, Slot
 from exam_baseline.thpt.orchestrator import Orchestrator, compare_answer
 from exam_baseline.thpt.planner import plan_request_from_prompt
@@ -64,6 +66,7 @@ from exam_baseline.ui.adjacent_workflow import (
 from exam_baseline.ui.contracts import (
     AdjacentGenerateRequest,
     ExamGenerateRequest,
+    GenerateRequest,
     QuestionApprovalRequest,
     SubjectGenerateRequest,
 )
@@ -71,6 +74,7 @@ from exam_baseline.ui.demo import regenerate_demo_question, run_demo_job
 from exam_baseline.ui.errors import UiError
 from exam_baseline.ui.exam_source import SOURCE_NAME
 from exam_baseline.ui.generation_state import POLICY, GenerationState
+from exam_baseline.ui.mas_planning import prepare_thpt_plan
 from exam_baseline.ui.preview import PreviewService
 from exam_baseline.ui.storage import ACTIVE_GENERATION, EXAM_VERSION_FIELDS, JobStore
 from exam_baseline.ui.student_export import export_student_document
@@ -639,13 +643,40 @@ class JobManager:
             request.reference_material.extend(references)
         return request, matrix
 
-    async def start(self, payload: ExamGenerateRequest, key: str, workspace_id: str | None = None):
-        request, matrix = await asyncio.to_thread(self.resolve, payload)
+    async def start(
+        self,
+        payload: ExamGenerateRequest,
+        key: str,
+        workspace_id: str | None = None,
+        *,
+        prepare_with_mas: bool = False,
+    ):
+        confirmed = payload.model_dump()
+        if prepare_with_mas:
+            if not isinstance(payload, (GenerateRequest, SubjectGenerateRequest)):
+                raise UiError("mas_unsupported_format", "Lập kế hoạch MAS hỗ trợ mẫu THPT.", 422)
+            if self.settings.demo_mode:
+                raise UiError("mas_demo_unavailable", "Lập kế hoạch MAS cần kết nối model.", 422)
+            if getattr(payload, "slots", None) is not None:
+                raise UiError(
+                    "mas_slot_conflict",
+                    "Hãy chọn ma trận đính kèm để MAS sử dụng cho mẫu THPT.",
+                    422,
+                )
+            confirmed["prepareWithMas"] = True
+            # Preserve the confirmed attachments; resolve the fixed frame before MAS.
+            request, matrix = await asyncio.to_thread(
+                self.resolve, payload.model_copy(update={"prompt": ""})
+            )
+            if payload.prompt:
+                request.requirements.append(payload.prompt)
+        else:
+            request, matrix = await asyncio.to_thread(self.resolve, payload)
         return self._queue_generation(
             key,
-            fingerprint(payload.model_dump()),
+            fingerprint(confirmed),
             workspace_id,
-            request=payload.model_dump(),
+            request=confirmed,
             nativeRequest=request.model_dump(),
             matrix=matrix,
         )
@@ -771,10 +802,58 @@ class JobManager:
             await asyncio.gather(lease, return_exceptions=True)
             GENERATION_RUN.reset(token)
 
+    async def _plan_generation(self, job):
+        job_id = job["jobId"]
+        receipt = self.generation_state.read_mas_receipt(job)
+        if receipt is None:
+            job["status"] = "running"
+            job["progress"].update(
+                stage=1,
+                stageName="planning",
+                percent=5,
+                statusMessage="Đang lập kế hoạch theo yêu cầu và tài liệu.",
+            )
+            self._save_generation(job)
+            async with self.provider_scope() as providers:
+                provider = GenerationProvider(
+                    providers["composer"], lambda: self._active_generation(job_id)
+                )
+                result = await prepare_thpt_plan(self.root, job["request"], provider)
+            native_type = SubjectRequest if _subject_id(job) else Request
+            updates = {}
+            error = None
+            gaps = result.get("gaps", []) if isinstance(result, dict) else []
+            try:
+                mapped, context, gaps = adapt_mas_result(
+                    result, job["nativeRequest"], job["request"]["subject"]
+                )
+                native = native_type.model_validate({**mapped, "mas_context": context})
+                updates = {
+                    "nativeRequest": native.model_dump(),
+                    "matrix": retrieval_matrix(native) if native_type is Request else None,
+                }
+            except MasPlanError as exc:
+                error = UiError(exc.code, exc.message, 422, exc.details)
+                gaps = exc.details.get("gaps", gaps)
+            except NativeValidationError:
+                error = UiError(
+                    "mas_plan_incompatible", "Kế hoạch vượt giới hạn của mẫu THPT.", 422
+                )
+            _, version, owner = GENERATION_RUN.get()
+            job = self.generation_state.commit_mas_result(
+                job_id, version, owner, result, updates, gaps, error
+            )
+            receipt = job["masPlan"]
+        if error := receipt["error"]:
+            raise UiError(error["code"], error["message"], 422, error.get("details"))
+        return self._active_generation(job_id)
+
     async def _run_generation(self, job_id):
         try:
             async with self.capacity:
                 job = self._active_generation(job_id)
+                if job["request"].get("prepareWithMas"):
+                    job = await self._plan_generation(job)
                 previous = job.get("resumedFrom")
                 prior_attempts = []
                 while previous:
@@ -1618,6 +1697,7 @@ class JobManager:
                     "version_source_missing", "Không tìm thấy tệp nguồn của phiên bản này."
                 )
             fork = self._version_job(original, snapshot, 1)
+            fork.pop("masPlan", None)
             fork.update(
                 jobId=str(uuid4()),
                 workspaceId=destination_id,
@@ -2258,6 +2338,7 @@ class JobManager:
                 _subject_question_context(job, Question.model_validate(old)) if is_subject else {}
             )
             composer = SubjectRepairComposer() if is_subject else RepairComposer()
+            data.update(context_for_slots(request.mas_context, [slot["id"]]))
             illustrator = IllustratorAgent()
             solver = SubjectSolver() if is_subject else SolverAgent()
             data.update(
