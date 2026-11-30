@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { validateDocument, uploadDocument, getActiveUploads } from '../src/services/inputDocuments.ts';
 import { fastRoute } from '../src/agent/recipes.ts';
 import { ExamSessions } from '../src/state/examSessions.ts';
@@ -75,4 +76,15 @@ test('generation stays blocked until every concurrent upload settles', async t =
   pending[0](Response.json({ id: 'first' }, { status: 201 }));
   await first;
   assert.equal(getActiveUploads(), 0);
+});
+
+test('document attachments and docked composer enforce horizontal overflow containment', () => {
+  const docCss = readFileSync(new URL('../src/components/DocumentAttachments.css', import.meta.url), 'utf8');
+  const atelierCss = readFileSync(new URL('../src/styles/atelier.css', import.meta.url), 'utf8');
+  assert.match(docCss, /\.input-documents\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/s);
+  assert.match(docCss, /\.input-documents\s*\{[^}]*min-width:\s*0/s);
+  assert.match(docCss, /\.input-document\s*\{[^}]*min-width:\s*0[^}]*max-width:\s*100%/s);
+  assert.match(docCss, /\.input-document\s*\{[^}]*overflow:\s*hidden/s);
+  assert.match(docCss, /\.input-document\s+\.composer-file-remove\s*\{[^}]*flex:\s*0\s+0\s+auto/s);
+  assert.match(atelierCss, /\.composer-box\s*\{[^}]*min-width:\s*0\s*!important[^}]*max-width:\s*100%\s*!important/s);
 });
