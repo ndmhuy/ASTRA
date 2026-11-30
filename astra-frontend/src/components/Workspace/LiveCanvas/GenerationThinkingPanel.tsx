@@ -30,7 +30,11 @@ export const GenerationThinkingPanel: React.FC<GenerationThinkingPanelProps> = (
   }
 
   return (
-    <section className="thinking-panel" aria-label="Quá trình suy nghĩ của hệ thống đa tác tử">
+    <section
+      className="thinking-panel"
+      aria-label="Quá trình suy nghĩ của hệ thống đa tác tử"
+      aria-live="polite"
+    >
       <div className="thinking-panel-header">
         <div className="thinking-panel-title-wrap">
           <Sparkles size={15} className="thinking-panel-spark" aria-hidden="true" />

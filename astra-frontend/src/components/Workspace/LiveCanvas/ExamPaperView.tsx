@@ -254,12 +254,18 @@ export const ExamPaperView: React.FC<ExamPaperViewProps> = ({
 
     if (isGenerating) {
       return (
-        <div className="pdf-preview-loading" role="status">
-          <div className="pdf-preview-loading-row">
+        <div className="pdf-preview-loading">
+          <div className="pdf-preview-loading-row" role="status">
             <LoaderCircle className="exam-status-spinner" size={16} aria-hidden="true" />
             <strong>{progressMessage || 'Đang soạn câu hỏi…'}</strong>
           </div>
           <p>Bản xem trước PDF sẽ được tạo tự động sau khi quá trình soạn câu hỏi hoàn tất.</p>
+          <GenerationThinkingPanel
+            isGenerating={isGenerating}
+            steps={thinkingSteps}
+            progressMessage={progressMessage}
+            stageName={progressStageName}
+          />
         </div>
       );
     }
