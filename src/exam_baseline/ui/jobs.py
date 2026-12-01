@@ -71,6 +71,7 @@ from exam_baseline.ui.demo import regenerate_demo_question, run_demo_job
 from exam_baseline.ui.errors import UiError
 from exam_baseline.ui.exam_source import SOURCE_NAME
 from exam_baseline.ui.generation_state import POLICY, GenerationState
+from exam_baseline.ui.mas_planning import MAS_SUBJECTS, prepare_exam_plan
 from exam_baseline.ui.preview import PreviewService
 from exam_baseline.ui.storage import ACTIVE_GENERATION, EXAM_VERSION_FIELDS, JobStore
 from exam_baseline.ui.student_export import export_student_document
@@ -132,6 +133,7 @@ VACT_GROUP_INSTRUCTIONS = {
 
 _ROLE_LABELS = {
     "rag": "Đang tra cứu tài liệu tham khảo",
+    "mas_planning": "MAS đang đọc tài liệu và lập kế hoạch",
     "composer": "Đang soạn câu hỏi",
     "illustrator": "Đang vẽ hình minh họa",
     "solver": "Đang giải kiểm tra đáp án",
@@ -140,6 +142,7 @@ _ROLE_LABELS = {
 
 _THINKING_ROLE_LABELS = {
     "rag": "Phân tích & Tài liệu",
+    "mas_planning": "Lập kế hoạch MAS",
     "composer": "Soạn đề",
     "illustrator": "Minh họa",
     "solver": "Giải độc lập",
@@ -194,7 +197,9 @@ def _build_thinking_step(role: str, part: str | None, revision: int, job: dict) 
     completed = progress.get("completedItems") or 0
     total = progress.get("totalItems") or item_count
 
-    if role == "rag":
+    if role == "mas_planning":
+        detail = "Đọc yêu cầu và nguồn đã chọn để xác định phạm vi từng câu."
+    elif role == "rag":
         specs = [
             part_text
             for part_text in (
@@ -719,7 +724,9 @@ class GenerationProvider:
 
 
 class JobManager:
-    def __init__(self, settings, *, root=None, providers=None, retriever=None, runner=None):
+    def __init__(
+        self, settings, *, root=None, providers=None, retriever=None, runner=None, require_mas=False
+    ):
         self.settings = settings
         self.root = Path(root or settings.ui_output_root)
         self.store = JobStore(self.root / "jobs.sqlite3")
@@ -728,6 +735,7 @@ class JobManager:
         self.providers = providers
         self.retriever = retriever or self._retrieve
         self.runner = runner
+        self.require_mas = require_mas
         self.tasks = {}
         self.question_tasks = {}
         self.locks = {}
@@ -771,7 +779,10 @@ class JobManager:
             provider = http_provider(settings, client)
             yield dict.fromkeys(("composer", "illustrator", "solver", "reviewer"), provider)
 
-    def resolve_with_warnings(self, payload):
+    def uses_mas(self, format_id: str) -> bool:
+        return self.require_mas and not self.settings.demo_mode and format_id in MAS_SUBJECTS
+
+    def resolve_with_warnings(self, payload, *, before_mas=False):
         from exam_baseline.thpt.models import COUNTS as THPT_COUNTS
         from exam_baseline.ui.input_documents import (
             load_documents,
@@ -833,7 +844,7 @@ class JobManager:
 
         request, matrix = resolve_request(
             payload,
-            settings=self.settings,
+            settings=None if before_mas else self.settings,
             custom_slots=custom_slots,
             extra_topics=extra_topics,
         )
@@ -853,8 +864,9 @@ class JobManager:
         return request, matrix
 
     async def start(self, payload: ExamGenerateRequest, key: str, workspace_id: str | None = None):
+        prepare_with_mas = self.uses_mas(payload.formatId)
         request, matrix, input_warnings = await asyncio.to_thread(
-            self.resolve_with_warnings, payload
+            self.resolve_with_warnings, payload, before_mas=prepare_with_mas
         )
         return self._queue_generation(
             key,
@@ -864,6 +876,7 @@ class JobManager:
             nativeRequest=request.model_dump(),
             matrix=matrix,
             inputWarnings=input_warnings,
+            prepareWithMas=prepare_with_mas,
         )
 
     def resume_generation(self, job_id, version=None, *, retry=False):
@@ -953,6 +966,7 @@ class JobManager:
         job = self._active_generation(job_id)
         stage, percent = {
             "rag": (1, 5),
+            "mas_planning": (1, 5),
             "composer": (2, 20),
             "illustrator": (3, 50),
             "solver": (4, 65),
@@ -1024,7 +1038,29 @@ class JobManager:
                     previous = self.get(previous).get("resumedFrom")
                 is_vact = _is_vact(job)
                 is_adjacent = _is_adjacent(job)
-                demo_active = self.runner is None and self.settings.demo_mode
+                prepare_with_mas = job.get("prepareWithMas", False)
+                demo_active = (
+                    self.runner is None and self.settings.demo_mode and not prepare_with_mas
+                )
+                if prepare_with_mas and "masPlan" not in job:
+                    self.progress(job_id, "mas_planning")
+                    if is_vact:
+                        native_type = vact_models.Request
+                    elif _subject_id(job):
+                        native_type = SubjectRequest
+                    else:
+                        native_type = Request
+                    native = native_type.model_validate(job["nativeRequest"])
+                    async with self.provider_scope() as providers:
+                        planner_provider = GenerationProvider(
+                            providers["composer"], lambda: self._active_generation(job_id)
+                        )
+                        planned, receipt = await prepare_exam_plan(
+                            self.root, job["request"], native, planner_provider
+                        )
+                    job = self._active_generation(job_id)
+                    job.update(nativeRequest=planned.model_dump(), masPlan=receipt, retrieval=None)
+                    self._save_generation(job)
                 if is_vact:
                     job["retrieval"] = None
                     self._save_generation(job)
@@ -1042,6 +1078,10 @@ class JobManager:
                     self._save_generation(job)
                     request = SubjectRequest.model_validate(job["nativeRequest"])
                     orchestrator_type = SubjectOrchestrator
+                    question_model = Question
+                elif prepare_with_mas:
+                    request = Request.model_validate(job["nativeRequest"])
+                    orchestrator_type = Orchestrator
                     question_model = Question
                 elif demo_active:
                     self.progress(job_id, "rag")

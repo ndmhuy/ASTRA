@@ -183,8 +183,9 @@ async def formats(request: Request):
 
 @router.post("/exam-formats/evaluate")
 async def evaluate(request: Request, payload: ExamGenerateRequest):
+    manager = request.app.state.ui_jobs
     native, matrix, input_warnings = await asyncio.to_thread(
-        request.app.state.ui_jobs.resolve_with_warnings, payload
+        manager.resolve_with_warnings, payload, before_mas=manager.uses_mas(payload.formatId)
     )
     return {
         "status": "validated",

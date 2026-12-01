@@ -56,6 +56,8 @@ def create_app(
             providers=pipeline_providers,
             retriever=rag_retriever,
             runner=ui_runner,
+            require_mas=connection is not None
+            or settings.provider in {"anthropic", "chat_completions", "worker_mas"},
         )
         try:
             async with AsyncExitStack() as stack:

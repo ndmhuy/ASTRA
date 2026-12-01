@@ -506,9 +506,11 @@ export const App: React.FC = () => {
           let selectedIds = [...(next.documentIds ?? [])];
           for (const ref of plan.documents) {
             const matched = availableDocs.filter(doc => fold(doc.filename) === fold(ref.name));
-            if (matched.length === 1) {
-              selectedIds = ref.exclusive ? [matched[0].id] : [...new Set([...selectedIds, matched[0].id])];
+            if (matched.length !== 1) {
+              answer(`Cần đúng một tài liệu đính kèm có tên “${ref.name}”. Hãy chọn lại trước khi tạo đề.`);
+              return;
             }
+            selectedIds = ref.exclusive ? [matched[0].id] : [...new Set([...selectedIds, matched[0].id])];
           }
           if (selectedIds.length) next.documentIds = selectedIds;
         }
