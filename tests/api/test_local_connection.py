@@ -21,6 +21,7 @@ from exam_baseline.connection import (
     KEY_NAME,
     ConnectionInput,
     SharedConnection,
+    select_provider,
 )
 from exam_baseline.core.contracts import CompletionRequest, ProviderError
 
@@ -434,3 +435,69 @@ def test_reconfiguration_is_blocked_until_inflight_work_is_finished(tmp_path):
             assert connection.settings.api_key.get_secret_value() == "replacement"
 
     asyncio.run(scenario())
+
+
+def test_select_provider_chooses_chat_completions_for_gemini_and_openai():
+    assert (
+        select_provider(
+            "gemini-3.1-flash-lite",
+            "https://generativelanguage.googleapis.com/v1beta/openai",
+        )
+        == "chat_completions"
+    )
+    assert select_provider("gpt-4.1-mini", "https://api.openai.com/v1") == "chat_completions"
+    assert select_provider(DEFAULT_MODEL, DEFAULT_URL) == "anthropic"
+
+
+def test_gemini_openai_connection_uses_chat_completions_wire_and_persists_provider(tmp_path):
+    def handle(_request):
+        return httpx.Response(
+            200,
+            json={
+                "id": "chatcmpl-fixture",
+                "model": "gemini-3.1-flash-lite",
+                "choices": [
+                    {
+                        "index": 0,
+                        "finish_reason": "tool_calls",
+                        "message": {
+                            "role": "assistant",
+                            "tool_calls": [
+                                {
+                                    "id": "call_1",
+                                    "type": "function",
+                                    "function": {
+                                        "name": "astra_output",
+                                        "arguments": json.dumps(FRAME),
+                                    },
+                                }
+                            ],
+                        },
+                    }
+                ],
+                "usage": {"prompt_tokens": 12, "completion_tokens": 8},
+            },
+        )
+
+    with running(tmp_path, handler=handle) as (client, connection, calls):
+        response = save(
+            client,
+            model="gemini-3.1-flash-lite",
+            baseUrl="https://generativelanguage.googleapis.com/v1beta/openai",
+        )
+        assert response.status_code == 200
+        body = response.json()
+        assert body["configured"] is True
+        assert body["provider"] == "chat_completions"
+        assert dotenv_values(tmp_path / ".env")["EXAM_PROVIDER"] == "chat_completions"
+        assert SharedConnection(tmp_path / ".env").settings.provider == "chat_completions"
+
+        result = client.portal.call(connection.providers["composer"].complete, REQUEST)
+        assert json.loads(result.text) == FRAME
+        assert len(calls) == 1
+        assert (
+            str(calls[0].url)
+            == "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+        )
+        assert calls[0].headers["Authorization"] == f"Bearer {KEY}"
+        assert "anthropic-version" not in calls[0].headers

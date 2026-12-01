@@ -138,6 +138,16 @@ _ROLE_LABELS = {
     "reviewer": "Đang rà soát toàn bộ đề thi",
 }
 
+_THINKING_ROLE_LABELS = {
+    "rag": "Phân tích & Tài liệu",
+    "composer": "Soạn đề",
+    "illustrator": "Minh họa",
+    "solver": "Giải độc lập",
+    "reviewer": "Rà soát",
+}
+
+MAX_THINKING_STEPS = 30
+
 _PART_LABELS = {
     "P1": "Phần I (Trắc nghiệm)",
     "P2": "Phần II (Đúng/Sai)",
@@ -169,6 +179,67 @@ def _format_progress_message(role: str, part: str | None, revision: int) -> str:
     if revision > 1:
         message += " (lượt rà soát lại)"
     return message
+
+
+def _build_thinking_step(role: str, part: str | None, revision: int, job: dict) -> tuple[str, str]:
+    """Build a concise, grounded Vietnamese thinking label and detail for the active stage."""
+    label = _THINKING_ROLE_LABELS.get(role, "Xử lý đề")
+    request = job.get("request") or {}
+    subject = str(request.get("subject") or "").strip()
+    item_count = request.get("itemCount")
+    duration = request.get("durationMinutes")
+    uploaded_files = request.get("uploadedFiles") or []
+    part_label = _format_part_label(part)
+    progress = job.get("progress") or {}
+    completed = progress.get("completedItems") or 0
+    total = progress.get("totalItems") or item_count
+
+    if role == "rag":
+        specs = [
+            part_text
+            for part_text in (
+                subject or None,
+                f"{item_count} câu" if item_count else None,
+                f"{duration} phút" if duration else None,
+            )
+            if part_text
+        ]
+        summary = " · ".join(specs) if specs else "cấu trúc đề"
+        if uploaded_files:
+            detail = (
+                f"Đọc yêu cầu ({summary}) và trích xuất dữ kiện từ "
+                f"{len(uploaded_files)} tài liệu đính kèm."
+            )
+        else:
+            detail = f"Phân tích yêu cầu ({summary}) và tra cứu ma trận kiến thức chuẩn."
+    elif role == "composer":
+        target = part_label or (f"đề thi {subject}" if subject else "các câu hỏi")
+        if revision > 1:
+            detail = f"Điều chỉnh và viết lại câu hỏi ở {target} sau phản hồi rà soát."
+        elif completed and total:
+            detail = f"Đang soạn {target} ({completed}/{total} câu đã có bản nháp) và căn chỉnh mức độ nhận thức."
+        else:
+            detail = f"Đang soạn {target}, xây dựng phương án nhiễu và đáp án giải thích."
+    elif role == "illustrator":
+        detail = (
+            f"Kiểm tra mô tả hình học/đồ thị cho {part_label} và dựng hình minh họa."
+            if part_label
+            else "Kiểm tra các câu cần hình vẽ và dựng hình minh họa kèm nhãn trục."
+        )
+    elif role == "solver":
+        scope = part_label or "toàn bộ câu hỏi"
+        suffix = f" (lượt {revision})" if revision > 1 else ""
+        detail = f"Blind Solver đang tự giải độc lập {scope}{suffix} không nhìn đáp án gốc để đối chiếu độ chính xác."
+    elif role == "reviewer":
+        detail = (
+            f"Kiểm tra tổng thể {total} câu, phân bổ điểm, thời gian {duration} phút và lỗi trình bày."
+            if total and duration
+            else "Rà soát tính nhất quán của ma trận, đáp án và chuẩn trình bày trước khi hoàn tất."
+        )
+    else:
+        detail = _format_progress_message(role, part, revision)
+
+    return label, detail
 
 
 def _thpt_solver_input(question, drawings):
@@ -743,11 +814,33 @@ class JobManager:
             "reviewer": (5, 85),
         }[role]
         job.update(status="running")
+        label, detail = _build_thinking_step(role, part, revision, job)
+        step_id = f"{role}:{part or ''}:{revision}"
+        thinking = [dict(item) for item in (job["progress"].get("thinking") or [])]
+        timestamp = datetime.now(timezone.utc).isoformat()
+        if thinking and thinking[-1].get("id") == step_id and thinking[-1].get("status") == "active":
+            thinking[-1]["detail"] = detail
+            thinking[-1]["timestamp"] = timestamp
+        else:
+            for item in thinking:
+                item["status"] = "done"
+            thinking.append(
+                {
+                    "id": step_id,
+                    "role": role,
+                    "label": label,
+                    "detail": detail,
+                    "status": "active",
+                    "timestamp": timestamp,
+                }
+            )
+            thinking = thinking[-MAX_THINKING_STEPS:]
         job["progress"].update(
-            stage=stage,
+            stage=max(stage, job["progress"].get("stage", 0)),
             stageName=role,
             percent=max(percent, job["progress"]["percent"]),
             statusMessage=_format_progress_message(role, part, revision),
+            thinking=thinking,
         )
         self._save_generation(job)
 
@@ -970,12 +1063,16 @@ class JobManager:
                     contractExport=bool(contract_artifacts.profile(job["request"]["formatId"])),
                     **extra_fields,
                 )
+                thinking = [
+                    {**item, "status": "done"} for item in (job["progress"].get("thinking") or [])
+                ]
                 job["progress"].update(
                     stage=6,
                     stageName="completed",
                     percent=100,
                     completedItems=len(questions),
                     statusMessage="Đề đã sẵn sàng để kiểm tra",
+                    thinking=thinking,
                 )
                 await self._save_version(job, "generated")
         except GenerationPaused:

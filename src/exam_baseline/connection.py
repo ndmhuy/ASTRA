@@ -76,6 +76,24 @@ def validate_public(model: str, base_url: str) -> tuple[str, str]:
     return model, base_url
 
 
+def select_provider(model: str, base_url: str) -> str:
+    """Choose wire format for configured endpoint/model without mutating academic settings."""
+    parsed = urlsplit(base_url)
+    host = (parsed.hostname or "").lower()
+    path = parsed.path.rstrip("/").lower()
+    lowered_model = model.strip().lower()
+    if (
+        host in {"generativelanguage.googleapis.com", "api.openai.com"}
+        or path.endswith("/openai")
+        or (
+            lowered_model.startswith(("gemini-", "gpt-", "o1-", "o3-", "o4-"))
+            and "claude" not in lowered_model
+        )
+    ):
+        return "chat_completions"
+    return PROFILE["provider"]
+
+
 class SharedConnection:
     def __init__(self, path: Path, *, transport=None):
         self.path = Path(path).absolute()
@@ -118,7 +136,12 @@ class SharedConnection:
                 self.values.get("EXAM_MODEL") or DEFAULT_MODEL,
                 self.values.get("EXAM_BASE_URL") or DEFAULT_URL,
             )
-            key = self.values.get(KEY_NAME) or self.values.get(LEGACY_KEY_NAME) or ""
+            key = (
+                self.values.get(KEY_NAME)
+                or self.values.get("EXAM_API_KEY")
+                or self.values.get(LEGACY_KEY_NAME)
+                or ""
+            )
             return self.make_settings(model, url, key)
         except (ValueError, ValidationError):
             self.configuration_error = "Cấu hình .env chưa hợp lệ. Hãy nhập lại kết nối AI."
@@ -142,7 +165,7 @@ class SharedConnection:
         # Native Claude tool input carries the unchanged academic output schema.
         return Settings(
             _env_file=self.path if self.path.exists() else None,
-            provider=PROFILE["provider"] if key else "unconfigured",
+            provider=select_provider(model, url) if key else "unconfigured",
             model=model,
             base_url=url,
             api_key=SecretStr(key) if key else None,
@@ -156,7 +179,9 @@ class SharedConnection:
 
     @property
     def configured(self):
-        return self.settings.provider == PROFILE["provider"] and bool(self.settings.api_key)
+        return self.settings.provider in {PROFILE["provider"], "chat_completions"} and bool(
+            self.settings.api_key
+        )
 
     def _router(self):
         # No internal request allowance and no fallback to Cloudflare or a second model.
@@ -197,7 +222,7 @@ class SharedConnection:
             raise ValueError("env_path")
         text = self.path.read_text("utf-8-sig") if self.path.exists() else ""
         values = {
-            "EXAM_PROVIDER": PROFILE["provider"],
+            "EXAM_PROVIDER": settings.provider,
             "EXAM_MODEL": settings.model,
             KEY_NAME: settings.api_key.get_secret_value(),
             "EXAM_BASE_URL": settings.base_url,
