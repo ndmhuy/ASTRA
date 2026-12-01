@@ -966,10 +966,15 @@ export class ExamSessions {
         }
         this.update(id, session => {
           if (session.progress && (progress.percent < session.progress.percent || progress.stage < session.progress.stage)) return session;
-          if (session.generationId && session.generationId !== session.jobId) return { ...session, progress };
-          const item = progress.latestItemPreview;
+          const mergedProgress = progress.thinking?.length
+            ? progress
+            : session.progress?.thinking?.length
+              ? { ...progress, thinking: session.progress.thinking }
+              : progress;
+          if (session.generationId && session.generationId !== session.jobId) return { ...session, progress: mergedProgress };
+          const item = mergedProgress.latestItemPreview;
           const append = item && !session.questions.some(question => question.id === item.id);
-          return { ...session, progress, generationError: undefined, meta: session.meta ? { ...session.meta, completedCount: progress.completedItems, totalCount: progress.totalItems || session.meta.totalCount } : null, previousCount: append ? session.questions.length : session.previousCount, questions: append ? [...session.questions, item] : session.questions };
+          return { ...session, progress: mergedProgress, generationError: undefined, meta: session.meta ? { ...session.meta, completedCount: mergedProgress.completedItems, totalCount: mergedProgress.totalItems || session.meta.totalCount } : null, previousCount: append ? session.questions.length : session.previousCount, questions: append ? [...session.questions, item] : session.questions };
         });
         if (progress.status === 'completed' || progress.stage >= 5 && progress.percent >= 100) {
           finishing = true;

@@ -700,12 +700,20 @@
   color: var(--atelier-ink);
 }
 
+.studio-composer {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .app-shell.create-mode .composer-box,
 .workspace-active.create-mode .composer-box,
 .app-shell.create-mode .astra-chat-pane .composer-box {
   display: flex !important;
   flex-direction: column !important;
   gap: 4px !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
   padding: 8px 10px 8px 12px !important;
   border: 1px solid var(--atelier-edge-strong) !important;
   border-radius: var(--radius-lg) !important;
@@ -763,14 +771,16 @@
 
 .app-shell.create-mode .composer-box .composer-toolbar {
   display: flex !important;
+  flex-wrap: wrap !important;
   align-items: center !important;
   width: 100% !important;
+  min-width: 0 !important;
   gap: 5px !important;
   padding: 2px 0 0 !important;
 }
 
 .app-shell.create-mode .composer-box .composer-tool-btn,
-.workspace-active.create-mode .composer-box button:not([aria-label='Gửi yêu cầu']) {
+.workspace-active.create-mode .composer-box button:not([aria-label='Gửi yêu cầu']):not(.composer-file-remove):not(.input-document-help-btn) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -907,6 +917,9 @@
 
 .workspace-active.create-mode .workspace-composer-slot {
   flex: 0 0 auto;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   padding: 8px 10px 10px;
   border-top: 1px solid rgba(22, 34, 28, 0.1);
   background: #f6f3ea;
@@ -951,6 +964,21 @@
   border-radius: 8px;
   background: #fffdf8;
   box-shadow: 0 12px 28px rgba(18, 38, 30, 0.14);
+}
+
+.studio-composer.is-compact .composer-toolbar {
+  position: relative;
+}
+
+.studio-composer.is-compact .composer-options-wrap {
+  position: static;
+}
+
+.studio-composer.is-compact .composer-options-popover {
+  left: 0;
+  right: 0;
+  width: auto;
+  max-width: 100%;
 }
 
 .composer-option-toggle {
