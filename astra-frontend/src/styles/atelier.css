@@ -810,6 +810,42 @@
   font-weight: 600;
 }
 
+.composer-long-paste {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 6px 8px;
+  border: 1px solid #d9a74a;
+  border-radius: 6px;
+  background: #fffaf0;
+  color: #7a4b00;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.composer-long-paste-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 9px;
+  border: 1px solid #183a2c !important;
+  border-radius: 5px !important;
+  background: #183a2c !important;
+  color: #ffffff !important;
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.composer-long-paste-error {
+  width: 100%;
+  color: #a52e24;
+}
+
 .composer-toolbar-spacer {
   flex: 1;
 }
@@ -2682,6 +2718,16 @@
 .chat-config-field input:focus {
   border-color: #183a2c;
   outline: none;
+}
+
+.chat-config-summary {
+  margin: 6px 0 8px;
+  padding: 6px 9px;
+  border-radius: 6px;
+  background: #f5f2e9;
+  color: #34443c;
+  font-size: 11.5px;
+  line-height: 1.45;
 }
 
 .chat-config-actions {

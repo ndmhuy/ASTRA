@@ -501,6 +501,17 @@ export const App: React.FC = () => {
         }
         const previous = plan.proposal.fresh ? undefined : origin?.intake;
         const next = reduceSpec(previous, plan.proposal, formats, messageId);
+        if (plan.documents?.length) {
+          const availableDocs = origin?.inputDocuments?.length ? origin.inputDocuments : options.attachedFiles;
+          let selectedIds = [...(next.documentIds ?? [])];
+          for (const ref of plan.documents) {
+            const matched = availableDocs.filter(doc => fold(doc.filename) === fold(ref.name));
+            if (matched.length === 1) {
+              selectedIds = ref.exclusive ? [matched[0].id] : [...new Set([...selectedIds, matched[0].id])];
+            }
+          }
+          if (selectedIds.length) next.documentIds = selectedIds;
+        }
         const preparingOnly = frame.constraints.includes('NO_GENERATION');
         next.requestGeneration = !preparingOnly && (plan.start || previous?.requestGeneration === true);
         if (next.requestGeneration) {
@@ -1609,6 +1620,7 @@ export const App: React.FC = () => {
                   <ChatConfigCard
                     draft={chatDrafts[active.id]}
                     formats={catalogFormats}
+                    documents={active.inputDocuments ?? []}
                     disabled={chatPending || isGenerating}
                     pendingAction={pendingActionMeta?.workspaceId === active.id && pending.current?.workspaceId === active.id ? {
                       label: pendingActionMeta.label,

@@ -160,7 +160,17 @@ export const QuickPresetModal: React.FC<Props> = ({ documents, onDocumentsChange
       if(params){onStart(params);return;}
       setError(problem??'Chưa có cấu hình hợp lệ.');return;
     }
-    onStart({ ...presetParams(selected), uploadedFiles: documents.map(document => document.id) });
+    onStart({
+      ...presetParams(selected),
+      uploadedFiles: documents.map(document => document.id),
+      inputSpec: {
+        schemaVersion: 'exam-input-spec-v1',
+        topics: [],
+        requirements: [],
+        sourcePreference: 'default',
+        documents: documents.map(document => ({ id: document.id, kind: document.kind })),
+      },
+    });
   };
 
   const handleOptionKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {

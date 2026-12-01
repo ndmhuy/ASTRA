@@ -4,6 +4,7 @@ export type DocumentKind = 'sample_exam' | 'matrix' | 'supplementary';
 export interface InputDocument {
   schema_version: 'input-document-v1'; id: string; filename: string; kind: DocumentKind;
   size: number; sha256: string; characters: number; preview: string;
+  warnings?: string[];
 }
 export type InputDocumentsUpdate = InputDocument[] | ((documents: InputDocument[]) => InputDocument[]);
 
@@ -14,6 +15,19 @@ export interface DocumentPolicy {
 export const documentKinds: Record<DocumentKind, string> = {
   sample_exam: 'Đề mẫu', matrix: 'Ma trận', supplementary: 'Tài liệu thêm',
 };
+export function inferDocumentKind(filename: string, selectedKind: DocumentKind): DocumentKind {
+  if (selectedKind !== 'supplementary') return selectedKind;
+  const folded = filename
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[đĐ]/g, 'd')
+    .toLowerCase();
+  if (/(?:^|[\s._-])(?:ma[\s._-]*tran|matrix)(?:$|[\s._-])/.test(folded)) return 'matrix';
+  if (/(?:^|[\s._-])(?:de[\s._-]*(?:mau|minh[\s._-]*hoa|tham[\s._-]*khao)|sample[\s._-]*exam)(?:$|[\s._-])/.test(folded)) {
+    return 'sample_exam';
+  }
+  return selectedKind;
+}
 async function documentRequest<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try { response = await fetch(resolveApiUrl(path), init); }
@@ -58,4 +72,16 @@ export async function uploadDocument(file: File, kind: DocumentKind, signal?: Ab
       { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: file, signal },
     );
   } finally { uploadActivity(-1); }
+}
+
+export async function updateDocumentKind(id: string, kind: DocumentKind, signal?: AbortSignal) {
+  return documentRequest<InputDocument>(
+    `/api/input-documents/${encodeURIComponent(id)}`,
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ kind }),
+      signal,
+    },
+  );
 }

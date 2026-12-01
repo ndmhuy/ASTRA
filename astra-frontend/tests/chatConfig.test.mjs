@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import thptMath from '../../src/exam_baseline/resources/exam_formats/thpt_math_v1.json' with { type: 'json' };
 import vact from '../../src/exam_baseline/resources/exam_formats/vact_v1.json' with { type: 'json' };
 import { buildParamsFromDraft, extractExamDraft, recomputeDraftStatus } from '../src/agent/chatConfig.ts';
+import { paramsForSpec, reduceSpec } from '../src/agent/examSpec.ts';
+import { planMeaning, SEMANTIC_VERSION } from '../src/agent/intelligence.ts';
 
 const thptGeo = {
   ...thptMath,
@@ -63,4 +65,66 @@ test('extractExamDraft flags missing subject while still noting fixed preset lim
   assert.equal(updated.needsClarification.length, 0);
   assert.equal(updated.hasMismatch, true);
   assert.match(updated.applied.join(' '), /Tích phân/);
+});
+
+test('reduceSpec accumulates deduplicated requirements and paramsForSpec emits structured inputSpec', () => {
+  const first = reduceSpec(undefined, { subject: 'Địa Lý', topic: 'Vùng kinh tế', requirements: 'Tránh câu quá dài' }, formats);
+  const second = reduceSpec(first, { requirements: 'Ưu tiên câu có bảng số liệu' }, formats);
+  const third = reduceSpec(second, { requirements: 'tránh câu quá dài' }, formats);
+  assert.equal(third.requirements, 'Tránh câu quá dài\nƯu tiên câu có bảng số liệu');
+
+  const cleared = reduceSpec(third, { clear: 'requirements' }, formats);
+  assert.equal(cleared.requirements, undefined);
+
+  const docs = [
+    { id: 'doc-1', kind: 'matrix' },
+    { id: 'doc-2', kind: 'sample_exam' },
+  ];
+  const { params } = paramsForSpec(third, formats, docs);
+  assert.ok(params);
+  assert.ok(params.inputSpec);
+  assert.equal(params.inputSpec.schemaVersion, 'exam-input-spec-v1');
+  assert.deepEqual(params.inputSpec.topics, ['Vùng kinh tế']);
+  assert.deepEqual(params.inputSpec.requirements, ['Tránh câu quá dài', 'Ưu tiên câu có bảng số liệu']);
+  assert.deepEqual(params.inputSpec.documents, docs);
+});
+
+test('planMeaning handles USE_DOCUMENT paired with intake goals and APPLICATION_GUIDANCE cleanly', () => {
+  const withGenerate = planMeaning({
+    schemaVersion: SEMANTIC_VERSION,
+    dialogueAct: 'REQUEST',
+    goals: [
+      { goal: 'USE_DOCUMENT', parameters: { name: 'Ma_tran_Toan_THPT_2026_Text.pdf' } },
+      { goal: 'REQUEST_GENERATION', parameters: { family: 'thpt', subject: 'Toán Học' } },
+    ],
+    constraints: [],
+  });
+  assert.equal(withGenerate.kind, 'intake');
+  assert.equal(withGenerate.start, true);
+  assert.equal(withGenerate.proposal.family, 'thpt');
+  assert.equal(withGenerate.proposal.subject, 'Toán Học');
+  assert.equal(withGenerate.proposal.sourcePreference, 'attachments');
+  assert.deepEqual(withGenerate.documents, [{ name: 'Ma_tran_Toan_THPT_2026_Text.pdf', exclusive: undefined }]);
+
+  const withPrepare = planMeaning({
+    schemaVersion: SEMANTIC_VERSION,
+    dialogueAct: 'REQUEST',
+    goals: [
+      { goal: 'USE_DOCUMENT', parameters: { name: 'matrix.csv', exclusive: true } },
+      { goal: 'PREPARE_EXAM', parameters: { family: 'thpt', subject: 'Hóa Học' } },
+    ],
+    constraints: [],
+  });
+  assert.equal(withPrepare.kind, 'intake');
+  assert.equal(withPrepare.start, false);
+  assert.equal(withPrepare.proposal.sourcePreference, 'attachments');
+
+  const guidance = planMeaning({
+    schemaVersion: SEMANTIC_VERSION,
+    dialogueAct: 'GUIDANCE',
+    goals: [{ goal: 'APPLICATION_GUIDANCE', parameters: {} }],
+    constraints: [],
+  });
+  assert.equal(guidance.kind, 'text');
+  assert.doesNotMatch(guidance.text, /Cần bổ sung thông tin cho/);
 });

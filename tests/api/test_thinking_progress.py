@@ -78,7 +78,9 @@ def test_build_thinking_step_uses_real_job_parameters():
 
 
 def test_job_manager_progress_transitions_deduplicates_and_caps_thinking_steps(tmp_path):
-    manager = JobManager(Settings(_env_file=None, demo_mode=True, ui_output_root=tmp_path), root=tmp_path)
+    manager = JobManager(
+        Settings(_env_file=None, demo_mode=True, ui_output_root=tmp_path), root=tmp_path
+    )
     job_id = _seed_job(manager, uploaded_files=["f1"])
 
     manager.progress(job_id, "rag")
@@ -107,7 +109,9 @@ def test_job_manager_progress_transitions_deduplicates_and_caps_thinking_steps(t
 
 
 def test_repair_pass_keeps_stage_monotonic_and_preserves_thinking_steps(tmp_path):
-    manager = JobManager(Settings(_env_file=None, demo_mode=True, ui_output_root=tmp_path), root=tmp_path)
+    manager = JobManager(
+        Settings(_env_file=None, demo_mode=True, ui_output_root=tmp_path), root=tmp_path
+    )
     job_id = _seed_job(manager)
 
     manager.progress(job_id, "solver", "P1", 1)

@@ -170,8 +170,8 @@
 
 .input-document {
   display: flex;
-  gap: 6px;
-  align-items: center;
+  flex-direction: column;
+  gap: 4px;
   min-width: 0;
   max-width: 100%;
   box-sizing: border-box;
@@ -180,6 +180,39 @@
   border: 1px solid #dad7cd;
   border-radius: 6px;
   background: #faf9f5;
+}
+
+.input-document.has-warning {
+  border-color: #d9a74a;
+  background: #fffaf0;
+}
+
+.input-document-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  min-width: 0;
+}
+
+.input-document-kind-select {
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid rgba(22, 34, 28, 0.16);
+  border-radius: 5px;
+  background: #fffdf8;
+  color: #16221c;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.input-document-warning {
+  margin: 0;
+  color: #8a5300;
+  font-size: 11px;
+  line-height: 1.4;
 }
 
 .input-document details {

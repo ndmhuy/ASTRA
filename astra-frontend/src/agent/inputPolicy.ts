@@ -3,6 +3,7 @@ import { fold } from './language.ts';
 
 const directives = policy.bypassDirectives.map(source => new RegExp(source));
 const { repetition } = policy;
+export const maxChatCharacters = policy.maxCharacters;
 const controls = /[\p{Cc}\p{Cf}]/u;
 const allowed = new Set(['\n', '\r', '\t', '\u200c', '\u200d']);
 
