@@ -82,7 +82,22 @@ def test_structured_input_spec_allocates_subject_topics_and_difficulty(tmp_path)
         assert "Tránh câu tính toán rườm rà" in request_data["requirements"]
 
 
-def test_structured_input_spec_routes_thpt_math_without_chuyen_de_prefix(tmp_path):
+def test_structured_input_spec_routes_thpt_math_without_chuyen_de_prefix(tmp_path, monkeypatch):
+    captured: dict[str, object] = {}
+    base_slots = parse_matrix_document(
+        _csv_math_matrix().decode("utf-8"), "matrix.csv", {"P1": 12, "P2": 4, "P3": 6}
+    ).slots
+    assert base_slots is not None
+
+    def fake_plan_request(prompt: str, **kwargs):
+        captured["prompt"] = prompt
+        captured["kwargs"] = kwargs
+        return ThptRequest(
+            slots=[s.model_copy(update={"topic": "Xác suất"}) for s in base_slots],
+            requirements=["Ưu tiên bài toán thực tế"],
+        )
+
+    monkeypatch.setattr("exam_baseline.ui.jobs.plan_request_from_prompt", fake_plan_request)
     app, _ = fixture_app(tmp_path)
     with TestClient(app) as client:
         evaluated = client.post(
@@ -99,6 +114,8 @@ def test_structured_input_spec_routes_thpt_math_without_chuyen_de_prefix(tmp_pat
             },
         )
         assert evaluated.status_code == 200, evaluated.text
+        assert "Xác suất" in str(captured["prompt"])
+        assert "Tăng câu vận dụng" in str(captured["prompt"])
         request_data = evaluated.json()["request"]
         assert len(request_data["slots"]) == 22
         assert any("Xác suất" in slot["topic"] for slot in request_data["slots"])
