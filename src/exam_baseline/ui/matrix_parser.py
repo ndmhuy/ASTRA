@@ -7,6 +7,7 @@ import io
 import json
 import re
 import unicodedata
+from bisect import bisect_right
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -395,6 +396,104 @@ def _detect_layout_level_columns(header_lines: list[str]) -> list[tuple[float, s
     return columns
 
 
+_LAYOUT_CELL = re.compile(r"\S+(?: \S+)*")
+_GROUPED_LEVELS: tuple[Level, ...] = ("NB", "TH", "VD")
+
+
+def _rows_from_grouped_pdf(text: str) -> list[dict] | None:
+    """Read a PDF with the three parts as column groups and an assessment totals row."""
+    table = [list(_LAYOUT_CELL.finditer(line)) for line in text.splitlines() if line.strip()]
+    for row_index, cells in enumerate(table):
+        parts = tuple(
+            _normalize_part(cell.group())
+            for cell in cells
+            if _SECTION_HEADING_RE.match(cell.group())
+        )
+        if parts == ("P1", "P2", "P3"):
+            part_row = row_index
+            break
+    else:
+        return None
+
+    for row_index, cells in enumerate(table[part_row + 1 : part_row + 5], start=part_row + 1):
+        if tuple(_fold(cell.group()) for cell in cells[:10]) == (
+            *("biet", "hieu", "van") * 3,
+            "tn",
+        ):
+            level_row = row_index
+            break
+    else:
+        return None
+
+    centers = [(cell.start() + cell.end() - 1) / 2 for cell in cells[:10]]
+    boundaries = [centers[0] - (centers[1] - centers[0]) / 2]
+    boundaries.extend(
+        (left + right) / 2 for left, right in zip(centers[:-1], centers[1:], strict=True)
+    )
+    topics: list[str] = []
+    allocations: list[list[int]] = []
+    totals: list[int] = []
+    for cells in table[level_row + 1 :]:
+        first = cells[0].group()
+        if _fold(first) == "so cau tn":
+            matches = [re.fullmatch(r"(\d+)\s*TN", cell.group(), re.I) for cell in cells[1:10]]
+            totals = [int(match[1]) for match in matches if match]
+            break
+
+        if first.isdecimal():
+            if len(cells) < 2 or cells[1].group().isdecimal():
+                continue  # Printed column numbers, not a topic row.
+            if int(first) != len(topics) + 1 or cells[1].start() >= boundaries[0]:
+                return None
+            topics.append(cells[1].group())
+            allocations.append([0] * 9)
+            values = cells[2:]
+        elif topics and cells[0].start() < boundaries[0]:
+            topics[-1] += " " + first
+            values = cells[1:]
+        else:
+            continue
+
+        for cell in values:
+            center = (cell.start() + cell.end() - 1) / 2
+            column = bisect_right(boundaries, center) - 1
+            if 0 <= column < len(allocations[-1]):
+                count = _parse_positive_int(cell.group())
+                if count is None or allocations[-1][column]:
+                    return None
+                allocations[-1][column] = count
+
+    if not allocations or totals != [sum(column) for column in zip(*allocations, strict=True)]:
+        return None
+
+    rows: list[dict] = []
+    for topic, allocation in zip(topics, allocations, strict=True):
+        # The middle group counts statements. A row with four specifies one question.
+        statements = [
+            level
+            for level, count in zip(_GROUPED_LEVELS, allocation[3:6], strict=True)
+            for _ in range(count)
+        ]
+        if statements and len(statements) != 4:
+            return None  # The distribution across multiple questions is unspecified.
+        if statements:
+            rows.append(
+                {
+                    "part": "P2",
+                    "topic": topic,
+                    "level": statements[-1],
+                    "statement_levels": statements,
+                }
+            )
+        for part, counts in (("P1", allocation[:3]), ("P3", allocation[6:])):
+            rows.extend(
+                {"part": part, "topic": topic, "level": level, "count": count}
+                for level, count in zip(_GROUPED_LEVELS, counts, strict=True)
+                if count
+            )
+    return rows or None
+
+
 def _rows_from_layout_matrix(text: str) -> list[dict] | None:
     """Parse layout-preserved PDF matrix tables with section headings and aligned level columns."""
     lines = [line.rstrip() for line in text.splitlines() if line.strip()]
@@ -575,6 +674,7 @@ def parse_matrix_document(
         rows = (
             _rows_from_json(text)
             or _rows_from_pipe_table(text)
+            or (_rows_from_grouped_pdf(text) if ext == ".pdf" else None)
             or _rows_from_layout_matrix(text)
             or _rows_from_csv(text)
         )
@@ -611,6 +711,7 @@ def parse_matrix_document(
     topics: list[str] = []
     seen_topics: set[str] = set()
     unexpected_parts: list[str] = []
+    grouped_levels = False
 
     for row in rows:
         part = _normalize_part(str(row.get("part", "")))
@@ -631,6 +732,7 @@ def parse_matrix_document(
 
         bucket = str(row.get("bucket") or "")
         if bucket:
+            grouped_levels |= bucket in {"NB_TH", "VD_VDC"} or part == "P2"
             expanded = _expand_bucket_levels(bucket, count, part)
             for lvl, stmt_levels in expanded:
                 objective = custom_obj or (
@@ -682,6 +784,17 @@ def parse_matrix_document(
             if inferred_levels
             else []
         )
+        if grouped_levels and not inferred_levels:
+            extra_warnings.append(
+                {
+                    "code": "matrix_grouped_levels",
+                    "message": (
+                        f"Tệp ma trận '{filename}' đã áp dụng số câu và chủ đề. Bảng không nêu "
+                        "mức độ chi tiết ở một số cột gộp hoặc ý Đúng/Sai. "
+                        "Hệ thống đã ước lượng các mức này."
+                    ),
+                }
+            )
         return MatrixParseResult(
             slots=slots, topics=topics, warnings=extra_warnings, applied_structured=True
         )
