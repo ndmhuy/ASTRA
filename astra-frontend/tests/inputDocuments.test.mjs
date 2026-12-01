@@ -95,6 +95,8 @@ test('inferDocumentKind auto-detects matrix and sample_exam filenames when defau
   assert.equal(inferDocumentKind('Ma_tran_Toan_THPT_2026_Text.pdf', 'supplementary'), 'matrix');
   assert.equal(inferDocumentKind('Ma trận Hóa 12.docx', 'supplementary'), 'matrix');
   assert.equal(inferDocumentKind('de-minh-hoa-toan-2026.pdf', 'supplementary'), 'sample_exam');
+  assert.equal(inferDocumentKind('de-kscl-toan-2027.pdf', 'supplementary'), 'sample_exam');
+  assert.equal(inferDocumentKind('Đề khảo sát chất lượng Vật lí.pdf', 'supplementary'), 'sample_exam');
   assert.equal(inferDocumentKind('tai-lieu-on-tap.pdf', 'supplementary'), 'supplementary');
   assert.equal(inferDocumentKind('Ma_tran_Toan.pdf', 'sample_exam'), 'sample_exam');
 });

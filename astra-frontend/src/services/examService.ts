@@ -705,14 +705,18 @@ export async function getExamFormats(): Promise<ExamFormat[]> {
   return catalog.formats;
 }
 
-export async function evaluateExamFormat(params: ExamRequestParams): Promise<void> {
-  const result = await requestJson<{ status: string; formatId: string; formatVersion: string }>(`${apiBaseUrl}/exam-formats/evaluate`, {
+export async function evaluateExamFormat(params: ExamRequestParams): Promise<string[]> {
+  const result = await requestJson<{
+    status: string; formatId: string; formatVersion: string;
+    inputWarnings?: { code: string; message: string }[];
+  }>(`${apiBaseUrl}/exam-formats/evaluate`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(params),
   });
   if (result.status !== 'validated' || result.formatId !== params.formatId ||
       result.formatVersion !== params.formatVersion) throw new Error('Máy chủ trả về mẫu đề khác yêu cầu.');
+  return (result.inputWarnings ?? []).map(warning => warning.message);
 }
 
 export class ApiExamService implements IExamService {

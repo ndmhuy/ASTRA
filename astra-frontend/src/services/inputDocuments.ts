@@ -23,7 +23,7 @@ export function inferDocumentKind(filename: string, selectedKind: DocumentKind):
     .replace(/[đĐ]/g, 'd')
     .toLowerCase();
   if (/(?:^|[\s._-])(?:ma[\s._-]*tran|matrix)(?:$|[\s._-])/.test(folded)) return 'matrix';
-  if (/(?:^|[\s._-])(?:de[\s._-]*(?:mau|minh[\s._-]*hoa|tham[\s._-]*khao)|sample[\s._-]*exam)(?:$|[\s._-])/.test(folded)) {
+  if (/(?:^|[\s._-])(?:de[\s._-]*(?:mau|minh[\s._-]*hoa|tham[\s._-]*khao|kscl|khao[\s._-]*sat[\s._-]*chat[\s._-]*luong)|sample[\s._-]*exam)(?:$|[\s._-])/.test(folded)) {
     return 'sample_exam';
   }
   return selectedKind;

@@ -445,7 +445,7 @@ def test_vietnamese_pdf_matrix_preserves_columns_and_allocates_exact_22_slots(tm
         body = evaluated.json()
         slots = body["request"]["slots"]
         assert len(slots) == 22
-        assert body["inputWarnings"] == []
+        assert [warning["code"] for warning in body["inputWarnings"]] == ["matrix_grouped_levels"]
 
         # P1: 12 slots in exact PDF matrix order and NB/TH levels.
         p1 = [s for s in slots if s["part"] == "P1"]
@@ -489,3 +489,76 @@ def test_vietnamese_pdf_matrix_preserves_columns_and_allocates_exact_22_slots(tm
     unparsed = parse_matrix_document("Just some random prose", "weird.txt", {"P1": 12})
     assert unparsed.applied_structured is False
     assert any(w["code"] == "matrix_unparsed" for w in unparsed.warnings)
+
+
+def test_pdf_matrix_with_horizontal_parts_preserves_question_and_statement_counts(tmp_path):
+    buffer = BytesIO()
+    pdf = Canvas(buffer, pagesize=(850, 600))
+    columns = range(260, 710, 50)
+    pdf.drawString(30, 560, "MA TRAN KIEM TRA VAT LI")
+    for x, label in (
+        (30, "STT"),
+        (80, "Don vi kien thuc"),
+        (310, "PHAN I"),
+        (460, "PHAN II"),
+        (610, "PHAN III"),
+    ):
+        pdf.drawString(x, 530, label)
+    for x, label in zip(columns, ("Biet", "Hieu", "Van") * 3, strict=True):
+        pdf.drawCentredString(x, 505, label)
+    pdf.drawString(704, 505, "TN")
+    allocations = (
+        ("Am hoc", (4, 2, 1, 2, 1, 1, 1, 0, 0)),
+        ("Quang hoc", (2, 2, 0, 1, 1, 2, 0, 2, 0)),
+        ("Dien hoc", (2, 1, 1, 1, 1, 2, 0, 0, 2)),
+        ("Co hoc", (1, 1, 1, 2, 1, 1, 0, 0, 1)),
+    )
+    for index, (topic, counts) in enumerate(allocations, 1):
+        y = 500 - index * 35
+        pdf.drawString(30, y, str(index))
+        pdf.drawString(80, y, topic)
+        if index == 1:
+            pdf.drawString(80, y - 14, "va nhac cu")
+        for x, count in zip(columns, counts, strict=True):
+            if count:
+                pdf.drawCentredString(x, y, str(count))
+        pdf.drawString(708, y, str(sum(counts)))
+    pdf.drawString(80, 322, "So cau TN")
+    column_totals = [
+        sum(values) for values in zip(*(counts for _, counts in allocations), strict=True)
+    ]
+    for x, count in zip(columns, column_totals, strict=True):
+        pdf.drawCentredString(x, 322, f"{count}TN")
+    pdf.save()
+
+    app, _ = fixture_app(tmp_path)
+    with TestClient(app) as client:
+        uploaded = client.post(
+            "/api/input-documents",
+            params={"filename": "fixture.pdf", "kind": "supplementary"},
+            content=buffer.getvalue(),
+        )
+        assert uploaded.status_code == 201, uploaded.text
+        evaluated = client.post(
+            "/api/exam-formats/evaluate",
+            json={
+                **_chemistry_payload(),
+                "formatId": "thpt-physics",
+                "subject": "Vật Lý",
+                "prompt": "",
+                "uploadedFiles": [uploaded.json()["id"]],
+            },
+        )
+        assert evaluated.status_code == 200, evaluated.text
+    body = evaluated.json()
+    assert body["inputWarnings"] == []
+    parts = {
+        part: [slot for slot in body["request"]["slots"] if slot["part"] == part]
+        for part in ("P1", "P2", "P3")
+    }
+    assert [len(slots) for slots in parts.values()] == [18, 4, 6]
+    assert parts["P1"][0]["topic"] == "Am hoc va nhac cu"
+    assert [slot["level"] for slot in parts["P1"]].count("NB") == 9
+    assert parts["P2"][0]["statement_levels"] == ["NB", "NB", "TH", "VD"]
+    assert parts["P2"][1]["statement_levels"] == ["NB", "TH", "VD", "VD"]
+    assert [slot["level"] for slot in parts["P3"]] == ["NB", "TH", "TH", "VD", "VD", "VD"]

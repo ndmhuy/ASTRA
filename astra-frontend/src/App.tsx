@@ -1296,8 +1296,9 @@ export const App: React.FC = () => {
                 current.requestSignature !== JSON.stringify(payload)) {
               return failed('Lần gửi trước chưa rõ kết quả. Hãy thử lại với thông số cũ trước khi đổi yêu cầu.');
             }
+            let inputWarnings: string[];
             try {
-              await evaluateExamFormat(payload);
+              inputWarnings = await evaluateExamFormat(payload);
             } catch (error) {
               if (runtimeRef.current?.binding() === expected && validTurn()) {
                 store.setIntake(current.id, { ...intake, topic: proposal.topic, phase: 'selected', validation: 'failed' });
@@ -1307,7 +1308,7 @@ export const App: React.FC = () => {
             if (runtimeRef.current?.binding() !== expected || !validTurn()) {
               return failed('Màn hình đã thay đổi trong lúc kiểm tra mẫu đề.');
             }
-            const summary = `${format.displayName} · ${format.totalQuestions} câu · ${format.durationMinutes} phút.${proposal.topic ? ` Chuyên đề: ${proposal.topic}.` : ''} Bấm “Tạo đề thi” để xác nhận gửi yêu cầu.`;
+            const summary = `${format.displayName} · ${format.totalQuestions} câu · ${format.durationMinutes} phút.${proposal.topic ? ` Chuyên đề: ${proposal.topic}.` : ''} ${inputWarnings.length > 0 ? `${inputWarnings.join(' ')} ` : ''}Bấm “Tạo đề thi” để xác nhận gửi yêu cầu.`;
             flushSync(() => {
               store.setIntake(current.id, { ...intake, topic: proposal.topic, phase: 'evaluated', validation: 'passed' });
               store.suggestTitle(current.id, proposal.topic ? 'Đề ôn tập ' + proposal.topic.replace(' và ', ' – ') : automaticTitle,
