@@ -1,0 +1,48 @@
+[
+  {
+    "id": "P01",
+    "title": "Self-Refine: Iterative Refinement with Self-Feedback",
+    "year": 2023,
+    "url": "https://arxiv.org/abs/2303.17651",
+    "finding": "Uses one underlying language model to generate, give feedback and refine. Its structured-feedback results on its evaluated tasks do not validate random generic prompts or establish ASTRA exam results."
+  },
+  {
+    "id": "P02",
+    "title": "Large Language Models Cannot Self-Correct Reasoning Yet",
+    "year": 2023,
+    "url": "https://deepmind.google/research/publications/48252/",
+    "finding": "Studies intrinsic reasoning self-correction without external feedback and reports difficulties, sometimes degradation. Do not generalize this historical experiment to every task or current model."
+  },
+  {
+    "id": "P03",
+    "title": "Building effective agents",
+    "year": 2024,
+    "url": "https://www.anthropic.com/research/building-effective-agents",
+    "finding": "Evaluator-optimizer separates a generation call from evaluation/feedback and is appropriate with clear criteria and measurable refinement value. It does not state a universal requirement to use different model families."
+  },
+  {
+    "id": "P04",
+    "title": "Finding GPT-4 mistakes with GPT-4",
+    "year": 2024,
+    "url": "https://openai.com/index/finding-gpt4s-mistakes-with-gpt-4/",
+    "finding": "CriticGPT is a specialized GPT-4-based critic. It is not identical untreated self-evaluation, and critic hallucinations remain a limitation. This is not evidence for a blanket ban on same-family generation/evaluation."
+  },
+  {
+    "id": "P05",
+    "title": "How we create an exam paper — video transcript",
+    "url": "https://www.cambridgeinternational.org/Images/595715-how-we-create-an-exam-paper-video-transcript.pdf",
+    "finding": "Describes question/mark-scheme creation, revision, proofreading, a subject expert taking the paper, and final approval. Supports a formal exam-production example, not a claim that every classroom exam has a committee."
+  },
+  {
+    "id": "P06",
+    "title": "Assessment Material Production Guide — Scrutineer",
+    "url": "https://www.ocr.org.uk/Images/127643--assessment-material-production-guide-scrutineer.pdf",
+    "finding": "Page3 directs the scrutineer to work as a candidate and subsequently consult the mark scheme. Use as a documented human workflow analogy; it is not a measured ASTRA result."
+  },
+  {
+    "id": "P07",
+    "title": "ARM7TDMI-S Technical Reference Manual — The instruction pipeline",
+    "url": "https://support.arm.com/documentation/ddi0084/f/introduction/about-the-arm7tdmi-s/the-instruction-pipeline",
+    "finding": "Documents fetch/decode/execute with different instructions occupying stages concurrently. Use the dependency-preserving overlap idea; do not claim all CPUs have precisely three stages or that dependent steps on one question run simultaneously."
+  }
+]

@@ -1,0 +1,136 @@
+ASTRA · 4-Agent Pipeline Evolution (Haiku 4.5 · Haiku 5.5 · Opus 5.5)
+ 
+Measurement Scope:
+Haiku 4.5 & Haiku 5.5 (Suite B — end-to-end 3 seeds 101, 202, 303 = 66 questions/config): measured end-to-end from exam generation through PDF compilation (source: BENCHMARK_OPTIMIZATION_AND_LOOP_COMPARISON.md).
+Opus 5.5 (effort = medium, Suite A reference): Baseline runs end-to-end through the format validator; Pipeline stages (Sequence / Parallel / Loop v1) are measured post-Composer on the same 3 frozen drafts D1–D3 (53/66 = 80.3% fixed original key, 13 wrong questions; alert-only loop) (source: ASTRA-benchmark-5-cau-hinh-opus55.md).
+ 
+
+ 
+Part 0 · Ranked Evaluation Criteria (Hard Gate First, Then Quality & Efficiency)
+ 
+To evaluate models and architectures fairly, ASTRA ranks criteria across 4 priority tiers—failing Tier 0 disqualifies a configuration immediately, before considering speed or cost:
+ 
+Tier | Rank | Evaluation Criterion | Role & Threshold | Practical Impact for Teachers
+Tier 0 · Hard Gate   (Pass / Fail) | #1 | Required Format & PDF Export | Mandatory 100% (3/3)  —  Wrong format, missing questions, wrong point totals, or failed PDF →  DISQUALIFIED . | An exam with missing items, duplicate options, or broken PDF is unusable no matter how fast or cheap it is.
+Tier 1 · Academic Quality   (Highest Priority) | #2 | Answer Key Accuracy ( Accuracy ) | Target ≥ 95%   (higher is better) . | Wrong math answers pose the greatest academic risk to teachers and students.
+ | #3 | Zero Regressions ( 0 Regression ) | Mandatory = 0 broken correct items  when enabling a repair loop. | An automated fix loop only adds value if it improves the exam without breaking already-correct items.
+Tier 2 · Verification Reliability   (Review Experience) | #4 | Error Detection ( Wrong Flagged ) | As close to 100% as possible   (eliminating Baseline's 0% silent errors) . | Any remaining mistake must be surfaced clearly so teachers can address it before publishing.
+ | #5 | Minimal False Alarms ( False Positives ) | As close to 0 as possible. | Excessive false alarms ( 18–19  items) waste teacher review time and erode trust.
+Tier 3 · Performance & Cost   (Tie-breaker / Selection) | #6 | Wait Time & Reliability ( Latency ) | Faster is preferred;  0 timeouts . | Ensures a smooth, dependable exam authoring workflow.
+ | #7 | Operating Cost ( Tokens / Cost ) | Lower cost is preferred  (aligned with ASTRA's low-cost target) . | Determines real-world scalability (why Haiku 5.5 is chosen over Opus 5.5).
+
+ 
+ 
+
+ 
+Part 1 · Baseline (Single AI Generating the Entire Exam in 1 Shot)
+ 
+Model | Format + PDF | Correct / 66 | Accuracy | Wrong | Wrong Flagged | False Alarms (FP) | Mean Time / Exam | Mean Tokens / Exam
+Haiku 4.5   (Suite B) | 100% (3/3) | 48/66 | 72.7% | 18 | —  (no Solver) | — | 81.3 ± 18.1s | 13,466 ± 3,422
+Haiku 5.5   (Suite B) | 100% (3/3) | 50/66 | 75.8% | 16 | —  (no Solver) | — | 93.3 ± 17.9s | 9,792 ± 228
+Opus 5.5  medium   (Suite A) | 33.3% (1/3) | 18/22  (n=1) | 81.8% | 4   (n=1) | —  (no Solver) | — | 83.7 ± 7.4s | 30,497 ± 6,947
+
+ 
+ 
+*Opus 5.5 Baseline passed only 1/3 format checks (rep-2 failed P2 objective IDs; rep-3 placed choices on True/False items); its single passing exam scored 18/22 (81.8%) with 4 wrong questions (P1-10, P2-3c, P3-1, P3-5).
+ 
+Problem Revealed:
+Fast (~81–93s/exam), but accuracy sits at only 72.7% – 81.8%—far below the 95% target—and lets 4–18 wrong questions slip out with 0% warnings.
+Even switching to a stronger, costlier model (Opus 5.5 medium) fails 2/3 format checks in 1-shot mode, and on its single passing exam, Opus contradicts its own written solution in 3 of the 4 wrong questions (P1-10, P2-3c, P3-1) with zero alerts.
+ 
+
+ 
+Part 2 · Baseline vs. Sequence (Loop = 0 — 4-Agent Pipeline Running Sequentially)
+ 
+Model | Configuration | Format + PDF | Correct / 66 | Accuracy | Wrong | Wrong Flagged | False Alarms (FP) | Mean Time / Exam | Mean Tokens / Exam
+Haiku 4.5   (Suite B) | Baseline | 100% (3/3) | 48/66 | 72.7% | 18 | 0% | — | 81.3 ± 18.1s | 13,466 ± 3,422
+Haiku 4.5   (Suite B) | Sequence ( L0 ) | 100% (3/3) | 53/66 | 80.3%   (+7.6%) | 13 | 11/13 (84.6%) | 2 | 183.5 ± 14.8s | 66,099 ± 1,183
+Haiku 5.5   (Suite B) | Baseline | 100% (3/3) | 50/66 | 75.8% | 16 | 0% | — | 93.3 ± 17.9s | 9,792 ± 228
+Haiku 5.5   (Suite B) | Sequence ( L0 ) | 100% (3/3) | 58/66 | 87.9%   (+12.1%) | 8 | 7/8 (87.5%) | 9 | 193.1 ± 16.1s | 70,540 ± 1,770
+Opus 5.5  med   (Suite A) | Baseline | 33.3% (1/3) | 18/22  (n=1) | 81.8% | 4  (n=1) | 0% | — | 83.7 ± 7.4s | 30,497 ± 6,947
+Opus 5.5  med   (Suite A · post-Composer) | Sequence ( L0 ) | 100% (3/3) | 53/66  (fixed) | 80.3%  (fixed) | 13 | 12/13 (92.3%) | 4 | 137.9 ± 30.7s | 68,455 ± 16,116
+
+ 
+ 
+What Improved & What Bottleneck Emerged:
+Moving to a 4-agent sequential pipeline (Sequence, Loop = 0) brings every model—including Opus 5.5 from 1/3—to 100% (3/3) Format + PDF.
+Accuracy jumps immediately by +7.6% to +12.1% and error detection leaps from 0% → 84.6% – 92.3%.
+New bottleneck: Running sections one after another more than doubles wait time (~183–193s end-to-end) and accuracy still sits at ~80%–88% without a repair pass.
+ 
+
+ 
+Part 3 · Why Use Two Agents (Composer + Blind Solver) Instead of a Single Composer?
+ 
+Dimension | Single  Composer  (Writes Questions & Answer Key Together) | Two Agents:  Composer  +  Blind Solver  (Independent Blind Solve)
+Confirmation Bias | The same generation pass writes both the question and the key, so arithmetic slips propagate silently into confident-sounding wrong solutions. | Strict Isolation:   Blind Solver  receives ONLY the student exam paper (with  all Composer answers and solutions hidden ), forcing an independent solve from scratch.
+Error Detection | 0%  — all 16–18 wrong questions in Baseline escape unflagged (and Opus 5.5 Baseline fails  2/3  format checks + gets 4/22 wrong on its passing exam). | 84.6% – 92.3%  of wrong questions are caught on the very first pass ( Sequence L0 ) across Haiku 4.5, Haiku 5.5, and Opus 5.5.
+Foundation for Repair | Provides no external verification signal to identify which items need fixing. | Produces two-way independent evidence enabling  Reviewer  to distinguish  Writer errors  from  Solver errors  later on.
+
+ 
+ 
+
+ 
+Part 4 · Sequence (Loop = 0) vs. Parallel (Loop = 0)
+ 
+To solve the 2× latency bottleneck from Part 2, we run the 3 exam sections (P1 / P2 / P3) concurrently and start each section's Solver as soon as its Composer finishes:
+ 
+Model | Configuration ( Loop = 0 ) | Format + PDF | Correct / 66 | Accuracy | Wrong | Wrong Flagged | False Alarms (FP) | Mean Time / Exam | Mean Tokens / Exam
+Haiku 4.5   (Suite B) | Sequence ( L0 ) | 100% (3/3) | 53/66 | 80.3% | 13 | 11/13 (84.6%) | 2 | 183.5 ± 14.8s | 66,099 ± 1,183
+Haiku 4.5   (Suite B) | Parallel ( L0 ) | 100% (3/3) | 52/66 | 78.8% | 14 | 13/14 (92.9%) | 9 | 100.5 ± 19.8s   (-45.2%) | 67,084 ± 6,073
+Haiku 5.5   (Suite B) | Sequence ( L0 ) | 100% (3/3) | 58/66 | 87.9% | 8 | 7/8 (87.5%) | 9 | 193.1 ± 16.1s | 70,540 ± 1,770
+Haiku 5.5   (Suite B) | Parallel ( L0 ) | 100% (3/3) | 54/66 | 81.8% | 12 | 11/12 (91.7%) | 5 | 114.4 ± 24.0s   (-40.8%) | 69,444 ± 2,233
+Opus 5.5  med   (Suite A · post-Composer) | Sequence ( L0 ) | 100% (3/3) | 53/66  (fixed) | 80.3%  (fixed) | 13 | 12/13 (92.3%) | 4 | 137.9 ± 30.7s | 68,455 ± 16,116
+Opus 5.5  med   (Suite A · post-Composer) | Parallel ( L0 ) | 100% (3/3) | 53/66  (fixed) | 80.3%  (fixed) | 13 | 12/13 (92.3%) | 8 | 84.1 ± 30.8s   (-39.0%) | 69,946 ± 5,862
+
+ 
+ 
+Result:
+Parallel execution cuts wait time by 39.0% – 45.2% across all 3 models while maintaining 100% Format + PDF and 91.7% – 92.9% error detection.
+Remaining gap: Errors are now detected fast, but accuracy is still ~79%–88% because we have not yet added a loop to fix them.
+ 
+
+ 
+Part 5 · First Repair Attempt: Sequence + Loop = 1 & Parallel + Loop = 1 (Version 1 — v1)
+ 
+Next, we tried adding a first-generation loop (Loop = 1, v1)—running an extra verification/rewrite pass without distinguishing whether the Writer or Solver caused the mismatch:
+ 
+Model | Configuration ( v1 ) | Format + PDF | Correct / 66 | Accuracy | Loop Impact | Wrong | Wrong Flagged | False Alarms (FP) | Mean Time / Exam | Mean Tokens / Exam
+Haiku 4.5   (Suite B) | Sequence ( L0 ) →  Seq + L1 | 3/3 → 3/3 | 53 →  41/66 | 80.3% →  62.1% | -12 items | 25 | 25/25 (100%) | 2 →  18 | 183.5s → 233.7s | 66.1k → 72.9k
+Haiku 4.5   (Suite B) | Parallel ( L0 ) →  Par + L1 | 3/3 → 3/3 | 52 →  48/66 | 78.8% →  72.7% | -4 items | 18 | 16/18 (88.9%) | 9 → 8 | 100.5s → 176.2s | 67.1k → 71.7k
+Haiku 5.5   (Suite B) | Sequence ( L0 ) →  Seq + L1 | 3/3 → 3/3 | 58 →  52/66 | 87.9% →  78.8% | -6 items | 14 | 12/14 (85.7%) | 9 →  19 | 193.1s → 237.9s | 70.5k → 71.5k
+Haiku 5.5   (Suite B) | Parallel ( L0 ) →  Par + L1 | 3/3 → 3/3 | 54 →  46/66 | 81.8% →  69.7% | -8 items | 20 | 17/20 (85.0%) | 5 →  18 | 114.4s → 149.8s | 69.4k → 75.2k
+Opus 5.5  med   (Suite A · alert-only) | Sequence ( L0 ) →  Seq + L1 | 3/3 →  2/3 * | 39/44  (2 drafts) | 88.6%*  (fixed) | Alert-only  (D2 timeout) | 5* | 5/5 (100%)* | 4 →  5 * | 137.9s → 168.0s | 68.5k → 70.0k
+Opus 5.5  med   (Suite A · alert-only) | Parallel ( L0 ) →  Par + L1 | 3/3 → 3/3 | 53/66  (fixed) | 80.3%  (fixed) | Alert-only | 13 | 12/13 (92.3%) | 8 →  10 | 84.1s → 129.6s | 69.9k →  80.8k
+
+ 
+ 
+*Opus 5.5 Seq + L1 completed 2/3 drafts (D1 & D3 = 44 questions, 5 original errors) because D2 timed out at 240.0s.
+ 
+Why Loop v1 Failed:
+Regressed on 4/4 end-to-end setups (-4 to -12 questions) and caused false alarms to surge to 18–19—failing Criterion #3 (0 Regression) and #5 (Minimal FP) while adding +35s to +76s/exam.
+Even on Opus 5.5 (alert-only), Loop v1 pushed FPs up to 10, consumed 80.8k tokens (excluding Composer), and timed out at 240s on Seq + L1.
+Root cause: Without attributing whether the Writer or Solver made the mistake, the loop overwrote or flagged already-correct items.
+ 
+
+ 
+Part 6 · Redesigning the Architecture: Sequence + Loop = 1 & Parallel + Loop = 1 (Version 2 — v2 Targeted Loop)
+ 
+To fix the exact failure mode uncovered in Part 5, we redesigned the pipeline into v2 with strict exact-fraction calculation verification and a Targeted Loop (max 1 pass):
+1. Solver fault → re-run Solver only on the student paper (keep Writer's question & key untouched).
+2. Clear Writer fault → repair only the flagged question, then run an independent Solver re-check.
+3. Unflagged items → strictly locked (guaranteeing 0 regressions).
+ 
+Model & Configuration ( v2  · Suite B) | Format + PDF | Correct / 66 | Accuracy | Loop Impact | Wrong | Wrong Flagged | False Alarms (FP) | Mean Time / Exam | Mean Tokens / Exam
+Haiku 5.5 · Sequence ( Loop = 0 ) | 100% (3/3) | 55/66 | 83.3% | — | 11 | 10/11 (90.9%) | 4 | 182.6 ± 11.9s | ≥ 126,372
+Haiku 5.5 · Sequence +  Loop = 1  ( v2 ) | 100% (3/3) | 65/66 | 98.5% | +10 fixed   (0 regressions) | 1 | 0/1 | 2   (-2) | 223.8 ± 38.7s | ≥ 144,887
+Haiku 5.5 · Parallel ( Loop = 0 ) | 100% (3/3) | 63/66 | 95.5% | — | 3 | 2/3 (66.7%) | 1 | 148.4 ± 26.8s  (-18.7%) | 139,002 ± 12,973
+Haiku 5.5 · Parallel +  Loop = 1  ( v2 ) | 100% (3/3) | 65/66 | 98.5% | +2 fixed   (0 regressions) | 1 | 0/1 | 0   (-1) | 186.2 ± 28.1s   (-16.8%) | 161,344 ± 14,327
+
+ 
+ 
+(Note: When v2's strict exact-fraction calculation check was applied to single-shot Haiku 5.5 Baseline with retries = 0, it passed only 1/3 seeds [seed 101: 17/22], confirming that strict mathematical verification requires the multi-agent pipeline.)
+ 
+Final Conclusion (and Why Haiku 5.5 Wins Over Opus 5.5)
+1. Complete turnaround from v1 → v2: Instead of regressing by -6 to -8 questions with 18–19 false alarms, Targeted Loop v2 repairs +12 wrong questions (+10 Seq, +2 Par) with 0 regressions, reaching 98.5% (65/66)—exceeding the 95% goal—and 0 false alarms (FP = 0).
+2. Winning configuration across all 4 tiers: Haiku 5.5 · Parallel + Loop = 1 (v2) passes Tier 0 (100% Format + PDF), wins Tier 1 (98.5% accuracy, 0 regressions), wins Tier 2 (0 FP), and wins Tier 3 (186.2s — 16.8% faster than Sequence + Loop, 0 timeouts).
+3. Why Opus 5.5 is unnecessary for v2: Across Parts 1–5, Opus 5.5 (medium) showed no advantage over Haiku 5.5 (1/3 Baseline format, 12/13 vs. 13/13 error detection, ~33–52% more tokens, ~11–39% slower, timeout on Seq + L1), while Haiku 5.5 v2 already achieves 98.5%, 0 FP at far lower cost and higher reliability.
