@@ -1,6 +1,10 @@
 """Version 1 practice-paper profiles based on Decision 764/QĐ-BGDĐT."""
 
+import json
+import re
+import unicodedata
 from dataclasses import dataclass
+from importlib.resources import files
 from typing import Literal
 
 from pydantic import Field, model_validator
@@ -8,6 +12,81 @@ from pydantic import Field, model_validator
 from exam_baseline.thpt.contract_artifacts import profile as contract_profile
 from exam_baseline.thpt.models import Request, Slot
 from exam_baseline.thpt.template import SHORT_ANSWER_INSTRUCTION
+
+_INPUT_POLICY = json.loads(
+    files("exam_baseline.resources").joinpath("input_documents_v1.json").read_text(encoding="utf-8")
+)
+
+
+def _fold(value: str) -> str:
+    decomposed = unicodedata.normalize("NFD", value.replace("đ", "d").replace("Đ", "D"))
+    stripped = "".join(ch for ch in decomposed if unicodedata.category(ch) != "Mn")
+    return " ".join(stripped.casefold().split())
+
+
+def _split_topics(raw_topics: list[str]) -> list[str]:
+    result: list[str] = []
+    seen: set[str] = set()
+    for entry in raw_topics:
+        for chunk in re.split(r"[,;\n]+", entry or ""):
+            cleaned = chunk.strip()
+            key = _fold(cleaned)
+            if cleaned and key not in seen:
+                seen.add(key)
+                result.append(cleaned)
+    return result
+
+
+def _resolve_subject_topics(profile: "Profile", raw_topics: list[str]) -> list[str]:
+    requested = _split_topics(raw_topics)
+    if not requested:
+        return list(profile.topics)
+    matched: list[str] = []
+    seen: set[str] = set()
+    folded_profile = [(topic, _fold(topic)) for topic in profile.topics]
+    for item in requested:
+        key = _fold(item)
+        hits = [
+            canonical
+            for canonical, canon_key in folded_profile
+            if key in canon_key or canon_key in key
+        ]
+        for candidate in hits or [item]:
+            cand_key = _fold(candidate)
+            if cand_key not in seen:
+                seen.add(cand_key)
+                matched.append(candidate)
+    return matched or list(profile.topics)
+
+
+def _resolve_difficulty_profile(difficulty: str | None) -> tuple[list[str], list[str]]:
+    profiles = _INPUT_POLICY["difficulty_profiles"]
+    folded = _fold(difficulty or "")
+    key = "default"
+    if any(
+        token in folded
+        for token in ("van dung cao", "vdc", "nang cao", "phan hoa", "kho hon", "kho")
+    ):
+        key = "advanced"
+    elif any(token in folded for token in ("van dung", "vd")):
+        key = "applied"
+    elif any(token in folded for token in ("co ban", "nhan biet", "de hon", "de")):
+        key = "basic"
+    selected = profiles[key]
+    return list(selected["levels"]), list(selected["p2_statement_levels"])
+
+
+def _merge_requirements(prompt: str, extra: list[str]) -> list[str]:
+    merged: list[str] = []
+    seen: set[str] = set()
+    for item in [*extra, prompt]:
+        cleaned = (item or "").strip()
+        key = _fold(cleaned)
+        if cleaned and key not in seen:
+            seen.add(key)
+            merged.append(cleaned)
+    return merged[:30]
+
 
 FormatId = Literal[
     "thpt-physics",
@@ -191,34 +270,65 @@ class SubjectRequest(Request):
         return self
 
 
-def subject_request(format_id, prompt):
+def subject_request(format_id, prompt, *, input_spec=None, custom_slots=None):
     profile = PROFILES[format_id]
-    slots = []
-    group_topics = {
-        "cloze": "Cloze",
-        "ordering": "Text organization",
-        "reading": "Reading comprehension",
-    }
-    english_topics = {
-        f"P1-{n}": group_topics[kind]
-        for _, first, last, kind, _ in ENGLISH_GROUPS
-        for n in range(first, last + 1)
-    }
-    for index, qid in enumerate(profile.ids):
-        part = qid.split("-")[0]
-        slots.append(
-            Slot(
-                id=qid,
-                part=part,
-                topic=english_topics[qid]
-                if format_id == "thpt-english"
-                else profile.topics[index % len(profile.topics)],
-                objective="Assess the slot topic with one clear, well-specified task.",
-                level=("NB", "TH", "VD")[index % 3],
-                statement_levels=["NB", "TH", "TH", "VD"] if part == "P2" else [],
+    raw_topics: list[str] = []
+    difficulty_text: str | None = None
+    extra_requirements: list[str] = []
+    if input_spec is not None:
+        raw_topics = list(getattr(input_spec, "topics", []) or [])
+        difficulty_text = getattr(input_spec, "difficulty", None)
+        extra_requirements = list(getattr(input_spec, "requirements", []) or [])
+    if not raw_topics and prompt:
+        if scope := re.search(
+            r"^[ \t]*(?:chuyên đề|chủ đề)(?:[ \t]+trọng tâm)?[ \t]*:[ \t]*(\S[^\r\n]*)",
+            prompt,
+            re.I | re.M,
+        ):
+            raw_topics = [scope.group(1).strip()]
+    if not difficulty_text and prompt:
+        if diff := re.search(
+            r"^[ \t]*(?:phân bố độ khó|độ khó)[ \t]*:[ \t]*(\S[^\r\n]*)",
+            prompt,
+            re.I | re.M,
+        ):
+            difficulty_text = diff.group(1).strip()
+
+    if custom_slots is not None:
+        slots = list(custom_slots)
+    else:
+        slots = []
+        group_topics = {
+            "cloze": "Cloze",
+            "ordering": "Text organization",
+            "reading": "Reading comprehension",
+        }
+        english_topics = {
+            f"P1-{n}": group_topics[kind]
+            for _, first, last, kind, _ in ENGLISH_GROUPS
+            for n in range(first, last + 1)
+        }
+        active_topics = _resolve_subject_topics(profile, raw_topics)
+        levels, p2_levels = _resolve_difficulty_profile(difficulty_text)
+        for index, qid in enumerate(profile.ids):
+            part = qid.split("-")[0]
+            slots.append(
+                Slot(
+                    id=qid,
+                    part=part,
+                    topic=english_topics[qid]
+                    if format_id == "thpt-english"
+                    else active_topics[index % len(active_topics)],
+                    objective="Assess the slot topic with one clear, well-specified task.",
+                    level=levels[index % len(levels)],
+                    statement_levels=list(p2_levels) if part == "P2" else [],
+                )
             )
-        )
-    return SubjectRequest(format_id=format_id, slots=slots, requirements=[prompt] if prompt else [])
+    return SubjectRequest(
+        format_id=format_id,
+        slots=slots,
+        requirements=_merge_requirements(prompt or "", extra_requirements),
+    )
 
 
 def subject_catalog():

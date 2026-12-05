@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { validateDocument, uploadDocument, getActiveUploads } from '../src/services/inputDocuments.ts';
+import { readFileSync } from 'node:fs';
+import { validateDocument, uploadDocument, updateDocumentKind, inferDocumentKind, getActiveUploads } from '../src/services/inputDocuments.ts';
 import { fastRoute } from '../src/agent/recipes.ts';
 import { ExamSessions } from '../src/state/examSessions.ts';
 
@@ -75,4 +76,38 @@ test('generation stays blocked until every concurrent upload settles', async t =
   pending[0](Response.json({ id: 'first' }, { status: 201 }));
   await first;
   assert.equal(getActiveUploads(), 0);
+});
+
+test('updateDocumentKind sends PATCH /api/input-documents/:id with selected kind', async t => {
+  const original = globalThis.fetch;
+  t.after(() => { globalThis.fetch = original; });
+  globalThis.fetch = async (url, init) => {
+    assert.equal(new URL(url, 'http://localhost').pathname, '/api/input-documents/doc-123');
+    assert.equal(init.method, 'PATCH');
+    assert.deepEqual(JSON.parse(init.body), { kind: 'matrix' });
+    return Response.json({ id: 'doc-123', kind: 'matrix', warnings: [] }, { status: 200 });
+  };
+  const updated = await updateDocumentKind('doc-123', 'matrix');
+  assert.equal(updated.kind, 'matrix');
+});
+
+test('inferDocumentKind auto-detects matrix and sample_exam filenames when default supplementary is selected', () => {
+  assert.equal(inferDocumentKind('Ma_tran_Toan_THPT_2026_Text.pdf', 'supplementary'), 'matrix');
+  assert.equal(inferDocumentKind('Ma trận Hóa 12.docx', 'supplementary'), 'matrix');
+  assert.equal(inferDocumentKind('de-minh-hoa-toan-2026.pdf', 'supplementary'), 'sample_exam');
+  assert.equal(inferDocumentKind('de-kscl-toan-2027.pdf', 'supplementary'), 'sample_exam');
+  assert.equal(inferDocumentKind('Đề khảo sát chất lượng Vật lí.pdf', 'supplementary'), 'sample_exam');
+  assert.equal(inferDocumentKind('tai-lieu-on-tap.pdf', 'supplementary'), 'supplementary');
+  assert.equal(inferDocumentKind('Ma_tran_Toan.pdf', 'sample_exam'), 'sample_exam');
+});
+
+test('document attachments and docked composer enforce horizontal overflow containment', () => {
+  const docCss = readFileSync(new URL('../src/components/DocumentAttachments.css', import.meta.url), 'utf8');
+  const atelierCss = readFileSync(new URL('../src/styles/atelier.css', import.meta.url), 'utf8');
+  assert.match(docCss, /\.input-documents\s*\{[^}]*grid-template-columns:\s*minmax\(0,\s*1fr\)/s);
+  assert.match(docCss, /\.input-documents\s*\{[^}]*min-width:\s*0/s);
+  assert.match(docCss, /\.input-document\s*\{[^}]*min-width:\s*0[^}]*max-width:\s*100%/s);
+  assert.match(docCss, /\.input-document\s*\{[^}]*overflow:\s*hidden/s);
+  assert.match(docCss, /\.input-document\s+\.composer-file-remove\s*\{[^}]*flex:\s*0\s+0\s+auto/s);
+  assert.match(atelierCss, /\.composer-box\s*\{[^}]*min-width:\s*0\s*!important[^}]*max-width:\s*100%\s*!important/s);
 });

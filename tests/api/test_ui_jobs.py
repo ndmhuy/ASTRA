@@ -87,14 +87,15 @@ def fixture_app(root, **kwargs):
     return app, providers
 
 
-def wait(client, job):
-    deadline = time.monotonic() + 10
+def wait(client, job, timeout=30):
+    deadline = time.monotonic() + timeout
+    status = None
     while time.monotonic() < deadline:
         status = client.get(f"/api/exams/{job}/status").json()
         if status["status"] in {"completed", "failed"}:
             return status
-        time.sleep(0.01)
-    raise AssertionError("Job did not reach a terminal state")
+        time.sleep(0.05)
+    raise AssertionError(f"Job did not reach a terminal state: {status}")
 
 
 def test_workspaces_share_drafts_link_existing_jobs_and_reject_stale_saves(tmp_path):

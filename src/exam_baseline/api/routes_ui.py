@@ -11,6 +11,7 @@ from fastapi.responses import FileResponse, StreamingResponse
 
 from exam_baseline.ui.contracts import (
     ApprovalRequest,
+    DocumentKindUpdateRequest,
     EditRequest,
     ExamGenerateRequest,
     GenerationControlRequest,
@@ -25,7 +26,13 @@ from exam_baseline.ui.contracts import (
     format_catalog,
 )
 from exam_baseline.ui.errors import UiError
-from exam_baseline.ui.input_documents import POLICY, DocumentKind, save_document, validate_filename
+from exam_baseline.ui.input_documents import (
+    POLICY,
+    DocumentKind,
+    save_document,
+    update_document_kind,
+    validate_filename,
+)
 
 router = APIRouter(prefix="/api")
 
@@ -49,6 +56,17 @@ async def upload_document(
         content.extend(chunk)
     return await asyncio.to_thread(
         save_document, request.app.state.ui_jobs.root, filename, kind, bytes(content)
+    )
+
+
+@router.patch("/input-documents/{document_id}")
+async def patch_document_kind(
+    request: Request,
+    document_id: UUID,
+    payload: DocumentKindUpdateRequest,
+):
+    return await asyncio.to_thread(
+        update_document_kind, request.app.state.ui_jobs.root, str(document_id), payload.kind
     )
 
 
@@ -165,13 +183,16 @@ async def formats(request: Request):
 
 @router.post("/exam-formats/evaluate")
 async def evaluate(request: Request, payload: ExamGenerateRequest):
-    native, matrix = await asyncio.to_thread(request.app.state.ui_jobs.resolve, payload)
+    native, matrix, input_warnings = await asyncio.to_thread(
+        request.app.state.ui_jobs.resolve_with_warnings, payload
+    )
     return {
         "status": "validated",
         "formatId": payload.formatId,
         "formatVersion": payload.formatVersion,
         "request": native.model_dump(),
         "retrievalMatrix": matrix,
+        "inputWarnings": input_warnings,
     }
 
 

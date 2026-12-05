@@ -61,6 +61,7 @@ class AdjacentRequest(Model):
     section_guidance: Text
     slots: list[Slot] = Field(min_length=4, max_length=20)
     requirements: list[Text] = Field(default_factory=list, max_length=30)
+    reference_material: list[Text] = Field(default_factory=list, max_length=20)
     web_sources: list[dict] = Field(default_factory=list, max_length=8)
 
 
@@ -236,6 +237,7 @@ class AdjacentOrchestrator(Orchestrator):
             "section_guidance": request.section_guidance,
             "slots": [slot.model_dump() for slot in request.slots],
             "requirements": request.requirements,
+            "reference_material": request.reference_material,
             "web_sources": request.web_sources,
             "feedback": feedback,
             "previous_stems": previous_stems,

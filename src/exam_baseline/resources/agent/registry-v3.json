@@ -13,7 +13,7 @@
       "minutesMax": 180,
       "researchMinutesMax": 120,
       "researchMessageMax": 2000,
-      "uploadedFilesMax": 0
+      "uploadedFilesMax": 5
     }
   },
   "parameterBounds": {
@@ -89,11 +89,13 @@
       "args": {}
     },
     "FOCUS_QUESTION": {
-      "purpose": "Cuộn đến câu hỏi trong chế độ đề hoặc đáp án",
+      "purpose": "Đọc nội dung đã lưu hoặc cuộn đến câu hỏi trong đề",
       "args": {
         "number": "integer",
         "part": "string?",
-        "view": "paper|review?"
+        "view": "paper|review?",
+        "subItem": "a|b|c|d?",
+        "aspect": "answer|explanation|verification|approval|metadata|content?"
       }
     },
     "FOCUS_SECTION": {

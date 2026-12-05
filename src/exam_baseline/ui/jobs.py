@@ -138,6 +138,16 @@ _ROLE_LABELS = {
     "reviewer": "Đang rà soát toàn bộ đề thi",
 }
 
+_THINKING_ROLE_LABELS = {
+    "rag": "Phân tích & Tài liệu",
+    "composer": "Soạn đề",
+    "illustrator": "Minh họa",
+    "solver": "Giải độc lập",
+    "reviewer": "Rà soát",
+}
+
+MAX_THINKING_STEPS = 30
+
 _PART_LABELS = {
     "P1": "Phần I (Trắc nghiệm)",
     "P2": "Phần II (Đúng/Sai)",
@@ -169,6 +179,74 @@ def _format_progress_message(role: str, part: str | None, revision: int) -> str:
     if revision > 1:
         message += " (lượt rà soát lại)"
     return message
+
+
+def _build_thinking_step(role: str, part: str | None, revision: int, job: dict) -> tuple[str, str]:
+    """Build a concise, grounded Vietnamese thinking label and detail for the active stage."""
+    label = _THINKING_ROLE_LABELS.get(role, "Xử lý đề")
+    request = job.get("request") or {}
+    subject = str(request.get("subject") or "").strip()
+    item_count = request.get("itemCount")
+    duration = request.get("durationMinutes")
+    uploaded_files = request.get("uploadedFiles") or []
+    part_label = _format_part_label(part)
+    progress = job.get("progress") or {}
+    completed = progress.get("completedItems") or 0
+    total = progress.get("totalItems") or item_count
+
+    if role == "rag":
+        specs = [
+            part_text
+            for part_text in (
+                subject or None,
+                f"{item_count} câu" if item_count else None,
+                f"{duration} phút" if duration else None,
+            )
+            if part_text
+        ]
+        summary = " · ".join(specs) if specs else "cấu trúc đề"
+        if uploaded_files:
+            detail = (
+                f"Đọc yêu cầu ({summary}) và trích xuất dữ kiện từ "
+                f"{len(uploaded_files)} tài liệu đính kèm."
+            )
+        else:
+            detail = f"Phân tích yêu cầu ({summary}) và tra cứu ma trận kiến thức chuẩn."
+    elif role == "composer":
+        target = part_label or (f"đề thi {subject}" if subject else "các câu hỏi")
+        if revision > 1:
+            detail = f"Điều chỉnh và viết lại câu hỏi ở {target} sau phản hồi rà soát."
+        elif completed and total:
+            detail = (
+                f"Đang soạn {target} ({completed}/{total} câu đã có bản nháp) "
+                "và căn chỉnh mức độ nhận thức."
+            )
+        else:
+            detail = f"Đang soạn {target}, xây dựng phương án nhiễu và đáp án giải thích."
+    elif role == "illustrator":
+        detail = (
+            f"Kiểm tra mô tả hình học/đồ thị cho {part_label} và dựng hình minh họa."
+            if part_label
+            else "Kiểm tra các câu cần hình vẽ và dựng hình minh họa kèm nhãn trục."
+        )
+    elif role == "solver":
+        scope = part_label or "toàn bộ câu hỏi"
+        suffix = f" (lượt {revision})" if revision > 1 else ""
+        detail = (
+            f"Blind Solver đang tự giải độc lập {scope}{suffix} "
+            "không nhìn đáp án gốc để đối chiếu độ chính xác."
+        )
+    elif role == "reviewer":
+        detail = (
+            f"Kiểm tra tổng thể {total} câu, phân bổ điểm, "
+            f"thời gian {duration} phút và lỗi trình bày."
+            if total and duration
+            else "Rà soát tính nhất quán của ma trận, đáp án và chuẩn trình bày trước khi hoàn tất."
+        )
+    else:
+        detail = _format_progress_message(role, part, revision)
+
+    return label, detail
 
 
 def _thpt_solver_input(question, drawings):
@@ -457,19 +535,42 @@ def default_vact_slots() -> list[vact_models.Slot]:
     return slots
 
 
+def _dedupe_texts(*groups: list[str] | tuple[str, ...]) -> list[str]:
+    result: list[str] = []
+    seen: set[str] = set()
+    for group in groups:
+        for item in group:
+            cleaned = (item or "").strip()
+            key = cleaned.casefold()
+            if cleaned and key not in seen:
+                seen.add(key)
+                result.append(cleaned)
+    return result[:30]
+
+
 def resolve_request(
     payload: ExamGenerateRequest,
     *,
     settings=None,
+    custom_slots: list[Slot] | None = None,
+    extra_topics: list[str] | None = None,
 ) -> tuple[Request | vact_models.Request | SubjectRequest | AdjacentRequest, dict | None]:
+    spec = getattr(payload, "inputSpec", None)
+    spec_topics = list(spec.topics) if spec else []
+    merged_topics = _dedupe_texts(spec_topics, extra_topics or [])
+    spec_difficulty = spec.difficulty if spec else None
+    spec_requirements = list(spec.requirements) if spec else []
+    prompt_list = [payload.prompt] if payload.prompt else []
+
     if isinstance(payload, AdjacentGenerateRequest):
         topic = ADJACENT_TOPICS[payload.adjacentTopicId]
         levels = ("NB", "TH", "VD", "VDC")
+        slot_topics = merged_topics or [topic["subject"]]
         slots = [
             Slot(
                 id=f"P1-{index}",
                 part="P1",
-                topic=topic["subject"],
+                topic=slot_topics[(index - 1) % len(slot_topics)],
                 objective=topic["sectionGuidance"],
                 level=levels[(index - 1) % len(levels)],
             )
@@ -483,7 +584,7 @@ def resolve_request(
                 duration_minutes=payload.durationMinutes,
                 section_guidance=topic["sectionGuidance"],
                 slots=slots,
-                requirements=[payload.prompt] if payload.prompt else [],
+                requirements=_dedupe_texts(spec_requirements, prompt_list),
                 web_sources=[source.model_dump() for source in payload.webSources],
             ),
             None,
@@ -491,29 +592,69 @@ def resolve_request(
     if isinstance(payload, SubjectGenerateRequest):
         if settings is not None and settings.demo_mode:
             raise UiError("provider_not_configured", "Mẫu đề này cần chạy với AI thật.", 422)
-        return subject_request(payload.formatId, payload.prompt), None
+        effective_spec = (
+            spec.model_copy(update={"topics": merged_topics})
+            if spec is not None
+            else ({"topics": merged_topics} if merged_topics else None)
+        )
+        if isinstance(effective_spec, dict):
+            from exam_baseline.ui.contracts import ExamInputSpec
+
+            effective_spec = ExamInputSpec(topics=merged_topics)
+        return (
+            subject_request(
+                payload.formatId,
+                payload.prompt,
+                input_spec=effective_spec,
+                custom_slots=custom_slots,
+            ),
+            None,
+        )
     if payload.formatId == "vact":
         request = vact_models.Request(
             slots=payload.slots or default_vact_slots(),
-            requirements=[payload.prompt] if payload.prompt else [],
+            requirements=_dedupe_texts(spec_requirements, prompt_list),
         )
         return request, None
-    scope = re.search(
-        r"^[ \t]*(?:chuyên đề|chủ đề)(?:[ \t]+trọng tâm)?[ \t]*:[ \t]*(\S[^\r\n]*)",
-        payload.prompt,
-        re.I | re.M,
-    )
-    if scope and payload.slots is None and settings is not None and not settings.demo_mode:
-        extras = [
-            match.group(1).strip()
-            for match in re.finditer(
-                r"^[ \t]*(?:phân bố độ khó|độ khó|yêu cầu bổ sung|yêu cầu thêm)"
-                r"[ \t]*:[ \t]*(\S[^\r\n]*)",
-                payload.prompt,
-                re.I | re.M,
-            )
-        ]
-        plan_prompt = ". ".join([scope[1].strip(), *extras])
+
+    if payload.slots is not None:
+        request = Request(
+            slots=payload.slots,
+            requirements=_dedupe_texts(spec_requirements, prompt_list),
+        )
+        return request, retrieval_matrix(request)
+
+    if custom_slots is not None:
+        request = Request(
+            slots=custom_slots,
+            requirements=_dedupe_texts(spec_requirements, prompt_list),
+        )
+        return request, retrieval_matrix(request)
+
+    scope_topics = list(merged_topics)
+    if not scope_topics and payload.prompt:
+        scope = re.search(
+            r"^[ \t]*(?:chuyên đề|chủ đề)(?:[ \t]+trọng tâm)?[ \t]*:[ \t]*(\S[^\r\n]*)",
+            payload.prompt,
+            re.I | re.M,
+        )
+        if scope:
+            scope_topics = [scope[1].strip()]
+    if scope_topics and settings is not None and not settings.demo_mode:
+        extras = _dedupe_texts(
+            [spec_difficulty] if spec_difficulty else [],
+            spec_requirements,
+            [
+                match.group(1).strip()
+                for match in re.finditer(
+                    r"^[ \t]*(?:phân bố độ khó|độ khó|yêu cầu bổ sung|yêu cầu thêm)"
+                    r"[ \t]*:[ \t]*(\S[^\r\n]*)",
+                    payload.prompt,
+                    re.I | re.M,
+                )
+            ],
+        )
+        plan_prompt = ". ".join([", ".join(scope_topics), *extras])
         try:
             request = plan_request_from_prompt(
                 plan_prompt, corpus_ref=settings.rag_corpus_ref, pack_dir=settings.rag_pack_dir
@@ -524,11 +665,11 @@ def resolve_request(
             raise UiError(
                 "retrieval_gap", str(exc), 422, [{"code": exc.code, "message": str(exc)}]
             ) from exc
-        request.requirements.append(payload.prompt)
+        request.requirements = _dedupe_texts(request.requirements, spec_requirements, prompt_list)
         return request, retrieval_matrix(request)
     request = Request(
-        slots=payload.slots or default_request().slots,
-        requirements=[payload.prompt] if payload.prompt else [],
+        slots=default_request().slots,
+        requirements=_dedupe_texts(spec_requirements, prompt_list),
     )
     return request, retrieval_matrix(request)
 
@@ -630,17 +771,91 @@ class JobManager:
             provider = http_provider(settings, client)
             yield dict.fromkeys(("composer", "illustrator", "solver", "reviewer"), provider)
 
-    def resolve(self, payload):
-        from exam_baseline.ui.input_documents import reference_material
+    def resolve_with_warnings(self, payload):
+        from exam_baseline.thpt.models import COUNTS as THPT_COUNTS
+        from exam_baseline.ui.input_documents import (
+            load_documents,
+            looks_like_matrix_table,
+            reference_material,
+        )
+        from exam_baseline.ui.matrix_parser import parse_matrix_document
 
-        references = reference_material(self.root, payload.uploadedFiles)
-        request, matrix = resolve_request(payload, settings=self.settings)
-        if not isinstance(request, AdjacentRequest):
-            request.reference_material.extend(references)
+        spec = getattr(payload, "inputSpec", None)
+        kind_overrides = {doc.id: doc.kind for doc in spec.documents} if spec else {}
+        documents = load_documents(self.root, payload.uploadedFiles, kind_overrides=kind_overrides)
+
+        section_counts: dict[str, int] | None = None
+        if isinstance(payload, SubjectGenerateRequest):
+            section_counts = PROFILES[payload.formatId].sections
+        elif payload.formatId == "thpt-math":
+            section_counts = dict(THPT_COUNTS)
+
+        custom_slots = None
+        extra_topics: list[str] = []
+        input_warnings: list[dict[str, str]] = []
+        matrix_applied_ids: set[str] = set()
+
+        for doc in documents:
+            if "pdf_low_text_quality" in doc.info.warnings:
+                input_warnings.append(
+                    {
+                        "code": "pdf_low_text_quality",
+                        "message": (
+                            f"Tệp PDF '{doc.info.filename}' có dấu hiệu lỗi ký tự hoặc công thức "
+                            "dạng ảnh; thầy cô nên kiểm tra bản xem trước hoặc dùng DOCX/TXT."
+                        ),
+                    }
+                )
+            if (
+                doc.info.kind == "matrix"
+                and section_counts is not None
+                and getattr(payload, "slots", None) is None
+            ):
+                parsed = parse_matrix_document(doc.text, doc.info.filename, section_counts)
+                if parsed.applied_structured and custom_slots is None:
+                    custom_slots = parsed.slots
+                    matrix_applied_ids.add(doc.info.id)
+                extra_topics.extend(parsed.topics)
+                input_warnings.extend(parsed.warnings)
+            elif (
+                doc.info.kind == "supplementary"
+                and custom_slots is None
+                and section_counts is not None
+                and getattr(payload, "slots", None) is None
+                and looks_like_matrix_table(doc.text)
+            ):
+                parsed = parse_matrix_document(doc.text, doc.info.filename, section_counts)
+                if parsed.applied_structured:
+                    custom_slots = parsed.slots
+                    matrix_applied_ids.add(doc.info.id)
+                    extra_topics.extend(parsed.topics)
+                    input_warnings.extend(parsed.warnings)
+
+        request, matrix = resolve_request(
+            payload,
+            settings=self.settings,
+            custom_slots=custom_slots,
+            extra_topics=extra_topics,
+        )
+        topic_hints = _dedupe_texts(list(spec.topics) if spec else [], extra_topics)
+        references = reference_material(
+            self.root,
+            payload.uploadedFiles,
+            kind_overrides=kind_overrides,
+            matrix_applied_ids=matrix_applied_ids,
+            topic_hints=topic_hints,
+        )
+        request.reference_material.extend(references)
+        return request, matrix, input_warnings
+
+    def resolve(self, payload):
+        request, matrix, _ = self.resolve_with_warnings(payload)
         return request, matrix
 
     async def start(self, payload: ExamGenerateRequest, key: str, workspace_id: str | None = None):
-        request, matrix = await asyncio.to_thread(self.resolve, payload)
+        request, matrix, input_warnings = await asyncio.to_thread(
+            self.resolve_with_warnings, payload
+        )
         return self._queue_generation(
             key,
             fingerprint(payload.model_dump()),
@@ -648,6 +863,7 @@ class JobManager:
             request=payload.model_dump(),
             nativeRequest=request.model_dump(),
             matrix=matrix,
+            inputWarnings=input_warnings,
         )
 
     def resume_generation(self, job_id, version=None, *, retry=False):
@@ -743,11 +959,37 @@ class JobManager:
             "reviewer": (5, 85),
         }[role]
         job.update(status="running")
+        label, detail = _build_thinking_step(role, part, revision, job)
+        step_id = f"{role}:{part or ''}:{revision}"
+        thinking = [dict(item) for item in (job["progress"].get("thinking") or [])]
+        timestamp = datetime.now(timezone.utc).isoformat()
+        if (
+            thinking
+            and thinking[-1].get("id") == step_id
+            and thinking[-1].get("status") == "active"
+        ):
+            thinking[-1]["detail"] = detail
+            thinking[-1]["timestamp"] = timestamp
+        else:
+            for item in thinking:
+                item["status"] = "done"
+            thinking.append(
+                {
+                    "id": step_id,
+                    "role": role,
+                    "label": label,
+                    "detail": detail,
+                    "status": "active",
+                    "timestamp": timestamp,
+                }
+            )
+            thinking = thinking[-MAX_THINKING_STEPS:]
         job["progress"].update(
-            stage=stage,
+            stage=max(stage, job["progress"].get("stage", 0)),
             stageName=role,
             percent=max(percent, job["progress"]["percent"]),
             statusMessage=_format_progress_message(role, part, revision),
+            thinking=thinking,
         )
         self._save_generation(job)
 
@@ -970,12 +1212,16 @@ class JobManager:
                     contractExport=bool(contract_artifacts.profile(job["request"]["formatId"])),
                     **extra_fields,
                 )
+                thinking = [
+                    {**item, "status": "done"} for item in (job["progress"].get("thinking") or [])
+                ]
                 job["progress"].update(
                     stage=6,
                     stageName="completed",
                     percent=100,
                     completedItems=len(questions),
                     statusMessage="Đề đã sẵn sàng để kiểm tra",
+                    thinking=thinking,
                 )
                 await self._save_version(job, "generated")
         except GenerationPaused:
@@ -1444,6 +1690,9 @@ class JobManager:
             for c in retrieval.get("question_contexts", [])
             for warning in c.get("warnings", [])
         ]
+        for warning in job.get("inputWarnings", []):
+            if isinstance(warning, dict) and warning.get("message"):
+                warnings.append(dict(warning))
         for warning in (job.get("report") or {}).get("generation_warnings", []):
             if isinstance(warning, dict) and warning.get("message"):
                 warnings.append(dict(warning))
@@ -2244,8 +2493,11 @@ class JobManager:
             data.update(
                 **context,
                 reference_material=[
-                    f"{src.get('title', '')}: {src.get('snippet', '')}"
-                    for src in adj_request.web_sources
+                    *adj_request.reference_material,
+                    *(
+                        f"{src.get('title', '')}: {src.get('snippet', '')}"
+                        for src in adj_request.web_sources
+                    ),
                 ],
             )
         else:

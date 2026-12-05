@@ -251,7 +251,7 @@ def observe(base):
                 else:
                     route.continue_()
 
-            page.route("**/*", route_request)
+            page.route("**/*", lambda route: route_request(route))
             page.goto(base)
             page.locator('.sidebar-exam[title="Đề cũ phải giữ nguyên"]').click()
             composer = page.get_by_role("textbox", name="Yêu cầu soạn đề", exact=True)
@@ -272,11 +272,20 @@ def observe(base):
                 assert submitted[0]["formatId"] == "thpt-english"
                 assert (submitted[0]["itemCount"], submitted[0]["durationMinutes"]) == (40, 50)
                 expect(page.get_by_text("Mình đã mở đáp án", exact=False)).to_have_count(0)
+                page.reload()
+                page.locator(".sidebar-exam").click()
+                expect(page.get_by_text("Mình đã mở đáp án", exact=False)).to_have_count(0)
                 progress.update(status="completed", stage=6, stageName="completed", percent=100)
                 entries[workspace].update(jobStatus="completed", generationStatus="completed")
                 expect(page.get_by_text("Mình đã mở đáp án", exact=False).last).to_be_visible(
                     timeout=10000
                 )
+                expect(page.get_by_role("button", name="Xem đáp án", exact=True)).to_have_attribute(
+                    "aria-pressed", "true"
+                )
+                page.reload()
+                page.locator(".sidebar-exam").click()
+                expect(page.get_by_text("Mình đã mở đáp án", exact=False)).to_have_count(1)
                 send("Xác nhận tạo đề", "Chưa có cấu hình đang chờ xác nhận")
             elif story == "template_extras":
                 if message == "Soạn đề":
