@@ -110,4 +110,3 @@ Với ưu tiên độ chính xác, kết quả hiện tại ủng hộ việc d�
 - Kết quả đạt/không đạt và thời gian V3 được tổng hợp từ `analysis.json`/`SCORECARDS.md`. ZIP này không kèm `architectural-decision-v3/results/trials.jsonl`, nên tài liệu không tuyên bố đã chấm lại mọi trạng thái UI của V3 từ raw trials.
 - Các phiên bản benchmark cũ được đọc để đối chiếu, không cộng vào mẫu số V3. Panel trong ảnh có 79 PASS, 4 FAIL, 13 BLOCKED và 24 NOT_RUN trên 120 ca kế hoạch là một phép thử UI có kiểm soát khác; không biến thành 120 tình huống LLM live.
 - Các tác vụ được tác giả thiết kế dựa trên ứng dụng; không có mẫu ngẫu nhiên đại diện giáo viên hay kết quả khảo sát người thật trong bảng này. Không có đợt chạy API mới nào được thực hiện để soạn tài liệu.
-

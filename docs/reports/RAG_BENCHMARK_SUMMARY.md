@@ -1,7 +1,7 @@
 # ASTRA RAG Benchmark Summary (OFAT Run — 2026-11-29)
 
-**What this is:** A concise one-page summary of measured results from the ASTRA One-Factor-At-a-Time (OFAT) RAG benchmark suite (`E-R1` to `E-R4`). For full methodology, stratified breakdowns, error analysis, and Slide 14/16 tables, see [RAG_BENCHMARK_REPORT.md](RAG_BENCHMARK_REPORT.md).  
-**Audience:** Team Trial and Success (CSC10014) and PR reviewers.  
+**What this is:** A concise one-page summary of measured results from the ASTRA One-Factor-At-a-Time (OFAT) RAG benchmark suite (`E-R1` to `E-R4`). For full methodology, stratified breakdowns, error analysis, and Slide 14/16 tables, see [RAG_BENCHMARK_REPORT.md](RAG_BENCHMARK_REPORT.md).
+**Audience:** Team Trial and Success (CSC10014) and PR reviewers.
 **Pinned setup:** Branch `feat/chautanphat/rag-benchmark` (base `2177de7`) · Corpus `origin/staging/rag` (`8b8fb7b09182`, `corpus_sha256` `40e1440073fb00c8`) · Live model `nghi/claude-haiku-5.5` (`temperature=0.0`, `composer_concurrency=1`).
 
 ---
