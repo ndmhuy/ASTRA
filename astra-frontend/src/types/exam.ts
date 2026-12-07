@@ -194,6 +194,7 @@ export interface ExamRequestParams {
   subject: Subject; grade: number; examType: ExamType; durationMinutes: number;
   itemCount: number; prompt: string; uploadedFiles: string[];
   inputSpec?: ExamInputSpec;
+  prepareWithMas?: boolean;
   formatId?: string; formatVersion?: string; clientRequestId?: string;
   adjacentTopicId?: string;
   webSources?: WebSearchSource[];
