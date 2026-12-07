@@ -33,6 +33,7 @@ from exam_baseline.ui.input_documents import (
     update_document_kind,
     validate_filename,
 )
+from exam_baseline.ui.mas_planning import mas_runtime_available
 
 router = APIRouter(prefix="/api")
 
@@ -163,11 +164,13 @@ def archive_workspace(request: Request, workspace_id: UUID):
 @router.get("/health")
 async def health(request: Request):
     settings = request.app.state.settings
+    configured = settings.provider in {"chat_completions", "anthropic", "worker_mas"}
     return {
         "status": "ok",
         "engine": "thpt_math_v2",
         "demoMode": settings.demo_mode,
-        "providerConfigured": settings.provider in {"chat_completions", "anthropic", "worker_mas"},
+        "providerConfigured": configured,
+        "masPlanningAvailable": configured and not settings.demo_mode and mas_runtime_available(),
         "corpusRef": settings.rag_corpus_ref,
         "latexCompilerAvailable": bool(request.app.state.ui_jobs.previews.compiler()),
     }

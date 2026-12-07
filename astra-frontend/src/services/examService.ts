@@ -689,6 +689,7 @@ export interface BackendHealth {
   status?: string;
   demoMode?: boolean;
   providerConfigured?: boolean;
+  masPlanningAvailable?: boolean;
   latexCompilerAvailable?: boolean;
 }
 
