@@ -2,6 +2,9 @@
 export const fold = (value: string) => value.toLocaleLowerCase('vi').replace(/đ/g, 'd')
   .normalize('NFD').replace(/\p{Mark}/gu, '').replace(/\s+/g, ' ').trim();
 
+export const withoutQuestionParticle = (text: string) =>
+  text.replace(/(?:[, ]+(?:nhi|vay|the|a|ha|he|hen|rua))+$/, '');
+
 export function polite(message: string) {
   let text = fold(message).replace(/[…！？。]/g, '.').replace(/[.!?]+$/, '');
   for (let pass = 0; pass < 3; pass++) {

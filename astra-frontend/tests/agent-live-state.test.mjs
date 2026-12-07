@@ -84,10 +84,11 @@ test('ETA follow-ups read real state and distinguish saved items from a finished
 });
 
 test('general product questions have a short local answer', () => {
-  const result = understandLocal('cái app này làm được gì', {formats: []});
+  const result = understandLocal('App này làm được gì?', {formats: []});
   assert.equal(result.kind, 'information');
   const plan = planMeaning(result.frame);
   assert.equal(plan.kind, 'text');
-  assert.match(plan.text, /soạn đề theo mẫu/);
+  assert.match(plan.text, /tốt nghiệp THPT.*V-ACT.*bài kiểm tra theo yêu cầu/);
+  assert.match(plan.text, /đề cho học sinh và đáp án kèm lời giải cho giáo viên/);
   assert.ok(plan.text.length < 240);
 });

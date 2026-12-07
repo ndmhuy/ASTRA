@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { HelpCircle, Paperclip, X } from 'lucide-react';
-import { documentKinds, getDocumentPolicy, uploadDocument, validateDocument } from '../services/inputDocuments';
+import { documentKinds, getDocumentPolicy, inferDocumentKind, updateDocumentKind, uploadDocument, validateDocument } from '../services/inputDocuments';
 import type { DocumentKind, DocumentPolicy, InputDocument, InputDocumentsUpdate } from '../services/inputDocuments';
 import './DocumentAttachments.css';
 
@@ -17,6 +17,7 @@ export function DocumentAttachments({ documents, onChange, disabled, onBusyChang
   const [policy, setPolicy] = useState<DocumentPolicy>();
   const [kind, setKind] = useState<DocumentKind>('supplementary');
   const [busy, setBusy] = useState(false);
+  const [updatingId, setUpdatingId] = useState<string | null>(null);
   const [error, setError] = useState('');
   const [helpOpen, setHelpOpen] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -76,7 +77,8 @@ export function DocumentAttachments({ documents, onChange, disabled, onBusyChang
         const invalid = validateDocument(file, uploaded.length, policy);
         if (invalid) { errors.push(`${file.name}: ${invalid}`); continue; }
         try {
-          const saved = await uploadDocument(file, kind, controller.signal);
+          const targetKind = inferDocumentKind(file.name, kind);
+          const saved = await uploadDocument(file, targetKind, controller.signal);
           if (!mounted.current || controller.signal.aborted) return;
           uploaded.push(saved);
           onChange(current => current.some(item => item.id === saved.id) || current.length >= policy.max_files
@@ -91,6 +93,22 @@ export function DocumentAttachments({ documents, onChange, disabled, onBusyChang
       if (abortRef.current === controller) abortRef.current = null;
       uploading.current = false;
       if (mounted.current) { setBusy(false); onBusyChange?.(false); }
+    }
+  };
+
+  const changeKind = async (document: InputDocument, nextKind: DocumentKind) => {
+    if (disabled || busy || updatingId === document.id || document.kind === nextKind) return;
+    setUpdatingId(document.id);
+    setError('');
+    try {
+      const updated = await updateDocumentKind(document.id, nextKind);
+      if (!mounted.current) return;
+      onChange(current => current.map(item => (item.id === updated.id ? { ...item, ...updated } : item)));
+    } catch (failure) {
+      if (!mounted.current) return;
+      setError(`${document.filename}: ${failure instanceof Error ? failure.message : 'Không đổi được loại tài liệu.'}`);
+    } finally {
+      if (mounted.current) setUpdatingId(current => (current === document.id ? null : current));
     }
   };
 
@@ -138,16 +156,37 @@ export function DocumentAttachments({ documents, onChange, disabled, onBusyChang
       {error && <p role="alert" className="input-document-error">{error}{!policy && <button type="button" onClick={() => setAttempt(value => value + 1)}>Thử lại</button>}</p>}
       {documents.length > 0 && (
         <div className="input-document-list">
-          {documents.map(document => (
-            <div className="input-document" key={document.id}>
-              <details>
-                <summary>{documentKinds[document.kind]} · {document.filename}</summary>
-                <pre>{document.preview}</pre>
-              </details>
-              <button type="button" className="composer-file-remove" aria-label={`Bỏ đính kèm ${document.filename}`} disabled={disabled || busy}
-                onClick={() => onChange(documents.filter(item => item.id !== document.id))}><X size={14} aria-hidden="true" /></button>
-            </div>
-          ))}
+          {documents.map(document => {
+            const lowQualityPdf = document.warnings?.includes('pdf_low_text_quality') ?? false;
+            return (
+              <div className={`input-document ${lowQualityPdf ? 'has-warning' : ''}`} key={document.id}>
+                <div className="input-document-row">
+                  <details>
+                    <summary>{documentKinds[document.kind]} · {document.filename}</summary>
+                    <pre>{document.preview}</pre>
+                  </details>
+                  <select
+                    className="input-document-kind-select"
+                    aria-label={`Đổi loại tài liệu ${document.filename}`}
+                    value={document.kind}
+                    disabled={disabled || busy || updatingId === document.id}
+                    onChange={event => { void changeKind(document, event.target.value as DocumentKind); }}
+                  >
+                    {Object.entries(documentKinds).map(([value, label]) => (
+                      <option key={value} value={value}>{label}</option>
+                    ))}
+                  </select>
+                  <button type="button" className="composer-file-remove" aria-label={`Bỏ đính kèm ${document.filename}`} disabled={disabled || busy || updatingId === document.id}
+                    onClick={() => onChange(documents.filter(item => item.id !== document.id))}><X size={14} aria-hidden="true" /></button>
+                </div>
+                {lowQualityPdf && (
+                  <p className="input-document-warning" role="status">
+                    PDF có thể chứa công thức dạng ảnh hoặc lỗi font — nên kiểm tra xem trước hoặc dùng DOCX/TXT.
+                  </p>
+                )}
+              </div>
+            );
+          })}
         </div>
       )}
     </section>

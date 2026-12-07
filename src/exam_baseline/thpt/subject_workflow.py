@@ -217,6 +217,7 @@ class SubjectComposer(Agent):
     def data(self, request, part, reference, feedback):
         profile = PROFILES[request.format_id]
         ids = batches(request.format_id)[part]
+        base_part = part.split("_")[0]
         data = {
             "subject": profile.subject,
             "subject_checks": profile.checks,
@@ -224,7 +225,11 @@ class SubjectComposer(Agent):
             "slots": [s.model_dump() for s in request.slots if s.id in ids],
             **context_for_slots(request.mas_context, ids),
             "requirements": request.requirements,
-            "reference_material": request.reference_material,
+            "reference_material": [
+                text
+                for text in request.reference_material
+                if not text.startswith("[THPT_PART:") or text.startswith(f"[THPT_PART:{base_part}]")
+            ],
             "feedback": feedback,
             "group": "Provide no separate passage; include any required context in each stem.",
         }

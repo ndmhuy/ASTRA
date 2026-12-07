@@ -98,15 +98,16 @@ def test_confirmed_files_and_warnings_reach_native_thpt_requests(tmp_path, monke
     teacher = "Dùng đúng ma trận và kiểm tra đạo hàm."
     with TestClient(app) as client:
         selected = [
-            upload(client, "confirmed.csv", "matrix", matrix),
+            upload(client, "confirmed.csv", "supplementary", matrix),
             upload(client, "confirmed.txt", "supplementary", material),
         ]
         upload(client, "unselected.txt", "supplementary", b"Unselected data.")
-        job = start(client, uploadedFiles=selected, prompt=teacher)
+        input_spec = {"documents": [{"id": selected[0], "kind": "matrix"}]}
+        job = start(client, uploadedFiles=selected, prompt=teacher, inputSpec=input_spec)
         status = wait(client, job)
         assert status["status"] == "completed", status
         assert status["masPlan"] == {"state": "ready", "revision": REVISION, "gaps": [GAP]}
-        assert start(client, uploadedFiles=selected, prompt=teacher) == job
+        assert start(client, uploadedFiles=selected, prompt=teacher, inputSpec=input_spec) == job
     (input_,) = captured
     assert input_.instruction == teacher
     assert (input_.matrix.filename, input_.matrix.data) == ("confirmed.csv", matrix)

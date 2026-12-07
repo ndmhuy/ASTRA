@@ -11,8 +11,32 @@ from pydantic import AwareDatetime, ConfigDict, Field, model_validator
 from exam_baseline.core.models import Model
 from exam_baseline.thpt.models import Slot
 from exam_baseline.thpt.subjects import DURATION, PROFILES, FormatId, subject_catalog
-from exam_baseline.ui.input_documents import POLICY, DocumentIds, DocumentInfo
+from exam_baseline.ui.input_documents import (
+    POLICY,
+    DocumentId,
+    DocumentIds,
+    DocumentInfo,
+    DocumentKind,
+)
 from exam_baseline.vact.models import Slot as VactSlot
+
+
+class InputDocumentRef(Model):
+    id: DocumentId
+    kind: DocumentKind
+
+
+class ExamInputSpec(Model):
+    schemaVersion: Literal["exam-input-spec-v1"] = "exam-input-spec-v1"
+    topics: list[str] = Field(default_factory=list, max_length=12)
+    difficulty: str | None = Field(default=None, max_length=200)
+    requirements: list[str] = Field(default_factory=list, max_length=20)
+    sourcePreference: Literal["attachments", "web", "default", "no_web"] = "default"
+    documents: list[InputDocumentRef] = Field(default_factory=list, max_length=POLICY["max_files"])
+
+
+class DocumentKindUpdateRequest(Model):
+    kind: DocumentKind
 
 
 def format_catalog(*, demo_mode: bool = False) -> list[dict]:
@@ -33,6 +57,7 @@ class GenerateRequest(Model):
     itemCount: Literal[22]
     prompt: str = Field(default="", max_length=10000)
     uploadedFiles: DocumentIds = Field(default_factory=list)
+    inputSpec: ExamInputSpec | None = None
     slots: list[Slot] | None = None
 
     @model_validator(mode="after")
@@ -54,6 +79,7 @@ class VactGenerateRequest(Model):
     itemCount: Literal[120]
     prompt: str = Field(default="", max_length=10000)
     uploadedFiles: DocumentIds = Field(default_factory=list)
+    inputSpec: ExamInputSpec | None = None
     slots: list[VactSlot] | None = None
 
     @model_validator(mode="after")
@@ -75,6 +101,7 @@ class SubjectGenerateRequest(Model):
     itemCount: int = Field(strict=True)
     prompt: str = Field(default="", max_length=10000)
     uploadedFiles: DocumentIds = Field(default_factory=list)
+    inputSpec: ExamInputSpec | None = None
 
     @model_validator(mode="after")
     def validate_format(self):
@@ -106,7 +133,8 @@ class AdjacentGenerateRequest(Model):
     durationMinutes: int = Field(ge=5, le=180, strict=True)
     itemCount: int = Field(ge=4, le=20, strict=True)
     prompt: str = Field(default="", max_length=10000)
-    uploadedFiles: list[str] = Field(default_factory=list, max_length=0)
+    uploadedFiles: DocumentIds = Field(default_factory=list)
+    inputSpec: ExamInputSpec | None = None
     webSources: list[AdjacentSource] = Field(default_factory=list, max_length=8)
 
 

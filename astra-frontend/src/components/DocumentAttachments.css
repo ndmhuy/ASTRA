@@ -1,12 +1,19 @@
 .input-documents {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   margin: 0;
   font-size: 12px;
   text-align: left;
 }
 
 .composer-attach-header {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   padding: 2px 2px 6px;
   margin-bottom: 2px;
   border-bottom: 1px solid rgba(22, 34, 28, 0.08);
@@ -26,12 +33,17 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .input-document-tools label {
   display: inline-flex;
   align-items: center;
   gap: 6px;
+  flex: 1 1 150px;
+  min-width: 0;
+  max-width: 100%;
   color: #44534b;
   font-size: 12px;
   font-weight: 500;
@@ -44,6 +56,8 @@
   padding: 0 8px;
   background: #fffdf8;
   color: #16221c;
+  flex: 1 1 auto;
+  min-width: 0;
   max-width: 100%;
   font: inherit;
   font-weight: 500;
@@ -65,6 +79,8 @@
   border-radius: 6px;
   background: #fffdf8;
   color: #183a2c;
+  max-width: 100%;
+  white-space: nowrap;
   cursor: pointer;
   font: inherit;
   font-size: 12px;
@@ -123,7 +139,15 @@
   line-height: 1.5;
 }
 
+.studio-composer.is-compact .input-document-help-wrap {
+  position: static;
+}
+
 .studio-composer.is-compact .input-document-help-popover {
+  left: 0;
+  right: 0;
+  width: auto;
+  max-width: 100%;
   top: auto;
   bottom: calc(100% + 6px);
 }
@@ -140,30 +164,81 @@
   display: flex;
   flex-direction: column;
   gap: 5px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .input-document {
   display: flex;
-  gap: 6px;
-  align-items: center;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow: hidden;
   padding: 5px 8px;
   border: 1px solid #dad7cd;
   border-radius: 6px;
   background: #faf9f5;
 }
 
-.input-document details {
-  flex: 1;
+.input-document.has-warning {
+  border-color: #d9a74a;
+  background: #fffaf0;
+}
+
+.input-document-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
   min-width: 0;
 }
 
+.input-document-kind-select {
+  height: 24px;
+  padding: 0 6px;
+  border: 1px solid rgba(22, 34, 28, 0.16);
+  border-radius: 5px;
+  background: #fffdf8;
+  color: #16221c;
+  font: inherit;
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.input-document-warning {
+  margin: 0;
+  color: #8a5300;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.input-document details {
+  flex: 1 1 0;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+}
+
 .input-document summary {
+  max-width: 100%;
   cursor: pointer;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: #203129;
   font-weight: 500;
+}
+
+.input-document .composer-file-remove {
+  flex: 0 0 auto;
+  width: 24px;
+  height: 24px;
+  min-width: 24px;
+  min-height: 24px;
+  padding: 0;
 }
 
 .input-document details[open] summary {

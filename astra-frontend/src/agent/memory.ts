@@ -1,5 +1,5 @@
 import type { ExamSession } from '../state/examSessions.ts';
-import { workspaceContextFacts } from './workspaceFacts.ts';
+import { libraryTitle, workspaceContextFacts } from './workspaceFacts.ts';
 import type { ChatMessage } from '../types/exam.ts';
 import { fold } from './recipes.ts';
 import { displayNumber } from './examActions.ts';
@@ -83,12 +83,25 @@ export function retrievedContext(session: ExamSession, messageId: string, query:
   };
 }
 
-export function searchSessions(sessions: ExamSession[], name: string) {
-  const text = fold(name);
-  const exact = sessions.filter(session => fold(session.title) === text);
+export function matchLibraryTitles(sessions: ExamSession[], name: string): ExamSession[] {
+  const key = (value: string) => fold(value).replace(/^de(?: thi)?\s+/, '');
+  const title = key(name);
+  if (!title) return [];
+  const exact = sessions.filter(session => key(libraryTitle(session)) === title);
   if (exact.length) return exact;
-  const titles = sessions.filter(session => fold(session.title).includes(text));
+  const aliases = sessions.filter(session => key(session.title) === title);
+  if (aliases.length) return aliases;
+  const words = (value: string) => key(value).replace(/[^\p{L}\p{N}]+/gu, ' ').trim();
+  const phrase = words(name);
+  return phrase ? sessions.filter(session =>
+    [libraryTitle(session), session.title].some(value => ` ${words(value)} `.includes(` ${phrase} `))) : [];
+}
+
+export function searchSessions(sessions: ExamSession[], name: string, currentMessageId?: string) {
+  const titles = matchLibraryTitles(sessions, name);
   if (titles.length) return titles;
+  const text = fold(name);
+  if (!text) return [];
   return sessions.filter(session => session.messages.some(message =>
-    message.role === 'user' && fold(message.content).includes(text)));
+    message.id !== currentMessageId && message.role === 'user' && fold(message.content).includes(text)));
 }

@@ -6,7 +6,7 @@ from pathlib import Path
 from exam_baseline.core.checkpoints import GenerationPaused
 from exam_baseline.core.contracts import CompletionRequest, ImageInput, LLMProvider, ProviderError
 from exam_baseline.ui.errors import UiError
-from exam_baseline.ui.input_documents import original_document, stored_documents
+from exam_baseline.ui.input_documents import load_documents, original_document
 
 
 async def prepare_thpt_plan(root: Path, payload: dict, provider: LLMProvider) -> dict:
@@ -20,7 +20,11 @@ async def prepare_thpt_plan(root: Path, payload: dict, provider: LLMProvider) ->
         ) from error
 
     # Parsing and reading attachments stay off the app's chat event loop.
-    documents = await asyncio.to_thread(stored_documents, root, payload["uploadedFiles"])
+    spec = payload.get("inputSpec") or {}
+    kind_overrides = {document["id"]: document["kind"] for document in spec.get("documents", [])}
+    documents = await asyncio.to_thread(
+        load_documents, root, payload["uploadedFiles"], kind_overrides=kind_overrides
+    )
     matrices = [item for item in documents if item.info.kind == "matrix"]
     if len(matrices) > 1:
         raise UiError(
@@ -28,7 +32,7 @@ async def prepare_thpt_plan(root: Path, payload: dict, provider: LLMProvider) ->
         )
     matrix = matrices[0] if matrices else None
     if matrix and Path(matrix.info.filename).suffix.lower() not in {".csv", ".docx", ".xlsx"}:
-        raise UiError("mas_matrix_format", "Hãy đính kèm ma trận CSV hoặc DOCX.", 422)
+        raise UiError("mas_matrix_format", "Hãy đính kèm ma trận CSV, DOCX hoặc XLSX.", 422)
 
     def as_file(document):
         return MasFile(filename=document.info.filename, data=original_document(root, document))

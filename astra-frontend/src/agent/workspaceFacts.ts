@@ -1,5 +1,9 @@
 import type { ExamSession } from '../state/examSessions.ts';
 
+export function libraryTitle(session: ExamSession): string {
+  return session.mode === 'template' ? session.meta?.title ?? session.title : session.title;
+}
+
 /** Actual submitted form parameters also exist when no chat intake was created. */
 export function workspaceDescription(session: ExamSession): string {
   const params = session.lastParams;

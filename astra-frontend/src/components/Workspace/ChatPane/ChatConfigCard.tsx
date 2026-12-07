@@ -2,6 +2,7 @@ import React from 'react';
 import { AlertTriangle, CheckCircle2, HelpCircle, Play, Settings2, X } from 'lucide-react';
 import type { ExamFormat } from '../../../types/exam';
 import type { ChatConfigDraft } from '../../../agent/chatConfig';
+import { documentKinds, type InputDocument } from '../../../services/inputDocuments';
 
 interface PendingActionProps {
   label: string;
@@ -13,6 +14,7 @@ interface PendingActionProps {
 interface ChatConfigCardProps {
   draft?: ChatConfigDraft | null;
   formats: ExamFormat[];
+  documents?: InputDocument[];
   pendingAction?: PendingActionProps | null;
   disabled?: boolean;
   onChange?: (patch: Partial<Pick<ChatConfigDraft, 'formatId' | 'topic' | 'difficulty' | 'extraNotes'>>) => void;
@@ -21,9 +23,21 @@ interface ChatConfigCardProps {
   onDismiss?: () => void;
 }
 
+function summarizeDocuments(documents: InputDocument[]): string | null {
+  if (!documents.length) return null;
+  const counts = new Map<string, number>();
+  for (const doc of documents) {
+    const label = documentKinds[doc.kind] ?? doc.kind;
+    counts.set(label, (counts.get(label) ?? 0) + 1);
+  }
+  const detail = [...counts.entries()].map(([label, count]) => `${count} ${label}`).join(', ');
+  return `${documents.length} tài liệu (${detail})`;
+}
+
 export const ChatConfigCard: React.FC<ChatConfigCardProps> = ({
   draft,
   formats,
+  documents = [],
   pendingAction,
   disabled = false,
   onChange,
@@ -181,6 +195,17 @@ export const ChatConfigCard: React.FC<ChatConfigCardProps> = ({
             <span>Yêu cầu bổ sung</span>
             <textarea value={draft.extraNotes} disabled={disabled} onChange={event=>onChange?.({extraNotes:event.target.value})} />
           </label>
+
+          {selectedFormat && (
+            <p className="chat-config-summary" aria-label="Tóm tắt đầu vào sẽ gửi">
+              {[
+                `${selectedFormat.displayName} (${selectedFormat.totalQuestions} câu · ${selectedFormat.durationMinutes}p)`,
+                draft.topic.trim() ? `Chủ đề: ${draft.topic.trim()}` : null,
+                draft.difficulty.trim() ? `Mức độ: ${draft.difficulty.trim()}` : null,
+                summarizeDocuments(documents),
+              ].filter(Boolean).join(' · ')}
+            </p>
+          )}
 
           <div className="chat-config-actions">
             {selectedFormat && onGenerate && (

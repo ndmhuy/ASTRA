@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Check, FileText, Flag, LoaderCircle, Plus, Search, Trash2, Upload, X } from 'lucide-react';
 import type { ExamSession } from '../state/examSessions';
+import { libraryTitle } from '../agent/workspaceFacts';
 
 function ExamStatus({ session }: { session: ExamSession }) {
   const previous = useRef(session.status);
@@ -151,7 +152,7 @@ export function SidebarExamLibrary({
         <button type="button" className="sidebar-exam" onClick={() => { closeSearch(); onOpen(session.id); }} aria-current={session.id === activeId ? 'page' : undefined} title={session.title}>
           <FileText className="sidebar-exam-document" size={14} aria-hidden="true" />
           <span className="sidebar-exam-copy sidebar-label">
-            <span className="sidebar-exam-title">{session.mode === 'template' ? session.meta?.title ?? session.title : session.title}</span>
+            <span className="sidebar-exam-title">{libraryTitle(session)}</span>
             {session.meta && (
               <span className="sidebar-exam-meta">
                 {session.meta.totalCount} câu · {session.meta.duration} phút

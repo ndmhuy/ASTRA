@@ -18,6 +18,22 @@ export function generationBinding(session?: ExamSession): string {
 }
 
 
+function mergeRequirements(existing: string | undefined, incoming: string): string {
+  const parts = [...(existing ?? '').split(/\n+/), ...incoming.split(/\n+/)]
+    .map(item => item.trim())
+    .filter(Boolean);
+  const seen = new Set<string>();
+  const unique: string[] = [];
+  for (const part of parts) {
+    const key = fold(part);
+    if (!seen.has(key)) {
+      seen.add(key);
+      unique.push(part);
+    }
+  }
+  return unique.join('\n');
+}
+
 // This reducer owns the evolving spec. It accepts canonical slots, never raw text.
 export function reduceSpec(previous:Intake|undefined, proposal:ExamIntake, formats:ExamFormat[], sourceId:string):Intake {
   const subject = proposal.subject ? shortSubjectIntake(proposal.subject,formats)?.subject ?? proposal.subject : undefined;
@@ -29,8 +45,11 @@ export function reduceSpec(previous:Intake|undefined, proposal:ExamIntake, forma
     family:proposal.family??base?.family,subject:subject??(familyChanged?undefined:base?.subject),
     topic:proposal.topic??(familyChanged||subjectChanged?undefined:base?.topic),
     provenance:{...base?.provenance}};
-  for(const key of ['topic','difficulty','requirements','sourcePreference','count','minutes','grade'] as const) {
+  for(const key of ['topic','difficulty','sourcePreference','count','minutes','grade'] as const) {
     if(proposal[key]!==undefined) Object.assign(next,{[key]:proposal[key]});
+  }
+  if(proposal.requirements!==undefined) {
+    next.requirements = mergeRequirements(base?.requirements, proposal.requirements);
   }
   if(proposal.clear) {
     const key=proposal.clear==='sources'?'sourcePreference':proposal.clear;
@@ -78,7 +97,15 @@ export function paramsForSpec(spec:Intake|undefined,formats:ExamFormat[],documen
   const selected=spec?.documentIds?documents.filter(doc=>spec.documentIds!.includes(doc.id)):documents;
   if(spec?.documentIds?.some(id=>!documents.some(doc=>doc.id===id)))return {error:'Tài liệu đã chọn không còn gắn với đề này. Hãy chọn lại nguồn.'};
   if(spec?.sourcePreference==='attachments'&&!selected.length)return {error:'Yêu cầu chỉ dùng tài liệu đính kèm đang có hiệu lực. Hãy chọn tài liệu trước khi tạo đề.'};
-  const params=buildParamsFromDraft(draft,formats,selected.map(doc=>doc.id));
+  const params=buildParamsFromDraft(
+    draft,
+    formats,
+    selected.map(doc=>doc.id),
+    {
+      sourcePreference: spec?.sourcePreference,
+      documents: selected.map(doc => ({ id: doc.id, kind: doc.kind })),
+    },
+  );
   return params?{params}:{error:'Mẫu đề chưa khả dụng.'};
 }
 

@@ -175,16 +175,41 @@ export interface WebResearchResult {
   searchMode: 'live_web' | 'offline_fallback';
 }
 
+export interface ExamInputDocumentRef {
+  id: string;
+  kind: 'sample_exam' | 'matrix' | 'supplementary';
+}
+
+export interface ExamInputSpec {
+  schemaVersion: 'exam-input-spec-v1';
+  topics: string[];
+  difficulty?: string;
+  requirements: string[];
+  sourcePreference?: 'attachments' | 'web' | 'default' | 'no_web';
+  documents: ExamInputDocumentRef[];
+}
+
 export interface ExamRequestParams {
   subject: Subject; grade: number; examType: ExamType; durationMinutes: number;
   itemCount: number; prompt: string; uploadedFiles: string[];
+  inputSpec?: ExamInputSpec;
   formatId?: string; formatVersion?: string; clientRequestId?: string;
   adjacentTopicId?: string;
   webSources?: WebSearchSource[];
 }
+export interface GenerationThinkingStep {
+  id: string;
+  role: string;
+  label: string;
+  detail: string;
+  status: 'active' | 'done';
+  timestamp?: string;
+}
+
 export interface GenerationProgress {
   stage: number; stageName: string; percent: number; estimatedSecondsLeft: number;
   completedItems: number; totalItems: number; statusMessage: string;
+  thinking?: GenerationThinkingStep[];
   latestItemPreview?: QuestionItem;
   jobId?: string;
   executionVersion?: number;

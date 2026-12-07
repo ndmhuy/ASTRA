@@ -3,9 +3,30 @@
   "max_files": 5,
   "max_bytes": 10485760,
   "max_characters": 20000,
+  "max_total_prompt_characters": 24000,
+  "max_matrix_summary_characters": 1500,
+  "pdf_low_quality_ratio": 0.03,
   "max_pdf_pages": 100,
   "max_docx_expanded_bytes": 20971520,
   "preview_characters": 600,
+  "difficulty_profiles": {
+    "default": {
+      "levels": ["NB", "TH", "VD"],
+      "p2_statement_levels": ["NB", "TH", "TH", "VD"]
+    },
+    "basic": {
+      "levels": ["NB", "NB", "TH", "TH", "VD"],
+      "p2_statement_levels": ["NB", "NB", "TH", "TH"]
+    },
+    "applied": {
+      "levels": ["NB", "TH", "VD", "VD"],
+      "p2_statement_levels": ["NB", "TH", "VD", "VD"]
+    },
+    "advanced": {
+      "levels": ["TH", "VD", "VD", "VDC"],
+      "p2_statement_levels": ["TH", "TH", "VD", "VDC"]
+    }
+  },
   "extensions": [
     ".pdf",
     ".docx",

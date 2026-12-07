@@ -38,10 +38,10 @@ export function fastRoute(message: string): Local | undefined {
   if (/^(xem truoc pdf|mo ban xem truoc|preview pdf)$/.test(text)) return action('SET_VIEW', { view: 'pdf' });
   if (/^(xem canh bao|canh bao)$/.test(text)) return action('WARNINGS');
   if (/^(cuon len dau de|dau trang)$/.test(text)) return action('SCROLL_TOP');
-  const question = text.match(/^(xem dap an|den|mo chinh sua|kiem tra lai dap an) cau (\d{1,3})(?: phan ([\w -]{1,25}))?$/);
+  const question = text.match(/^(xem dap an|den|mo chinh sua|sua|kiem tra lai dap an) cau (\d{1,3})(?: phan ([\w -]{1,25}))?$/);
   if (question) {
     const target = { number: Number(question[2]), ...(question[3] ? { part: question[3] } : {}) };
-    if (question[1] === 'mo chinh sua') return action('OPEN_EDITOR', target);
+    if (question[1] === 'mo chinh sua' || question[1] === 'sua') return action('OPEN_EDITOR', target);
     if (question[1] === 'kiem tra lai dap an') return action('VERIFY_QUESTION', target);
     return action('FOCUS_QUESTION', { ...target, ...(question[1] === 'xem dap an' ? { view: 'review' } : {}) });
   }
@@ -64,7 +64,7 @@ export function fastRoute(message: string): Local | undefined {
   }
   const cancel = text.match(/^(?:a )?(?:thoi cau|bo ghi chu cau) (\d{1,3})(?: phan ([a-z0-9]+))?(?: giu nguyen)?$/);
   if (cancel) return action('CANCEL_NOTE', { number: Number(cancel[1]), ...(cancel[2] ? { part: cancel[2] } : {}) });
-  if (/^(phe duyet|duyet de|phe duyet ban nay)$/.test(text)) return action('APPROVE');
+  if (/^(duyet|phe duyet|duyet de|phe duyet ban nay)$/.test(text)) return action('APPROVE');
   const exportFormat = text.match(/^(?:xuat|tai) (pdf|tex|json)$/)?.[1];
   if (exportFormat) return action('EXPORT', { format: exportFormat });
   if (/^(thu lai|tao lai) (ban )?xem truoc( pdf)?$/.test(text)) return action('RETRY_PREVIEW');
@@ -130,7 +130,8 @@ export async function execute(
 ): Promise<Receipt[]> {
   if (!intents.length || intents.length > MAX_ACTIONS || !intents.every(validIntent)) return [];
   const signatures = intents.map(({ id, args }) => JSON.stringify([id, Object.entries(args).sort()]));
-  if (new Set(signatures).size !== signatures.length) return [];
+  if (signatures.some((signature, index) => signatures.indexOf(signature) !== index &&
+    (intents[index].id !== 'SET_VIEW' || signature === signatures[index - 1]))) return [];
   const receipts: Receipt[] = [];
   const deadline = performance.now() + workflows.limits.executionMs;
   let expected = binding;
@@ -151,7 +152,8 @@ export async function execute(
     if (!alive()) break;
     const after = runtime.binding();
     if (operation instanceof Promise && effect.status === 'succeeded' && (effect.expectedAfter ?? beforeAwait) !== after) {
-      receipts.push({ ...effect, status: 'pending', actionId, capability: intent.id, before: expected, after });
+      receipts.push({ status: 'unknown', text: 'Đề hoặc phiên bản đã thay đổi trong lúc xử lý. Hãy kiểm tra bước này trước khi tiếp tục.',
+        actionId, capability: intent.id, before: expected, after });
       break;
     }
     receipts.push({ ...effect, actionId, capability: intent.id, before: expected, after });

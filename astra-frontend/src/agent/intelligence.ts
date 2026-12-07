@@ -3,10 +3,10 @@ import type { Decision, ExamIntake, Intent } from './contracts.ts';
 import { validIntent } from './contracts.ts';
 import type { Intake } from './intake.ts';
 import type { ExamFormat } from '../types/exam.ts';
-import { fastRoute } from './recipes.ts';
+import { fastRoute, mayDispatch } from './recipes.ts';
 import { fold } from './language.ts';
 import { requestText } from './local.ts';
-import { quickRead, productOverview } from './quickRead.ts';
+import { quickRead, productOverview, savedExamTitle } from './quickRead.ts';
 import { guideQuestion, type GuideTopic } from './guide.ts';
 import { shortSubjectIntake, mentionedFamilies, matchAdjacentTopic, familyFor, namedTemplate } from './knowledge.ts';
 import { sectionId } from './examActions.ts';
@@ -115,8 +115,15 @@ type LocalContext = {formats: ExamFormat[]; intake?: Intake; practiceDraft?: Int
 function classifyLocal(message: string, context: LocalContext, compose = true): LocalResult {
   const text = requestText(message);
   const done = (frame:Frame):LocalResult=>({kind:frame.dialogueAct==='QUESTION'?'information':frame.dialogueAct==='AMBIGUOUS'?'ambiguity':'resolved',frame});
-  // Quoted, hypothetical and conflicting intent belongs to the configured interpreter.
-  if (/["“”«»\x60]/.test(message) || /\b(?:neu|gia su|dong thoi)\b/.test(text)) return {kind:'defer'};
+  const savedTitle = savedExamTitle(message);
+  const conditional = /\b(?:neu|gia su|dong thoi)\b/.test(text);
+  const actions = compose && !conditional && compoundActions(message);
+  if (actions) return done(actions);
+  // A quoted title in an explicit open command is a target, not a quoted command.
+  if (/["“”«»\x60]/.test(message)) {
+    return savedTitle ? done(meaning('OPEN_WORKSPACE', {title: savedTitle})) : {kind:'defer'};
+  }
+  if (conditional) return {kind:'defer'};
   if (examConsent(message)) return done(parseCanonical({schemaVersion: SEMANTIC_VERSION, dialogueAct: 'CONFIRM'}));
   if (context.intake?.requestGeneration && /^(?:dung|chua|khong) (?:tao|soan|sinh) de$/.test(text)) {
     return done(parseCanonical({schemaVersion: SEMANTIC_VERSION, dialogueAct: 'CANCEL'}));
@@ -127,8 +134,7 @@ function classifyLocal(message: string, context: LocalContext, compose = true): 
   }
   const quick = quickRead(text);
   if (quick) return done(meaning(quick.goal, quick.parameters, quick.act));
-  const reads = compoundRead(text);
-  if (reads) return done(reads);
+  if (savedTitle) return done(meaning('OPEN_WORKSPACE', {title: savedTitle}));
   if (/\bsau do\b/.test(text)) return {kind:'defer'};
   const practiceDraft = context.practiceDraft;
   if (practiceDraft?.topic && !/[?？]\s*$/.test(message)) {
@@ -387,11 +393,21 @@ function compoundExam(message: string, context: LocalContext): Frame | undefined
     goals: [{goal: root.goal, parameters}, ...followups]});
 }
 
-function compoundRead(text: string): Frame | undefined {
-  const clauses = text.split(/\s*;\s*|,?\s+(?:sau do|roi|va)\s+/);
+const chainedCapabilities = new Set(['OPEN_EDITOR', 'FOCUS_QUESTION', 'VERIFY_QUESTION', 'APPROVE', 'EXPORT', 'EXPORT_DOCUMENT']);
+
+function compoundActions(message: string): Frame | undefined {
+  // Split outside a quoted exam title. Each clause must resolve before any step can run.
+  const clauses = message.trim().split(/(?:\s*;\s*|,?\s+(?:sau đó|sau do|rồi|roi|và|va)\s+|,\s*(?=(?:mở|mo|xem|sửa|sua|duyệt|duyet|xuất|xuat|tải|tai)\s))(?=(?:[^"“”]*["“”][^"“”]*["“”])*[^"“”]*$)/iu);
   if (clauses.length < 2 || clauses.length > registry.limits.goalsPerTurn) return;
+  const question = /[?？]/.test(message);
+  const title = !question && savedExamTitle(clauses[0]);
   const goals: Goal[] = [];
-  for (const clause of clauses) {
+  for (const [index, clause] of clauses.entries()) {
+    if (index === 0 && title) {
+      goals.push({goal: 'OPEN_WORKSPACE', parameters: {title}});
+      continue;
+    }
+    if (/["“”«»\x60]/.test(clause)) return;
     const phrase = requestText(clause);
     const reading = quickRead(phrase);
     if (reading && (GOALS[reading.goal].effect === 'read' || reading.goal === 'VIEW_EXAM') && reading.goal !== 'CAPABILITY_INQUIRY') {
@@ -399,13 +415,20 @@ function compoundRead(text: string): Frame | undefined {
       continue;
     }
     const reference = questionRead(phrase);
-    if (!reference) return;
-    goals.push({goal: 'INSPECT_QUESTION', parameters: reference});
+    if (reference) {
+      goals.push({goal: 'INSPECT_QUESTION', parameters: reference.view === 'paper' ? {...reference, aspect: 'content'} : reference});
+      continue;
+    }
+    if (question || !mayDispatch(clause)) return;
+    const command = fastRoute(clause);
+    const intent = command && 'intents' in command && command.intents.length === 1 && command.intents[0];
+    if (!intent || !(chainedCapabilities.has(intent.id) || (index === 0 && intent.id === 'OPEN_SESSION'))) return;
+    const step = decisionMeaning({kind: 'task', intents: [intent]})?.goals[0];
+    if (!step) return;
+    goals.push(step);
   }
-  const itemCount = goals.filter(goal => goal.goal === 'INSPECT_QUESTION').length;
-  if (itemCount && itemCount !== goals.length) return;
-  const unique = [...new Map(goals.map(goal => [JSON.stringify(goal), goal])).values()];
-  return parseCanonical({schemaVersion: SEMANTIC_VERSION, dialogueAct: 'REQUEST', goals: unique});
+  const ordered = goals.filter((goal, index) => JSON.stringify(goal) !== JSON.stringify(goals[index - 1]));
+  return parseCanonical({schemaVersion: SEMANTIC_VERSION, dialogueAct: 'REQUEST', goals: ordered});
 }
 
 /** Guard explicit input boundaries independently of how a provider classified the message. */
@@ -438,7 +461,7 @@ export function guardInferredMeaning(message: string, frame: Frame): Frame {
 }
 
 export type Plan = {kind:'text';text:string} | {kind:'confirm'} | {kind:'cancel'} |
-  {kind:'intake';proposal:ExamIntake;information:boolean;start:boolean;after:ExamView[];reviewLater:boolean} | {kind:'inspect';targets:Slots[]} |
+  {kind:'intake';proposal:ExamIntake;information:boolean;start:boolean;after:ExamView[];reviewLater:boolean;documents?:Array<{name:string;exclusive?:boolean}>} | {kind:'inspect';targets:Slots[]} |
   {kind:'task';intents:Intent[]} | {kind:'practice';parameters:Slots} |
   {kind:'guide';topic:GuideTopic;subject?:string;family?:string};
 export function planMeaning(frame:Frame,recent?:{number:number;part?:string},missing?:Intake['missing']):Plan {
@@ -461,9 +484,12 @@ export function planMeaning(frame:Frame,recent?:{number:number;part?:string},mis
   if(['CONVERSATION','INFORM'].includes(frame.dialogueAct)&&goals.some(goal=>GOALS[goal.goal].effect!=='read'&&!(goal.goal==='PREPARE_EXAM'&&missing)))return stop('Mình đã ghi nhận thông tin, chưa thay đổi đề hay chạy tác vụ. Bạn muốn mình thực hiện thao tác nào?');
   const noAI=frame.constraints.includes('NO_GENERATION');
   if(noAI && definitions.some(def=>def.effect==='inference' && !['PREPARE_EXAM','REQUEST_GENERATION'].includes(goals[definitions.indexOf(def)].goal))) return stop('Yêu cầu không gọi AI đang có hiệu lực. Em chưa kiểm tra hay tạo lại nội dung.');
-  const tailStart = goals.findIndex(goal => !intakeGoals.has(goal.goal));
-  const intake = tailStart < 0 ? goals : goals.slice(0, tailStart);
-  const tail = tailStart < 0 ? [] : goals.slice(tailStart);
+  const hasIntakeGoal = goals.some(goal => intakeGoals.has(goal.goal));
+  const documentGoals = hasIntakeGoal ? goals.filter(goal => goal.goal === 'USE_DOCUMENT') : [];
+  const effectiveGoals = hasIntakeGoal ? goals.filter(goal => goal.goal !== 'USE_DOCUMENT') : goals;
+  const tailStart = effectiveGoals.findIndex(goal => !intakeGoals.has(goal.goal));
+  const intake = tailStart < 0 ? effectiveGoals : effectiveGoals.slice(0, tailStart);
+  const tail = tailStart < 0 ? [] : effectiveGoals.slice(tailStart);
   const start = intake.some(goal => goal.goal === 'REQUEST_GENERATION') && !noAI;
   if (intake.length) {
     if (tail.length && (!start || frame.dialogueAct !== 'REQUEST' ||
@@ -476,6 +502,9 @@ export function planMeaning(frame:Frame,recent?:{number:number;part?:string},mis
       if(parameters[key]!==undefined && parameters[key]!==val)return stop(`Thông tin về ${examFieldLabels[key] ?? 'cấu hình'} chưa thống nhất. Bạn muốn giữ yêu cầu nào?`);
       parameters[key]=val;
     }
+    if (documentGoals.length && !parameters.sourcePreference) {
+      parameters.sourcePreference = 'attachments';
+    }
     if (parameters.family === 'custom') return stop(freeformHelp);
     if (parameters.family === 'vact' && parameters.subject && parameters.subject !== 'Tổng hợp') {
       return stop('V-ACT là đề tổng hợp. Bạn muốn dùng mẫu V-ACT đầy đủ hay chọn đề THPT theo môn?');
@@ -483,8 +512,15 @@ export function planMeaning(frame:Frame,recent?:{number:number;part?:string},mis
     const information=frame.dialogueAct==='QUESTION'||intake.every(goal=>goal.goal==='READ_EXAM_STRUCTURE');
     if(!information&&frame.dialogueAct==='INFORM'&&!missing)return stop('Em đã ghi nhận thông tin. Thầy cô muốn xem cấu trúc hay chuẩn bị một đề mới? Chưa có bước cấu hình đang chờ để điền thông tin này.');
     const after = tail.filter(goal => goal.goal === 'VIEW_EXAM').map(goal => goal.parameters.view as ExamView);
+    const documents = documentGoals
+      .map(goal => ({
+        name: typeof goal.parameters.name === 'string' ? goal.parameters.name : '',
+        exclusive: typeof goal.parameters.exclusive === 'boolean' ? goal.parameters.exclusive : undefined,
+      }))
+      .filter(doc => doc.name.length > 0);
     return {kind:'intake',proposal:{mode:information?'structure':'request',...parameters,...(frame.constraints.includes('NO_WEB')&&parameters.sourcePreference!=='attachments'?{sourcePreference:'no_web'}:{})} as ExamIntake,
-      information,start:!information&&start,after:[...new Set(after)],reviewLater:tail.some(goal => approvalGoals.has(goal.goal))};
+      information,start:!information&&start,after:[...new Set(after)],reviewLater:tail.some(goal => approvalGoals.has(goal.goal)),
+      ...(documents.length ? { documents } : {})};
   }
   if(frame.dialogueAct==='QUESTION' && definitions.some(def=>def.effect!=='read')) return stop('Em chưa thực hiện thao tác. Thao tác này cần đúng đề/câu và xác nhận khi có sửa dữ liệu hoặc dùng AI.');
   if(definitions.some(def=>!def.dialogueActs.includes(frame.dialogueAct))) return stop('Thầy cô đang hỏi thông tin hay muốn thực hiện thao tác? Em chưa thay đổi dữ liệu.');
@@ -507,10 +543,13 @@ export function planMeaning(frame:Frame,recent?:{number:number;part?:string},mis
       subject: typeof subject === 'string' ? subject : undefined,
       family: typeof family === 'string' ? family : undefined};
   }
+  if (goals.every(goal => goal.goal === 'APPLICATION_GUIDANCE')) {
+    return stop(frame.reply ?? productOverview());
+  }
   const intents:Intent[]=[];
   for(const goal of goals) {
     const def=GOALS[goal.goal];
-    if(!('capability' in def))return stop('Mục tiêu này cần làm rõ riêng trước khi điều khiển đề.');
+    if(!('capability' in def) || !def.capability)return stop('Mục tiêu này cần làm rõ riêng trước khi điều khiển đề.');
     let args=goal.parameters;
     if(goal.reference==='previous'||goal.reference==='recent') {
       if(!recent||goals.some(item=>item.goal==='OPEN_WORKSPACE'))return stop('Hãy mở đề đích rồi chỉ rõ câu cần thao tác.');
