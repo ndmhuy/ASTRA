@@ -83,7 +83,7 @@ export const QuickPresetModal: React.FC<Props> = ({ documents, onDocumentsChange
   const selected = masterGroup === 'thpt' ? selectedThpt : dgnlFormat;
   const offersMas = Boolean(
     !agentSelection && selected?.available && selected.examType === 'THPT_STANDARD'
-    && health?.providerConfigured && !health.demoMode
+    && health?.masPlanningAvailable
   );
   const matrices = documents.filter(document => document.kind === 'matrix');
   const masInputIssue = matrices.length > 1
