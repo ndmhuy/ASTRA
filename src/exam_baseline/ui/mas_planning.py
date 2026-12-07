@@ -9,6 +9,14 @@ from exam_baseline.ui.errors import UiError
 from exam_baseline.ui.input_documents import DocumentKind, load_documents, original_document
 
 
+def mas_runtime_available() -> bool:
+    try:
+        from astra_mas import prepare_plan
+    except ImportError:
+        return False
+    return callable(prepare_plan)
+
+
 def _confirmed_instruction(prompt: str, spec: dict) -> str:
     lines = [prompt] if prompt else []
     if topics := spec.get("topics"):

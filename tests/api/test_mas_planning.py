@@ -90,6 +90,22 @@ def upload(client, filename, kind, data):
     return response.json()["id"]
 
 
+def test_health_advertises_mas_only_when_the_runtime_can_load(tmp_path, monkeypatch):
+    app, _ = fixture_app(tmp_path)
+    app.state.settings = app.state.settings.model_copy(update={"provider": "chat_completions"})
+    with TestClient(app) as client:
+        monkeypatch.setitem(sys.modules, "astra_mas", None)
+        health = client.get("/api/health").json()
+        assert health["providerConfigured"] is True
+        assert health["masPlanningAvailable"] is False
+
+        fake_runtime(monkeypatch)
+        assert client.get("/api/health").json()["masPlanningAvailable"] is True
+
+        app.state.settings = app.state.settings.model_copy(update={"demo_mode": True})
+        assert client.get("/api/health").json()["masPlanningAvailable"] is False
+
+
 def test_confirmed_files_and_warnings_reach_native_thpt_requests(tmp_path, monkeypatch):
     captured, result = fake_runtime(monkeypatch)
     app, providers = fixture_app(tmp_path)
