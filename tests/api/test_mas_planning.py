@@ -90,6 +90,59 @@ def upload(client, filename, kind, data):
     return response.json()["id"]
 
 
+@pytest.mark.skipif(
+    sys.implementation.name != "cpython" or sys.version_info[:2] != (3, 11),
+    reason="The bundled MAS runtime targets CPython 3.11",
+)
+def test_real_mas_runtime_reaches_exam_package_through_api(tmp_path):
+    from scripts.smoke_mas import MATRIX, fixture_complete
+
+    app, providers = fixture_app(tmp_path)
+    composer = providers["composer"]
+    generate = composer.complete
+    recipes = []
+
+    async def complete(prompt):
+        if not prompt.user.startswith("<<<DỮ LIỆU: exam_plan_data"):
+            return await generate(prompt)
+        envelope = json.loads(prompt.user.splitlines()[1])
+        if "resolution_schema" in envelope:
+            recipe = "PLAN_INPUT_RESOLUTION"
+        elif "parts" in envelope:
+            recipe = "PLAN_SYNTHESIS"
+        else:
+            recipe = "PLAN_PART_CONTENT"
+        recipes.append(recipe)
+        result = await fixture_complete(SimpleNamespace(recipe=recipe, user=prompt.user))
+        return Completion(text=result, model="offline-mas-fixture")
+
+    composer.complete = complete
+    with TestClient(app) as client:
+        matrix = upload(client, "ma-tran.csv", "matrix", MATRIX.encode("utf-8"))
+        job = start(
+            client,
+            uploadedFiles=[matrix],
+            inputSpec={"topics": ["Đạo hàm"], "requirements": ["Chỉ dùng kiến thức đạo hàm."]},
+        )
+        status = wait(client, job, timeout=60)
+        assert status["status"] == "completed", status
+        response = client.get(f"/api/exams/{job}")
+        assert response.status_code == 200, response.text
+        package = response.json()
+        assert package["masPlan"]["state"] == "ready"
+        assert package["masPlan"]["revision"] == status["masPlan"]["revision"]
+        assert len(package["questions"]) == 22
+
+    assert recipes[0] == "PLAN_INPUT_RESOLUTION"
+    assert "PLAN_SYNTHESIS" in recipes
+    assert composer.calls and providers["solver"].calls
+    assert all(
+        call["mas_context"]["plan_revision"] == package["masPlan"]["revision"]
+        for call in composer.calls
+    )
+    assert all("mas_context" not in call for call in providers["solver"].calls)
+
+
 def test_health_advertises_mas_only_when_the_runtime_can_load(tmp_path, monkeypatch):
     app, _ = fixture_app(tmp_path)
     app.state.settings = app.state.settings.model_copy(update={"provider": "chat_completions"})
