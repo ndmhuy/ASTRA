@@ -59,6 +59,13 @@ def _mas_revision(result):
     return plan.get("plan_revision") if isinstance(plan, dict) else None
 
 
+def public_mas_plan(job):
+    receipt = job.get("masPlan")
+    if receipt:
+        return {"masPlan": {key: receipt.get(key) for key in ("state", "revision", "gaps")}}
+    return {}
+
+
 class ExecutionLost(asyncio.CancelledError):
     pass
 
@@ -81,11 +88,7 @@ class GenerationState:
             and job.get("checkpointVersion") == POLICY["checkpointVersion"]
             and (job.get("error") or {}).get("code") != "checkpoint_incompatible"
             and _mas_input_error(job) is None,
-            **(
-                {"masPlan": {key: job["masPlan"].get(key) for key in ("state", "revision", "gaps")}}
-                if job.get("masPlan")
-                else {}
-            ),
+            **public_mas_plan(job),
             "retry": job.get("retry"),
             "retryNotBefore": job.get("retryNotBefore", 0),
         }

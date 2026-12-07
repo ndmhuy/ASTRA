@@ -117,6 +117,33 @@ test('terminal provider errors stop the subscription and remain in their origina
   store.dispose();
 });
 
+test('a blocked MAS plan retains its final reason and gap details', async () => {
+  let progressCallback;
+  const store = new ExamSessions({
+    async startGeneration() { return { jobId: 'mas-job' }; },
+    onProgress(_id, callback) { progressCallback = callback; return () => {}; },
+  });
+  const id = store.create('template');
+  await store.generate(id, params);
+  const gap = {
+    code: 'reference_unassigned',
+    message: 'Cần chỉ rõ phạm vi của nguồn tổng hợp.',
+    address: { part_id: 'P2', idx: 1, sub: 'b' },
+  };
+  progressCallback({
+    status: 'failed', stage: 1, percent: 5, resumeAvailable: false,
+    error: { code: 'mas_plan_blocked', message: 'Kế hoạch cần bổ sung.' },
+    masPlan: { state: 'blocked', revision: null, gaps: [gap] },
+  });
+  const session = store.getSnapshot().find(item => item.id === id);
+  assert.equal(session.status, 'error');
+  assert.equal(session.errorCode, 'mas_plan_blocked');
+  assert.equal(session.progress.resumeAvailable, false);
+  assert.deepEqual(session.progress.masPlan.gaps, [gap]);
+  store.dispose();
+});
+
+
 test('resolveApiUrl preserves query strings and avoids duplicate /api prefix', () => {
   const path = '/api/exams/job-1/preview.pdf?revision=2&contentHash=abc123';
   assert.equal(resolveApiUrl(path, '/api'), path);

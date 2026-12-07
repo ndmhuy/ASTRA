@@ -136,6 +136,7 @@ export interface ExamPackage {
   visualWarnings?: VisualWarning[];
   warnings?: { code: string; message: string; questionId?: string }[];
   gaps?: { code: string; message: string }[];
+  masPlan?: MasPlanStatus;
   provenance?: Record<string, unknown>;
 }
 
@@ -207,6 +208,12 @@ export interface GenerationThinkingStep {
   timestamp?: string;
 }
 
+export interface MasPlanStatus {
+  state: 'ready' | 'blocked' | 'rejected';
+  revision: string | null;
+  gaps: unknown[];
+}
+
 export interface GenerationProgress {
   stage: number; stageName: string; percent: number; estimatedSecondsLeft: number;
   completedItems: number; totalItems: number; statusMessage: string;
@@ -217,6 +224,7 @@ export interface GenerationProgress {
   checkpointVersion?: number;
   completedOperations?: number;
   resumeAvailable?: boolean;
+  masPlan?: MasPlanStatus;
   connectionLost?: boolean;
   retryNotBefore?: number;
   retry?: { attempt: number; maxAttempts: number; category: string; phase: string; retryAt?: number } | null;
