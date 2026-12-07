@@ -2299,39 +2299,42 @@ class JobManager:
             for source, target in (("stem", "stem"), ("explanation", "solution")):
                 if source in value:
                     raw[target] = value[source]
-            if _is_vact(job):
+            question_type = vact_models.Question if _is_vact(job) else Question
+            if question_type is vact_models.Question or raw["id"].startswith("P1-"):
                 raw.update(
                     choices=value.get("choices", raw["choices"]),
                     answer=value.get("key", raw["answer"]),
                 )
-                job["rawQuestions"][question_id - 1] = vact_models.Question.model_validate(
-                    raw
-                ).model_dump()
+            elif raw["id"].startswith("P2-"):
+                raw["statements"] = value.get("statements", raw["statements"])
             else:
-                if raw["id"].startswith("P1-"):
-                    raw.update(
-                        choices=value.get("choices", raw["choices"]),
-                        answer=value.get("key", raw["answer"]),
-                    )
-                elif raw["id"].startswith("P2-"):
-                    raw["statements"] = value.get("statements", raw["statements"])
-                else:
-                    raw["answer"] = value.get("key", raw["answer"])
-                updated_short_answer = raw["id"].startswith("P3-") and any(
-                    raw[key] != original[key] for key in ("stem", "answer")
-                )
-                updated = Question.model_validate(raw)
-                if updated_short_answer:
-                    try:
-                        validate_short_answer_precision(updated.stem, updated.answer)
-                    except ValueError as exc:
-                        raise UiError(
-                            "invalid_short_answer_precision",
-                            "Ghi rõ hàng làm tròn hoặc yêu cầu kết quả chính xác, "
-                            "rồi kiểm tra đáp án phù hợp với yêu cầu đó.",
-                            422,
-                        ) from exc
-                job["rawQuestions"][question_id - 1] = updated.model_dump()
+                raw["answer"] = value.get("key", raw["answer"])
+            try:
+                updated_question = question_type.model_validate(raw)
+            except NativeValidationError as exc:
+                raise UiError(
+                    "invalid_question_edit",
+                    "Câu hỏi sau khi sửa chưa đúng cấu trúc của mẫu đề.",
+                    422,
+                    details={
+                        "fields": exc.errors(
+                            include_url=False, include_context=False, include_input=False
+                        )
+                    },
+                ) from exc
+            if raw["id"].startswith("P3-") and any(
+                raw[key] != original[key] for key in ("stem", "answer")
+            ):
+                try:
+                    validate_short_answer_precision(updated_question.stem, updated_question.answer)
+                except ValueError as exc:
+                    raise UiError(
+                        "invalid_short_answer_precision",
+                        "Ghi rõ hàng làm tròn hoặc yêu cầu kết quả chính xác, "
+                        "rồi kiểm tra đáp án phù hợp với yêu cầu đó.",
+                        422,
+                    ) from exc
+            job["rawQuestions"][question_id - 1] = updated_question.model_dump()
             job.update(revision=job["revision"] + 1, approval=None)
             job["manualEdits"] = list(set(job["manualEdits"]) | {raw["id"]})
             job.setdefault("questionApprovals", {}).pop(raw["id"], None)

@@ -570,6 +570,16 @@ def test_retrieval_agents_teacher_approval_export_edit_and_reconnect(tmp_path):
         student = client.get(export_url)
         assert student.status_code == 200 and "Cộng trực tiếp" not in student.text
         assert student.text.count(r"\textbf{Câu ") == 22
+        invalid_edit = client.put(
+            f"/api/exams/{job}/questions/1",
+            json={"revision": package["revision"], "question": {"choices": {"A": "Một lựa chọn"}}},
+        )
+        assert invalid_edit.status_code == 422
+        assert invalid_edit.json()["error"]["code"] == "invalid_question_edit"
+        unchanged = client.get(f"/api/exams/{job}").json()
+        assert unchanged["revision"] == package["revision"]
+        assert unchanged["approved"] is True
+
         revised = client.put(
             f"/api/exams/{job}/questions/1",
             json={
