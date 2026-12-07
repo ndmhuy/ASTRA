@@ -3,6 +3,7 @@
 from exam_baseline.core.contracts import ProviderError
 from exam_baseline.thpt.agents import QuestionRepairAgent, SectionSolverAgent
 from exam_baseline.thpt.duplicates import validate_unique_questions
+from exam_baseline.thpt.mas_context import context_for_slots
 from exam_baseline.thpt.models import Illustrations, QuestionRepair, RepairReport, Solutions
 from exam_baseline.thpt.rendering import student_view
 from exam_baseline.thpt.runtime import ContractError
@@ -85,6 +86,7 @@ async def repair_flagged(engine, call, request, questions, drawings, solutions, 
         previous = [originals[qid].model_dump() for qid in ids]
         data = agent.data(request, part, "", None)
         data["slots"] = [slot for slot in data["slots"] if slot["id"] in ids]
+        data.update(context_for_slots(request.mas_context, ids))
         data["reference_material"] = [
             text
             for text in request.reference_material
