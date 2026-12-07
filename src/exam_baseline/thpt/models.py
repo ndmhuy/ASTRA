@@ -3,7 +3,14 @@
 import re
 from typing import ClassVar, Literal
 
-from pydantic import Field, ValidationInfo, field_validator, model_validator
+from pydantic import (
+    Field,
+    JsonValue,
+    ValidationInfo,
+    field_validator,
+    model_serializer,
+    model_validator,
+)
 
 from exam_baseline.core.models import Identifier, Model, Text
 from exam_baseline.core.numerics import LIMITS, Calculation, verify_final
@@ -50,6 +57,25 @@ class Request(Model):
     reference_material: list[Text] = Field(default_factory=list, max_length=20)
     requirements: list[Text] = Field(default_factory=list, max_length=30)
     rag_evidence: dict[str, RagPassage] = Field(default_factory=dict)
+    mas_context: dict[str, JsonValue] | None = None
+
+    @field_validator("mas_context")
+    @classmethod
+    def bounded_mas_context(cls, value):
+        if value is not None:
+            from exam_baseline.thpt.mas_context import validate_context_size
+
+            if not isinstance(value.get("cells"), dict):
+                raise ValueError("MAS context requires cells keyed by slot ID")
+            validate_context_size(value)
+        return value
+
+    @model_serializer(mode="wrap")
+    def serialize_request(self, handler):
+        result = handler(self)
+        if self.mas_context is None:
+            result.pop("mas_context", None)
+        return result
 
     @model_validator(mode="after")
     def valid_matrix(self):
