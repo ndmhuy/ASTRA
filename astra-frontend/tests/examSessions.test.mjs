@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ExamSessions } from '../src/state/examSessions.ts';
-import { MockExamService } from '../src/services/examService.ts';
+import { ApiExamService, MockExamService } from '../src/services/examService.ts';
 
 const params = (subject = 'Vật Lý') => ({ subject, grade: 12, examType: 'THPT_STANDARD', durationMinutes: 50, itemCount: 40, prompt: 'Đề ôn tập', uploadedFiles: [] });
 const flush = () => new Promise(resolve => setImmediate(resolve));
@@ -15,6 +15,22 @@ function fakeService() {
     async getExamPackage(id) { return jobs.get(id); },
   };
 }
+
+test('generation sends MAS as a query option and preserves the workspace and idempotency key', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ jobId: 'job-1' }));
+  const service = new ApiExamService('/api');
+  await service.startGeneration({ ...params(), prepareWithMas: true, clientRequestId: 'mas-1' }, 'workspace-1');
+  await service.startGeneration(params());
+
+  const [url, options] = fetch.mock.calls[0].arguments;
+  const request = new URL(url, 'http://localhost');
+  assert.equal(request.pathname, '/api/exams/generate');
+  assert.equal(request.searchParams.get('workspace_id'), 'workspace-1');
+  assert.equal(request.searchParams.get('prepare_with_mas'), 'true');
+  assert.equal(options.headers['Idempotency-Key'], 'mas-1');
+  assert.deepEqual(JSON.parse(options.body), params());
+  assert.equal(fetch.mock.calls[1].arguments[0], '/api/exams/generate');
+});
 
 test('browser import keeps the original data and leaves failed entries available locally', async t => {
   const id = crypto.randomUUID();

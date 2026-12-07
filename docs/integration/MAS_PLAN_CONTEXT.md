@@ -27,6 +27,10 @@ bốn ý riêng. Math RAG tiếp tục kiểm tra phạm vi và bằng chứng c
 
 ## Hợp đồng với chatbot và UI
 
+Trong hộp thoại tạo đề theo mẫu, chọn mẫu THPT và bật **Lập kế hoạch bằng MAS
+trước khi tạo đề**. Tùy chọn hiện khi máy chủ đã kết nối AI thật. Nếu tệp ma
+trận là PDF, bỏ chọn MAS để tiếp tục với luồng chuẩn.
+
 - Gửi yêu cầu đã xác nhận qua `POST /api/exams/generate?prepare_with_mas=true`.
   Giữ generation body, `Idempotency-Key`, workspace và các ID `uploadedFiles`.
   Backend lưu loại của từng tệp đính kèm khi xếp hàng, ưu tiên vai trò trong

@@ -2,6 +2,7 @@ import type { GenerationThinkingStep } from '../types/exam';
 
 const ROLE_LABELS: Record<string, string> = {
   rag: 'Phân tích & Tài liệu',
+  planning: 'Lập kế hoạch MAS',
   composer: 'Soạn đề',
   illustrator: 'Minh họa',
   solver: 'Giải độc lập',
