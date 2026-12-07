@@ -66,7 +66,9 @@ from exam_baseline.ui.adjacent_workflow import (
 from exam_baseline.ui.contracts import (
     AdjacentGenerateRequest,
     ExamGenerateRequest,
+    ExamInputSpec,
     GenerateRequest,
+    InputDocumentRef,
     QuestionApprovalRequest,
     SubjectGenerateRequest,
 )
@@ -603,8 +605,6 @@ def resolve_request(
             else ({"topics": merged_topics} if merged_topics else None)
         )
         if isinstance(effective_spec, dict):
-            from exam_baseline.ui.contracts import ExamInputSpec
-
             effective_spec = ExamInputSpec(topics=merged_topics)
         return (
             subject_request(
@@ -858,6 +858,26 @@ class JobManager:
         request, matrix, _ = self.resolve_with_warnings(payload)
         return request, matrix
 
+    def _resolve_mas_intake(self, payload: GenerateRequest | SubjectGenerateRequest):
+        from exam_baseline.ui.input_documents import load_documents
+
+        spec = payload.inputSpec or ExamInputSpec()
+        documents = load_documents(
+            self.root,
+            payload.uploadedFiles,
+            kind_overrides={doc.id: doc.kind for doc in spec.documents},
+        )
+        spec = spec.model_copy(
+            update={
+                "documents": [
+                    InputDocumentRef(id=doc.info.id, kind=doc.info.kind) for doc in documents
+                ]
+            }
+        )
+        frozen_payload = payload.model_copy(update={"inputSpec": spec})
+        roles = {doc.id: doc.kind for doc in spec.documents}
+        return roles, self.resolve_with_warnings(frozen_payload, prepare_with_mas=True)
+
     async def start(
         self,
         payload: ExamGenerateRequest,
@@ -867,6 +887,7 @@ class JobManager:
         prepare_with_mas: bool = False,
     ):
         confirmed = payload.model_dump()
+        mas_fields = {}
         if prepare_with_mas:
             if not isinstance(payload, (GenerateRequest, SubjectGenerateRequest)):
                 raise UiError("mas_unsupported_format", "Lập kế hoạch MAS hỗ trợ mẫu THPT.", 422)
@@ -879,12 +900,10 @@ class JobManager:
                     422,
                 )
             confirmed["prepareWithMas"] = True
-            # Preserve the confirmed attachments; resolve the fixed frame before MAS.
-            request, matrix, input_warnings = await asyncio.to_thread(
-                self.resolve_with_warnings,
-                payload,
-                prepare_with_mas=True,
+            roles, (request, matrix, input_warnings) = await asyncio.to_thread(
+                self._resolve_mas_intake, payload
             )
+            mas_fields["masDocumentRoles"] = roles
         else:
             request, matrix, input_warnings = await asyncio.to_thread(
                 self.resolve_with_warnings, payload
@@ -894,6 +913,7 @@ class JobManager:
             fingerprint(confirmed),
             workspace_id,
             request=confirmed,
+            **mas_fields,
             nativeRequest=request.model_dump(),
             matrix=matrix,
             inputWarnings=input_warnings,
@@ -1062,7 +1082,9 @@ class JobManager:
                 provider = GenerationProvider(
                     providers["composer"], lambda: self._active_generation(job_id)
                 )
-                result = await prepare_thpt_plan(self.root, job["request"], provider)
+                result = await prepare_thpt_plan(
+                    self.root, job["request"], provider, document_roles=job.get("masDocumentRoles")
+                )
             native_type = SubjectRequest if _subject_id(job) else Request
             updates = {}
             error = None
@@ -1949,6 +1971,7 @@ class JobManager:
                 )
             fork = self._version_job(original, snapshot, 1)
             fork.pop("masPlan", None)
+            fork.pop("masDocumentRoles", None)
             fork.update(
                 jobId=str(uuid4()),
                 workspaceId=destination_id,
