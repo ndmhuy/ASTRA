@@ -1315,6 +1315,14 @@ class SectionSolverAgent(SolverAgent):
                                 "conclusion": None,
                             }
                         )
+                if all(statement["conclusion"] is not None for statement in stmts):
+                    # Checked statements cannot resolve a contradictory Solver summary.
+                    from exam_baseline.thpt.p2_recovery import unknown
+
+                    stmts = [
+                        unknown(label, "Tóm tắt Solver không khớp hợp đồng.").model_dump()
+                        for label in "abcd"
+                    ]
                 recovered_entries.append(
                     P2Solution.model_validate(
                         {
