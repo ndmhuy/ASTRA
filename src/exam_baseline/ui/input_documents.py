@@ -249,9 +249,15 @@ def save_document(root: Path, filename: str, kind: DocumentKind, content: bytes)
     )
     directory = root / "input-documents"
     directory.mkdir(parents=True, exist_ok=True)
-    (directory / f"{info.id}.json").write_text(
-        StoredDocument(info=info, text=text).model_dump_json(), encoding="utf-8"
-    )
+    original = directory / f"{info.id}.bin"
+    original.write_bytes(content)
+    try:
+        (directory / f"{info.id}.json").write_text(
+            StoredDocument(info=info, text=text).model_dump_json(), encoding="utf-8"
+        )
+    except OSError:
+        original.unlink(missing_ok=True)
+        raise
     return info.model_dump()
 
 
@@ -314,6 +320,22 @@ def load_documents(
             )
         documents.append(document)
     return documents
+
+
+def original_document(root: Path, document: StoredDocument) -> bytes:
+    original = root / "input-documents" / f"{document.info.id}.bin"
+    try:
+        with original.open("rb") as source:
+            content = source.read(document.info.size + 1)
+    except FileNotFoundError:
+        raise UiError(
+            "mas_document_original_missing",
+            "Tài liệu này được tải lên từ bản cũ. Hãy đính kèm lại tệp gốc để lập kế hoạch.",
+            422,
+        ) from None
+    if len(content) != document.info.size or sha256(content).hexdigest() != document.info.sha256:
+        raise UiError("invalid_document", "Tệp gốc đã thay đổi. Hãy đính kèm lại tài liệu.", 422)
+    return content
 
 
 def _wrap_untrusted(

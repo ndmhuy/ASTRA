@@ -3,13 +3,54 @@
 import asyncio
 import json
 import time
+from contextlib import closing
 
-from exam_baseline.core.checkpoints import GenerationPaused, atomic_json, digest
+from exam_baseline.core.checkpoints import CheckpointError, GenerationPaused, atomic_json, digest
 from exam_baseline.core.recovery import POLICY
 from exam_baseline.ui.errors import UiError
 
 ACTIVE = frozenset({"queued", "running", "pausing", "resuming", "retrying"})
 RESTING = frozenset({"paused", "interrupted", "cancelled", "failed"})
+
+
+_MAS_INPUT_ERRORS = {
+    "duplicate_document",
+    "document_not_found",
+    "invalid_document",
+    "mas_matrix_conflict",
+    "mas_matrix_format",
+    "mas_document_original_missing",
+    "mas_plan_blocked",
+    "mas_plan_incompatible",
+    "mas_context_limit",
+    "mas_instruction_limit",
+    "mas_file_count_limit",
+    "mas_file_bytes_limit",
+    "mas_total_bytes_limit",
+    "mas_plan_bytes_limit",
+}
+
+
+def _mas_input_error(job):
+    error = job.get("error") or {}
+    if job.get("request", {}).get("prepareWithMas") and error.get("code") in _MAS_INPUT_ERRORS:
+        return error
+    return None
+
+
+def _mas_native_hash(job):
+    # Math binds independently validated RAG evidence after the plan is committed.
+    return digest(
+        (
+            {key: value for key, value in job["nativeRequest"].items() if key != "rag_evidence"},
+            job["matrix"],
+        )
+    )
+
+
+def _mas_revision(result):
+    plan = result.get("plan") if isinstance(result, dict) else None
+    return plan.get("plan_revision") if isinstance(plan, dict) else None
 
 
 class ExecutionLost(asyncio.CancelledError):
@@ -32,7 +73,13 @@ class GenerationState:
             "completedOperations": job.get("completedOperations", len(job.get("checkpoints", {}))),
             "resumeAvailable": job["status"] in RESTING
             and job.get("checkpointVersion") == POLICY["checkpointVersion"]
-            and (job.get("error") or {}).get("code") != "checkpoint_incompatible",
+            and (job.get("error") or {}).get("code") != "checkpoint_incompatible"
+            and _mas_input_error(job) is None,
+            **(
+                {"masPlan": {key: job["masPlan"].get(key) for key in ("state", "revision", "gaps")}}
+                if job.get("masPlan")
+                else {}
+            ),
             "retry": job.get("retry"),
             "retryNotBefore": job.get("retryNotBefore", 0),
         }
@@ -114,6 +161,65 @@ class GenerationState:
             self._put(db, data)
             return True
 
+    def read_mas_receipt(self, job):
+        with closing(self.store.connect()) as db:
+            row = db.execute(
+                "SELECT result FROM mas_results WHERE job_id=?", (job["jobId"],)
+            ).fetchone()
+        receipt = job.get("masPlan")
+        if receipt is None and row is None:
+            if job["nativeRequest"].get("mas_context") is None:
+                return None
+            raise CheckpointError("The MAS context has no stored result")
+        try:
+            result = json.loads(row[0])
+            state, error = receipt["state"], receipt["error"]
+            ready = (
+                state == "ready"
+                and error is None
+                and isinstance(result, dict)
+                and result.get("state") == "ready"
+                and job["nativeRequest"]["mas_context"]["plan_revision"] == receipt["revision"]
+            )
+            rejected = state in {"blocked", "rejected"} and isinstance(error, dict)
+            if (
+                (ready or rejected)
+                and receipt["jobId"] == job["jobId"]
+                and receipt["requestHash"] == digest(job["request"])
+                and receipt["nativeHash"] == _mas_native_hash(job)
+                and receipt["resultHash"] == digest(result)
+                and receipt["revision"] == _mas_revision(result)
+            ):
+                return receipt
+        except (KeyError, TypeError, ValueError):
+            pass
+        raise CheckpointError("The stored MAS result does not match this job or revision")
+
+    def commit_mas_result(self, job_id, version, owner, result, updates, gaps, error):
+        with closing(self.store.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            current = self._get(db, job_id)
+            self._owned(current, version, owner)
+            current.update(updates)
+            current["masPlan"] = {
+                "jobId": job_id,
+                "requestHash": digest(current["request"]),
+                "nativeHash": _mas_native_hash(current),
+                "resultHash": digest(result),
+                "revision": _mas_revision(result),
+                "state": "ready"
+                if error is None
+                else ("blocked" if error.code == "mas_plan_blocked" else "rejected"),
+                "gaps": gaps,
+                "error": error.payload() if error else None,
+            }
+            db.execute(
+                "INSERT INTO mas_results (job_id, result) VALUES (?, ?)",
+                (job_id, json.dumps(result, ensure_ascii=False)),
+            )
+            self._put(db, current)
+            return current
+
     def control(self, job_id, version, operation):
         with self.store.connect() as db:
             db.execute("BEGIN IMMEDIATE")
@@ -164,6 +270,8 @@ class GenerationState:
             elif operation in {"resume", "retry"}:
                 if job["status"] not in RESTING:
                     return job, False
+                if error := _mas_input_error(job):
+                    raise UiError(error["code"], error["message"], 422, error.get("details"))
                 original_hash = db.execute(
                     "SELECT request_hash FROM jobs WHERE id=?", (job_id,)
                 ).fetchone()[0]
