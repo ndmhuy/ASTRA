@@ -68,7 +68,7 @@ export interface QuestionRegeneration {
 
 export interface IExamService {
   questionRegeneration?: {
-    start(jobId: string, changeId: string, question: QuestionItem, instruction: string, workspaceId?: string): Promise<QuestionRegeneration>;
+    start(jobId: string, changeId: string, question: QuestionItem, instruction: string, workspaceId?: string, preserveAnswer?: boolean): Promise<QuestionRegeneration>;
     status(jobId: string, changeId: string): Promise<QuestionRegeneration>;
     stop(jobId: string, changeId: string): Promise<QuestionRegeneration>;
   };
@@ -721,13 +721,14 @@ export async function evaluateExamFormat(params: ExamRequestParams): Promise<str
 
 export class ApiExamService implements IExamService {
   readonly questionRegeneration: NonNullable<IExamService['questionRegeneration']> = {
-    start: (job, changeId, question, instruction, workspaceId) => {
+    start: (job, changeId, question, instruction, workspaceId, preserveAnswer) => {
       const query = new URLSearchParams({ background: 'true' });
       if (workspaceId) query.set('workspace_id', workspaceId);
       return requestJson(`${this.baseUrl}/exams/${job}/questions/${question.id}/regenerate?${query}`, {
         method: 'POST', headers: { 'Content-Type': 'application/json', 'Idempotency-Key': changeId },
-        body: JSON.stringify({ instruction: instruction || 'Sửa câu hỏi và kiểm tra lại lời giải.',
-          revision: question.examRevision, stableId: question.stableId }),
+        body: JSON.stringify({ instruction: instruction?.trim() || 'Sửa câu hỏi và kiểm tra lại lời giải.',
+          revision: question.examRevision, stableId: question.stableId,
+          ...(preserveAnswer ? { preserveAnswer: true } : {}) }),
       });
     },
     status: (job, id) => requestJson(`${this.baseUrl}/exams/${job}/regenerations/${id}`),
@@ -854,7 +855,7 @@ export class ApiExamService implements IExamService {
     const targetRevision = revision ?? (await this.getExamPackage(jobId)).revision;
     const query = workspaceId ? `?workspace_id=${encodeURIComponent(workspaceId)}` : '';
     const updated = await this.changeQuestion(`exams/${jobId}/questions/${questionId}/regenerate${query}`, 'POST', {
-      instruction: instruction || 'Sửa câu hỏi và kiểm tra lại lời giải.', revision: targetRevision, stableId,
+      instruction: instruction?.trim() || 'Sửa câu hỏi và kiểm tra lại lời giải.', revision: targetRevision, stableId,
     });
     return adaptStudentPaper(updated, this.baseUrl).questions.find(question => question.id === questionId)!;
   }

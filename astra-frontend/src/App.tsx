@@ -701,7 +701,7 @@ export const App: React.FC = () => {
     }
   };
 
-  const startQuestionRun = async (target: EditorTarget, instruction: string) => {
+  const startQuestionRun = async (target: EditorTarget, instruction: string, preserveAnswer = false) => {
     const api = examService.questionRegeneration;
     if (!api) { await editQuestion(target, 'regen', instruction); return; }
     const { sessionId, jobId, question, workspaceId } = target;
@@ -712,7 +712,7 @@ export const App: React.FC = () => {
     showQuestionRun(sessionId, { ...run });
     setEditor(current => current === target ? null : current);
     try {
-      await acceptQuestionReceipt(run, await api.start(jobId, run.id, question, instruction, workspaceId));
+      await acceptQuestionReceipt(run, await api.start(jobId, run.id, question, instruction, workspaceId, preserveAnswer));
       while (questionRuns.current.get(sessionId) === run) {
         await new Promise(resolve => window.setTimeout(resolve, 500));
         if (questionRuns.current.get(sessionId) !== run) break;
@@ -1927,7 +1927,8 @@ export const App: React.FC = () => {
           if (activeRef.current === editor.sessionId) setViewMode('review');
         } : undefined}
         onSave={async question => { await editQuestion(editor, 'save', question); }}
-        onRegenerate={async instruction => { await startQuestionRun(editor, instruction); }}
+        canPreserveAnswer={Boolean(examService.questionRegeneration)}
+        onRegenerate={async (instruction, preserveAnswer) => { await startQuestionRun(editor, instruction, preserveAnswer); }}
       />}
     </div>
   );

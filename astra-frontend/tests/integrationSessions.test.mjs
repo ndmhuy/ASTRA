@@ -144,6 +144,21 @@ test('a blocked MAS plan retains its final reason and gap details', async () => 
 });
 
 
+test('background question regeneration sends the answer lock as an explicit option', async t => {
+  const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json({ status: 'pending' }));
+  const service = new ApiExamService('/api');
+  await service.questionRegeneration.start(
+    'job-1', 'change-1', { id: 2, stableId: 'P1-2', examRevision: 3 }, '  Sửa cách diễn đạt  ', 'ws-1', true,
+  );
+  const [url, options] = fetch.mock.calls[0].arguments;
+  assert.equal(url, '/api/exams/job-1/questions/2/regenerate?background=true&workspace_id=ws-1');
+  assert.equal(options.headers['Idempotency-Key'], 'change-1');
+  assert.deepEqual(JSON.parse(options.body), {
+    instruction: 'Sửa cách diễn đạt', revision: 3, stableId: 'P1-2', preserveAnswer: true,
+  });
+});
+
+
 test('resolveApiUrl preserves query strings and avoids duplicate /api prefix', () => {
   const path = '/api/exams/job-1/preview.pdf?revision=2&contentHash=abc123';
   assert.equal(resolveApiUrl(path, '/api'), path);
