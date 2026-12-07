@@ -38,6 +38,12 @@ def _mas_input_error(job):
     return None
 
 
+def _mas_request_hash(job):
+    if "masDocumentRoles" in job:
+        return digest((job["request"], job["masDocumentRoles"]))
+    return digest(job["request"])
+
+
 def _mas_native_hash(job):
     # Math binds independently validated RAG evidence after the plan is committed.
     return digest(
@@ -185,7 +191,7 @@ class GenerationState:
             if (
                 (ready or rejected)
                 and receipt["jobId"] == job["jobId"]
-                and receipt["requestHash"] == digest(job["request"])
+                and receipt["requestHash"] == _mas_request_hash(job)
                 and receipt["nativeHash"] == _mas_native_hash(job)
                 and receipt["resultHash"] == digest(result)
                 and receipt["revision"] == _mas_revision(result)
@@ -203,7 +209,7 @@ class GenerationState:
             current.update(updates)
             current["masPlan"] = {
                 "jobId": job_id,
-                "requestHash": digest(current["request"]),
+                "requestHash": _mas_request_hash(current),
                 "nativeHash": _mas_native_hash(current),
                 "resultHash": digest(result),
                 "revision": _mas_revision(result),

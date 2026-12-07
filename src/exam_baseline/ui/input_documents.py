@@ -16,6 +16,7 @@ from docx.table import Table
 from pydantic import Field, ValidationError
 from pypdf import PdfReader
 
+from exam_baseline.core.checkpoints import atomic_json
 from exam_baseline.core.models import Model
 from exam_baseline.ui.errors import UiError
 
@@ -281,7 +282,7 @@ def update_document_kind(root: Path, document_id: str, kind: DocumentKind) -> di
         ) from None
     updated_info = document.info.model_copy(update={"kind": kind})
     updated = StoredDocument(info=updated_info, text=document.text)
-    path.write_text(updated.model_dump_json(), encoding="utf-8")
+    atomic_json(path, updated.model_dump(mode="json"))
     return updated_info.model_dump()
 
 

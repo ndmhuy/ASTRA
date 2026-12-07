@@ -6,7 +6,7 @@ from pathlib import Path
 from exam_baseline.core.checkpoints import GenerationPaused
 from exam_baseline.core.contracts import CompletionRequest, ImageInput, LLMProvider, ProviderError
 from exam_baseline.ui.errors import UiError
-from exam_baseline.ui.input_documents import load_documents, original_document
+from exam_baseline.ui.input_documents import DocumentKind, load_documents, original_document
 
 
 def _confirmed_instruction(prompt: str, spec: dict) -> str:
@@ -20,7 +20,13 @@ def _confirmed_instruction(prompt: str, spec: dict) -> str:
     return "\n".join(lines)
 
 
-async def prepare_thpt_plan(root: Path, payload: dict, provider: LLMProvider) -> dict:
+async def prepare_thpt_plan(
+    root: Path,
+    payload: dict,
+    provider: LLMProvider,
+    *,
+    document_roles: dict[str, DocumentKind] | None = None,
+) -> dict:
     try:
         from astra_mas import MasError, MasFile, MasInput, prepare_plan
     except ImportError as error:
@@ -32,9 +38,12 @@ async def prepare_thpt_plan(root: Path, payload: dict, provider: LLMProvider) ->
 
     # Parsing and reading attachments stay off the app's chat event loop.
     spec = payload.get("inputSpec") or {}
-    kind_overrides = {document["id"]: document["kind"] for document in spec.get("documents", [])}
+    if document_roles is None:
+        document_roles = {
+            document["id"]: document["kind"] for document in spec.get("documents", [])
+        }
     documents = await asyncio.to_thread(
-        load_documents, root, payload["uploadedFiles"], kind_overrides=kind_overrides
+        load_documents, root, payload["uploadedFiles"], kind_overrides=document_roles
     )
     matrices = [item for item in documents if item.info.kind == "matrix"]
     if len(matrices) > 1:
