@@ -570,6 +570,16 @@ def test_retrieval_agents_teacher_approval_export_edit_and_reconnect(tmp_path):
         student = client.get(export_url)
         assert student.status_code == 200 and "Cộng trực tiếp" not in student.text
         assert student.text.count(r"\textbf{Câu ") == 22
+        invalid_edit = client.put(
+            f"/api/exams/{job}/questions/1",
+            json={"revision": package["revision"], "question": {"choices": {"A": "Một lựa chọn"}}},
+        )
+        assert invalid_edit.status_code == 422
+        assert invalid_edit.json()["error"]["code"] == "invalid_question_edit"
+        unchanged = client.get(f"/api/exams/{job}").json()
+        assert unchanged["revision"] == package["revision"]
+        assert unchanged["approved"] is True
+
         revised = client.put(
             f"/api/exams/{job}/questions/1",
             json={
@@ -791,6 +801,10 @@ def test_targeted_regeneration_keeps_ids_invalidates_approval_and_has_no_second_
             return await original_complete(prompt)
         composer.calls.append(data)
         question = {**data["question"], "stem": "Tính $2+2$ (tạo lại)."}
+        if data["teacher_instruction"].startswith("Đổi đáp án"):
+            question["answer"] = "B"
+        if question["id"].startswith("P3-"):
+            question.update(answer="1,25", calculation=None)
         return Completion(text=json.dumps(question, ensure_ascii=False), model=composer.model)
 
     composer.complete = complete
@@ -809,9 +823,56 @@ def test_targeted_regeneration_keeps_ids_invalidates_approval_and_has_no_second_
         ]
         previous = {s["question_id"]: s for s in raw["solutions"]["entries"]}
         app.state.ui_jobs.store.save(raw)
+        url = f"/api/exams/{job}/questions/1/regenerate"
+        blank = client.post(url, json={"revision": package["revision"], "instruction": "   "})
+        assert blank.status_code == 422
+
+        locked = client.post(
+            url,
+            json={
+                "revision": package["revision"],
+                "instruction": "  Đổi đáp án  ",
+                "preserveAnswer": True,
+            },
+        )
+        assert locked.status_code == 422
+        assert locked.json()["error"]["code"] == "answer_lock_changed"
+        assert composer.calls[-1]["teacher_instruction"].startswith("Đổi đáp án\n")
+
+        precision = client.post(
+            f"/api/exams/{job}/questions/17/regenerate",
+            json={"revision": package["revision"], "instruction": "Thay số liệu"},
+        )
+        assert precision.status_code == 422, precision.text
+        assert precision.json()["error"]["code"] == "invalid_repair"
+        assert "rounding place" in precision.json()["error"]["details"]["fields"][0]["message"]
+        assert app.state.ui_jobs.get(job)["revision"] == package["revision"]
+
+        solver = providers["solver"]
+        solve = solver.complete
+
+        async def disagree(prompt):
+            result = await solve(prompt)
+            payload = json.loads(result.text)
+            payload["entries"][0]["answer"] = "B"
+            return Completion(text=json.dumps(payload), model=solver.model)
+
+        solver.complete = disagree
+        unverified = client.post(
+            url, json={"revision": package["revision"], "preserveAnswer": True}
+        )
+        assert unverified.status_code == 422, unverified.text
+        assert unverified.json()["error"]["code"] == "answer_lock_unverified"
+        assert app.state.ui_jobs.get(job)["revision"] == package["revision"]
+        solver.complete = solve
+
         result = client.post(
-            f"/api/exams/{job}/questions/1/regenerate",
-            json={"revision": package["revision"], "instruction": "Tạo lại câu này"},
+            url,
+            json={
+                "revision": package["revision"],
+                "instruction": "Tạo lại câu này",
+                "preserveAnswer": True,
+            },
         )
         assert result.status_code == 200, result.text
         revised = result.json()
@@ -837,5 +898,5 @@ def test_targeted_regeneration_keeps_ids_invalidates_approval_and_has_no_second_
         assert app.state.ui_jobs.store.list_versions(job) == versions
         assert client.get(f"/api/exams/{job}").json() == revised
         assert len(providers["reviewer"].calls) == 1
-        assert len(providers["solver"].calls) == 6
+        assert len(providers["solver"].calls) == 7
         assert all("PRIVATE_BANK_KEY" not in json.dumps(call) for call in providers["solver"].calls)

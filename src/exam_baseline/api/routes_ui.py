@@ -325,7 +325,9 @@ async def regenerate(
         question_id,
         payload.revision,
         "regenerated",
-        payload.instruction,
+        {"instruction": payload.instruction, "preserveAnswer": True}
+        if payload.preserveAnswer
+        else payload.instruction,
         str(idempotency_key) if idempotency_key else None,
         workspace_id=str(workspace_id) if workspace_id else None,
         expected_stable_id=payload.stableId,

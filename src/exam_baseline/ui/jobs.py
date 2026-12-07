@@ -2068,7 +2068,9 @@ class JobManager:
                 "questionId": question_id,
                 "questionStableId": stable_id,
                 "kind": kind,
-                "request": value if kind == "regenerated" else "Sửa câu hỏi.",
+                "request": (value["instruction"] if isinstance(value, dict) else value)
+                if kind == "regenerated"
+                else "Sửa câu hỏi.",
                 "beforeRevision": revision,
                 "startedAt": now(),
                 "status": "pending",
@@ -2297,39 +2299,42 @@ class JobManager:
             for source, target in (("stem", "stem"), ("explanation", "solution")):
                 if source in value:
                     raw[target] = value[source]
-            if _is_vact(job):
+            question_type = vact_models.Question if _is_vact(job) else Question
+            if question_type is vact_models.Question or raw["id"].startswith("P1-"):
                 raw.update(
                     choices=value.get("choices", raw["choices"]),
                     answer=value.get("key", raw["answer"]),
                 )
-                job["rawQuestions"][question_id - 1] = vact_models.Question.model_validate(
-                    raw
-                ).model_dump()
+            elif raw["id"].startswith("P2-"):
+                raw["statements"] = value.get("statements", raw["statements"])
             else:
-                if raw["id"].startswith("P1-"):
-                    raw.update(
-                        choices=value.get("choices", raw["choices"]),
-                        answer=value.get("key", raw["answer"]),
-                    )
-                elif raw["id"].startswith("P2-"):
-                    raw["statements"] = value.get("statements", raw["statements"])
-                else:
-                    raw["answer"] = value.get("key", raw["answer"])
-                updated_short_answer = raw["id"].startswith("P3-") and any(
-                    raw[key] != original[key] for key in ("stem", "answer")
-                )
-                updated = Question.model_validate(raw)
-                if updated_short_answer:
-                    try:
-                        validate_short_answer_precision(updated.stem, updated.answer)
-                    except ValueError as exc:
-                        raise UiError(
-                            "invalid_short_answer_precision",
-                            "Ghi rõ hàng làm tròn hoặc yêu cầu kết quả chính xác, "
-                            "rồi kiểm tra đáp án phù hợp với yêu cầu đó.",
-                            422,
-                        ) from exc
-                job["rawQuestions"][question_id - 1] = updated.model_dump()
+                raw["answer"] = value.get("key", raw["answer"])
+            try:
+                updated_question = question_type.model_validate(raw)
+            except NativeValidationError as exc:
+                raise UiError(
+                    "invalid_question_edit",
+                    "Câu hỏi sau khi sửa chưa đúng cấu trúc của mẫu đề.",
+                    422,
+                    details={
+                        "fields": exc.errors(
+                            include_url=False, include_context=False, include_input=False
+                        )
+                    },
+                ) from exc
+            if raw["id"].startswith("P3-") and any(
+                raw[key] != original[key] for key in ("stem", "answer")
+            ):
+                try:
+                    validate_short_answer_precision(updated_question.stem, updated_question.answer)
+                except ValueError as exc:
+                    raise UiError(
+                        "invalid_short_answer_precision",
+                        "Ghi rõ hàng làm tròn hoặc yêu cầu kết quả chính xác, "
+                        "rồi kiểm tra đáp án phù hợp với yêu cầu đó.",
+                        422,
+                    ) from exc
+            job["rawQuestions"][question_id - 1] = updated_question.model_dump()
             job.update(revision=job["revision"] + 1, approval=None)
             job["manualEdits"] = list(set(job["manualEdits"]) | {raw["id"]})
             job.setdefault("questionApprovals", {}).pop(raw["id"], None)
@@ -2483,6 +2488,9 @@ class JobManager:
     async def regenerate(
         self, job_id, question_id, revision, instruction, *, change_id=None, promotion=None
     ):
+        preserve_answer = isinstance(instruction, dict) and instruction["preserveAnswer"]
+        if preserve_answer:
+            instruction = instruction["instruction"]
         self._check_question_change(job_id, change_id, "composer")
         job = self._completed(job_id)
         self._check_revision(job, revision)
@@ -2491,6 +2499,10 @@ class JobManager:
         index = question_id - 1
         solution = None
         if self.settings.demo_mode and self.providers is None:
+            if preserve_answer:
+                raise UiError(
+                    "answer_lock_unavailable", "Giữ nguyên đáp án cần Solver để kiểm tra.", 422
+                )
             if _is_vact(job):
                 raise UiError("verification_unavailable", "Tạo lại câu V-ACT cần kết nối AI.", 503)
             repaired = Question.model_validate(
@@ -2510,7 +2522,7 @@ class JobManager:
                         for role, provider in providers.items()
                     }
                     repaired, drawings, solution = await self._regenerate_question(
-                        job, index, instruction, guarded
+                        job, index, instruction, guarded, preserve_answer=preserve_answer
                     )
             except ContractError as exc:
                 raise UiError(
@@ -2557,7 +2569,9 @@ class JobManager:
             )
             return self.package(job_id)
 
-    async def _regenerate_question(self, job, index, instruction, providers):
+    async def _regenerate_question(
+        self, job, index, instruction, providers, *, preserve_answer=False
+    ):
         old = job["rawQuestions"][index]
         slot = job["nativeRequest"]["slots"][index]
         drawings = job["drawings"]["drawings"]
@@ -2632,9 +2646,21 @@ class JobManager:
                 ],
             )
 
+        if preserve_answer:
+            data["teacher_instruction"] += (
+                "\nKeep the existing answer key exactly as supplied, including each "
+                "true/false answer."
+            )
         repaired, _ = await composer.run(providers["composer"], data)
         if repaired.id != old["id"]:
             raise UiError("invalid_repair", "Mã câu được tạo lại chưa khớp với câu đã chọn.", 422)
+        new = repaired.model_dump()
+        if preserve_answer and (
+            new.get("answer") != old.get("answer")
+            or [item["answer"] for item in new.get("statements", [])]
+            != [item["answer"] for item in old.get("statements", [])]
+        ):
+            raise UiError("answer_lock_changed", "Câu tạo lại đã thay đổi đáp án cần giữ.", 422)
         if repaired.illustration_request != old.get("illustration_request") or (
             repaired.illustration_request and not current_drawing
         ):
@@ -2668,6 +2694,10 @@ class JobManager:
         if is_vact and passages and entry.status != "solved":
             raise UiError(
                 "invalid_repair", "Solver chưa giải được câu mới từ ngữ liệu chung hiện có.", 422
+            )
+        if preserve_answer and compare_answer(new, entry.model_dump())[0] != "matched":
+            raise UiError(
+                "answer_lock_unverified", "Solver chưa xác nhận đáp án cũ đúng với câu mới.", 422
             )
         return repaired, drawings, entry
 

@@ -10,14 +10,16 @@ interface Props {
   controlsRef?: React.Ref<QuestionEditorControls>;
   question: QuestionItem;
   onSave: (question: QuestionItem) => Promise<void>;
-  onRegenerate: (instruction: string) => Promise<void>;
+  onRegenerate: (instruction: string, preserveAnswer?: boolean) => Promise<void>;
+  canPreserveAnswer?: boolean;
   onVerify?: () => Promise<void>;
   onClose: () => void;
 }
 
-export const QuestionEditor: React.FC<Props> = ({ question, controlsRef, onSave, onRegenerate, onVerify, onClose }) => {
+export const QuestionEditor: React.FC<Props> = ({ question, controlsRef, onSave, onRegenerate, canPreserveAnswer, onVerify, onClose }) => {
   const [draft, setDraft] = useState(() => structuredClone(question));
   const [instruction, setInstruction] = useState('');
+  const [preserveAnswer, setPreserveAnswer] = useState(false);
   const [busyAction, setBusyAction] = useState<'save' | 'regen' | 'verify' | null>(null);
   const [error, setError] = useState('');
   const dialogRef = useRef<HTMLElement>(null);
@@ -238,11 +240,23 @@ export const QuestionEditor: React.FC<Props> = ({ question, controlsRef, onSave,
               <span className="editor-field-label">Yêu cầu tạo lại</span>
               <textarea
                 rows={2}
+                maxLength={4000}
                 placeholder="Ví dụ: Đổi số liệu mới, giữ nguyên dạng toán..."
                 value={instruction}
                 onChange={e => setInstruction(e.target.value)}
               />
             </label>
+            {canPreserveAnswer && (
+              <label>
+                <input
+                  type="checkbox"
+                  checked={preserveAnswer}
+                  disabled={busy}
+                  onChange={event => setPreserveAnswer(event.target.checked)}
+                />
+                Giữ nguyên đáp án và xác nhận bằng Solver
+              </label>
+            )}
           </div>
         </div>
 
@@ -265,7 +279,7 @@ export const QuestionEditor: React.FC<Props> = ({ question, controlsRef, onSave,
             className="button-secondary"
             disabled={busy || hasUnsavedChanges}
             title={hasUnsavedChanges ? 'Lưu thay đổi để AI nhận đúng nội dung hiện tại.' : undefined}
-            onClick={() => { void action('regen', () => onRegenerate(instruction)); }}
+            onClick={() => { void action('regen', () => onRegenerate(instruction.trim(), canPreserveAnswer && preserveAnswer)); }}
           >
             {busyAction === 'regen' && <LoaderCircle className="exam-status-spinner" size={14} aria-hidden="true" />}
             Tạo lại và giải kiểm tra
