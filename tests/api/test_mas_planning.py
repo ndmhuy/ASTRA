@@ -255,7 +255,9 @@ def test_pause_during_planning_resumes_without_an_uncommitted_plan(tmp_path, mon
 
     composer.complete = complete
     with TestClient(app) as client:
-        job_id = start(client)
+        matrix = b"Part,Question,Topic\nP1,1,Derivative\n"
+        attachment = upload(client, "confirmed.csv", "matrix", matrix)
+        job_id = start(client, uploadedFiles=[attachment])
         url = f"/api/exams/{job_id}"
         try:
             assert entered.wait(5)
@@ -266,9 +268,15 @@ def test_pause_during_planning_resumes_without_an_uncommitted_plan(tmp_path, mon
         paused = until(client, job_id, "paused")
         assert "masPlan" not in paused
         assert not (tmp_path / job_id / "_generation").exists()
+        edited = client.patch(f"/api/input-documents/{attachment}", json={"kind": "supplementary"})
+        assert edited.status_code == 200
+        assert start(client, uploadedFiles=[attachment]) == job_id
         response = client.post(url + "/resume", json={"executionVersion": 1})
         assert response.status_code == 202, response.json()
         final = wait(client, job_id)
         assert final["status"] == "completed", final
         assert final["masPlan"]["revision"] == REVISION
-    assert len(captured) == 2
+    assert [(call.matrix.filename, call.matrix.data) for call in captured] == [
+        ("confirmed.csv", matrix),
+        ("confirmed.csv", matrix),
+    ]
