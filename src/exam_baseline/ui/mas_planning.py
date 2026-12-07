@@ -9,6 +9,17 @@ from exam_baseline.ui.errors import UiError
 from exam_baseline.ui.input_documents import load_documents, original_document
 
 
+def _confirmed_instruction(prompt: str, spec: dict) -> str:
+    lines = [prompt] if prompt else []
+    if topics := spec.get("topics"):
+        lines.append("Chủ đề: " + ", ".join(topics))
+    if difficulty := spec.get("difficulty"):
+        lines.append("Độ khó: " + difficulty)
+    if requirements := spec.get("requirements"):
+        lines.append("Yêu cầu bổ sung:\n" + "\n".join(f"- {item}" for item in requirements))
+    return "\n".join(lines)
+
+
 async def prepare_thpt_plan(root: Path, payload: dict, provider: LLMProvider) -> dict:
     try:
         from astra_mas import MasError, MasFile, MasInput, prepare_plan
@@ -70,7 +81,7 @@ async def prepare_thpt_plan(root: Path, payload: dict, provider: LLMProvider) ->
                     "thpt-geography": "Địa lí",
                 }.get(payload["formatId"], payload["subject"]),
                 grade=payload["grade"],
-                instruction=payload["prompt"],
+                instruction=_confirmed_instruction(payload["prompt"], spec),
                 matrix=matrix_file,
                 materials=materials,
             ),

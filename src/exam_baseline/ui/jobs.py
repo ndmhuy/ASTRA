@@ -558,6 +558,7 @@ def resolve_request(
     settings=None,
     custom_slots: list[Slot] | None = None,
     extra_topics: list[str] | None = None,
+    defer_rag_planning: bool = False,
 ) -> tuple[Request | vact_models.Request | SubjectRequest | AdjacentRequest, dict | None]:
     spec = getattr(payload, "inputSpec", None)
     spec_topics = list(spec.topics) if spec else []
@@ -644,7 +645,7 @@ def resolve_request(
         )
         if scope:
             scope_topics = [scope[1].strip()]
-    if scope_topics and settings is not None and not settings.demo_mode:
+    if scope_topics and not defer_rag_planning and settings is not None and not settings.demo_mode:
         extras = _dedupe_texts(
             [spec_difficulty] if spec_difficulty else [],
             spec_requirements,
@@ -775,7 +776,7 @@ class JobManager:
             provider = http_provider(settings, client)
             yield dict.fromkeys(("composer", "illustrator", "solver", "reviewer"), provider)
 
-    def resolve_with_warnings(self, payload, *, parse_attached_matrix=True):
+    def resolve_with_warnings(self, payload, *, prepare_with_mas=False):
         from exam_baseline.thpt.models import COUNTS as THPT_COUNTS
         from exam_baseline.ui.input_documents import (
             load_documents,
@@ -789,9 +790,9 @@ class JobManager:
         documents = load_documents(self.root, payload.uploadedFiles, kind_overrides=kind_overrides)
 
         section_counts: dict[str, int] | None = None
-        if parse_attached_matrix and isinstance(payload, SubjectGenerateRequest):
+        if not prepare_with_mas and isinstance(payload, SubjectGenerateRequest):
             section_counts = PROFILES[payload.formatId].sections
-        elif parse_attached_matrix and payload.formatId == "thpt-math":
+        elif not prepare_with_mas and payload.formatId == "thpt-math":
             section_counts = dict(THPT_COUNTS)
 
         custom_slots = None
@@ -840,6 +841,7 @@ class JobManager:
             settings=self.settings,
             custom_slots=custom_slots,
             extra_topics=extra_topics,
+            defer_rag_planning=prepare_with_mas,
         )
         topic_hints = _dedupe_texts(list(spec.topics) if spec else [], extra_topics)
         references = reference_material(
@@ -880,11 +882,9 @@ class JobManager:
             # Preserve the confirmed attachments; resolve the fixed frame before MAS.
             request, matrix, input_warnings = await asyncio.to_thread(
                 self.resolve_with_warnings,
-                payload.model_copy(update={"prompt": ""}),
-                parse_attached_matrix=False,
+                payload,
+                prepare_with_mas=True,
             )
-            if payload.prompt:
-                request.requirements.append(payload.prompt)
         else:
             request, matrix, input_warnings = await asyncio.to_thread(
                 self.resolve_with_warnings, payload
