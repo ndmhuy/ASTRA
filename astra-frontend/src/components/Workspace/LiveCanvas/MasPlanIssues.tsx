@@ -16,15 +16,28 @@ function issueText(value: unknown): string | undefined {
 }
 
 export function MasPlanIssues({ plan }: { plan?: MasPlanStatus }) {
-  if (!plan || plan.state === 'ready' || !Array.isArray(plan.gaps)) return null;
+  if (!plan || !Array.isArray(plan.gaps)) return null;
   const issues = [...new Set(plan.gaps.map(issueText).filter((issue): issue is string => Boolean(issue)))];
   if (!issues.length) return null;
   const visible = issues.slice(0, 8);
+  const items = (
+    <>
+      <ul>{visible.map(issue => <li key={issue}>{issue}</li>)}</ul>
+      {issues.length > visible.length && <p>Còn {issues.length - visible.length} mục cần kiểm tra.</p>}
+    </>
+  );
+  if (plan.state === 'ready') {
+    return (
+      <details className="canvas-error-recovery-meta">
+        <summary>Cảnh báo từ kế hoạch MAS ({issues.length})</summary>
+        {items}
+      </details>
+    );
+  }
   return (
     <div className="canvas-error-recovery-meta">
       <strong>Cần kiểm tra trong kế hoạch MAS</strong>
-      <ul>{visible.map(issue => <li key={issue}>{issue}</li>)}</ul>
-      {issues.length > visible.length && <p>Còn {issues.length - visible.length} mục cần kiểm tra.</p>}
+      {items}
     </div>
   );
 }

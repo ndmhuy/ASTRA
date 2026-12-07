@@ -136,6 +136,7 @@ export interface ExamPackage {
   visualWarnings?: VisualWarning[];
   warnings?: { code: string; message: string; questionId?: string }[];
   gaps?: { code: string; message: string }[];
+  masPlan?: MasPlanStatus;
   provenance?: Record<string, unknown>;
 }
 

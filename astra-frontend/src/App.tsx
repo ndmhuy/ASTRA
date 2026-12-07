@@ -1671,6 +1671,7 @@ export const App: React.FC = () => {
             ),
             right: (
               <>
+                {active.status === 'complete' && <MasPlanIssues plan={active.package?.masPlan} />}
                 {hasValidExam && (active.error || active.generationError) && (
                   <div className="canvas-alert-banner is-error" role="alert">
                     <AlertCircle size={17} aria-hidden="true" />
