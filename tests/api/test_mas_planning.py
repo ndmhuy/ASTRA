@@ -107,6 +107,9 @@ def test_confirmed_files_and_warnings_reach_native_thpt_requests(tmp_path, monke
         status = wait(client, job)
         assert status["status"] == "completed", status
         assert status["masPlan"] == {"state": "ready", "revision": REVISION, "gaps": [GAP]}
+        package = client.get(f"/api/exams/{job}")
+        assert package.status_code == 200
+        assert package.json()["masPlan"] == status["masPlan"]
         assert start(client, uploadedFiles=selected, prompt=teacher, inputSpec=input_spec) == job
     (input_,) = captured
     assert input_.instruction == teacher

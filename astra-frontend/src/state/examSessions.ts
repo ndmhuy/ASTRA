@@ -960,7 +960,7 @@ export class ExamSessions {
             new Error(humanizeErrorMessage(rawMessage, progress.error?.code)),
             { code: progress.error?.code }
           );
-          this.fail(id, error);
+          this.fail(id, error, progress);
           stop();
           return;
         }
@@ -1311,13 +1311,14 @@ export class ExamSessions {
       }
     }
   }
-  private fail(id: string, error?: unknown) {
+  private fail(id: string, error?: unknown, progress?: GenerationProgress) {
     this.stopPreviewPoll(id);
     const code = error && typeof error === 'object' && 'code' in error ? String(error.code) : undefined;
     const rawMessage = error instanceof Error ? error.message : undefined;
     this.update(id, session => ({
       ...session,
       status: session.status === 'complete' ? 'complete' : 'error',
+      ...(progress ? { progress } : {}),
       generationId: undefined,
       stoppingGeneration: false,
       [session.status === 'complete' ? 'generationError' : 'error']:

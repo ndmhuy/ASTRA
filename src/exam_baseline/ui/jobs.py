@@ -75,7 +75,7 @@ from exam_baseline.ui.contracts import (
 from exam_baseline.ui.demo import regenerate_demo_question, run_demo_job
 from exam_baseline.ui.errors import UiError
 from exam_baseline.ui.exam_source import SOURCE_NAME
-from exam_baseline.ui.generation_state import POLICY, GenerationState
+from exam_baseline.ui.generation_state import POLICY, GenerationState, public_mas_plan
 from exam_baseline.ui.mas_planning import prepare_thpt_plan
 from exam_baseline.ui.preview import PreviewService
 from exam_baseline.ui.storage import ACTIVE_GENERATION, EXAM_VERSION_FIELDS, JobStore
@@ -1863,6 +1863,7 @@ class JobManager:
             "hasDrawings": bool(drawings),
             "warnings": warnings,
             "gaps": retrieval.get("gaps", []),
+            **public_mas_plan(job),
             "provenance": provenance,
             **(
                 {"studentPaper": self._contract_file(job, contract_artifacts.STUDENT)[1]}
