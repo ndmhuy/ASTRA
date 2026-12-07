@@ -25,6 +25,7 @@ import { AstraLogo } from './components/AstraLogo';
 import { QuickPresetModal } from './components/QuickPresetModal';
 import { WorkspaceLayout } from './components/Workspace/WorkspaceLayout';
 import { ChatHistory } from './components/Workspace/ChatPane/ChatHistory';
+import { MasPlanIssues } from './components/Workspace/LiveCanvas/MasPlanIssues';
 import { ChatConfigCard } from './components/Workspace/ChatPane/ChatConfigCard';
 import { ModernChatBar } from './components/Workspace/ChatPane/ModernChatBar';
 import { CanvasHeader } from './components/Workspace/LiveCanvas/CanvasHeader';
@@ -201,6 +202,8 @@ export const App: React.FC = () => {
     : undefined;
   const liveQuestions = active?.questions || [];
   const isGenerating = active?.status === 'generating';
+  const masPlanNeedsChanges = active?.progress?.masPlan?.state === 'blocked'
+    || active?.progress?.masPlan?.state === 'rejected';
   const hasValidExam = Boolean(active && active.status !== 'error' && (active.package || liveQuestions.length > 0 || isGenerating));
   const examMeta = hasValidExam ? (active?.meta || null) : null;
   const prevQuestionCount = active?.previousCount || 0;
@@ -1693,6 +1696,7 @@ export const App: React.FC = () => {
                         <p>{active.error || active.generationError || 'Quá trình tạo đề bị gián đoạn hoặc gặp lỗi định dạng.'}</p>
                       </div>
                     </div>
+                    <MasPlanIssues plan={active.progress?.masPlan} />
                     {(active.lastParams || active.meta || (active.inputDocuments?.length ?? 0) > 0) && (
                       <div className="canvas-error-recovery-meta">
                         <span>
@@ -1704,7 +1708,7 @@ export const App: React.FC = () => {
                       </div>
                     )}
                     <div className="canvas-error-recovery-actions">
-                      <button
+                      {!masPlanNeedsChanges && <button
                         type="button"
                         className="button-primary"
                         onClick={() => {
@@ -1724,10 +1728,10 @@ export const App: React.FC = () => {
                       >
                         <RefreshCw size={14} aria-hidden="true" />
                         <span>Thử tạo lại</span>
-                      </button>
+                      </button>}
                       <button
                         type="button"
-                        className="button-secondary"
+                        className={masPlanNeedsChanges ? "button-primary" : "button-secondary"}
                         onClick={() => {
                           cancelTurn();
                           const matched = catalogFormats.find(f =>
@@ -1740,7 +1744,7 @@ export const App: React.FC = () => {
                         }}
                       >
                         <Settings2 size={14} aria-hidden="true" />
-                        <span>Chỉnh cấu hình</span>
+                        <span>{masPlanNeedsChanges ? 'Chỉnh đầu vào MAS' : 'Chỉnh cấu hình'}</span>
                       </button>
                     </div>
                   </section>
