@@ -3,10 +3,10 @@
 import json
 from datetime import datetime
 from importlib.resources import files
-from typing import Literal
+from typing import Annotated, Literal
 from uuid import UUID
 
-from pydantic import AwareDatetime, ConfigDict, Field, model_validator
+from pydantic import AwareDatetime, ConfigDict, Field, StringConstraints, model_validator
 
 from exam_baseline.core.models import Model
 from exam_baseline.thpt.models import Slot
@@ -229,5 +229,8 @@ class EditRequest(RevisionRequest):
 
 
 class RegenerateRequest(RevisionRequest):
-    instruction: str = Field(default="Sửa câu hỏi và kiểm tra lại lời giải.", max_length=4000)
+    instruction: Annotated[
+        str, StringConstraints(strip_whitespace=True, min_length=1, max_length=4000)
+    ] = "Sửa câu hỏi và kiểm tra lại lời giải."
+    preserveAnswer: bool = Field(default=False, strict=True)
     stableId: str | None = Field(default=None, pattern=r"^(?:P[123]-[1-9][0-9]?|q[1-9][0-9]{0,2})$")
