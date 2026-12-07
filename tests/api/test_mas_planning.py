@@ -122,6 +122,38 @@ def test_confirmed_files_and_warnings_reach_native_thpt_requests(tmp_path, monke
     assert json.loads(row[0]) == result
 
 
+def test_confirmed_structured_scope_reaches_mas_before_rag(tmp_path, monkeypatch):
+    captured, _ = fake_runtime(monkeypatch)
+    app, providers = fixture_app(tmp_path)
+
+    def unexpected_rag_plan(*args, **kwargs):
+        pytest.fail("MAS must receive the confirmed scope before RAG plans any slots")
+
+    monkeypatch.setattr("exam_baseline.ui.jobs.plan_request_from_prompt", unexpected_rag_plan)
+    with TestClient(app) as client:
+        job = start(
+            client,
+            prompt="Soạn đề ôn tập.",
+            inputSpec={
+                "topics": ["Đạo hàm", "Hàm số"],
+                "difficulty": "Trung bình",
+                "requirements": ["Ưu tiên đồ thị."],
+            },
+        )
+        status = wait(client, job)
+        assert status["status"] == "completed", status
+
+    (planned,) = captured
+    assert planned.instruction.splitlines() == [
+        "Soạn đề ôn tập.",
+        "Chủ đề: Đạo hàm, Hàm số",
+        "Độ khó: Trung bình",
+        "Yêu cầu bổ sung:",
+        "- Ưu tiên đồ thị.",
+    ]
+    assert "Ưu tiên đồ thị." in providers["composer"].calls[0]["requirements"]
+
+
 def test_blocked_never_starts_generation_and_retry_preserves_details(tmp_path, monkeypatch):
     captured, _ = fake_runtime(monkeypatch, "blocked")
     app, providers = fixture_app(tmp_path)
