@@ -33,8 +33,10 @@ trận là PDF, bỏ chọn MAS để tiếp tục với luồng chuẩn.
 
 - Gửi yêu cầu đã xác nhận qua `POST /api/exams/generate?prepare_with_mas=true`.
   Giữ generation body, `Idempotency-Key`, workspace và các ID `uploadedFiles`.
-  Backend dùng loại tài liệu đã xác nhận trong `inputSpec.documents` khi có,
-  rồi kiểm SHA-256 của nội dung gốc. MAS nhận một ma trận CSV, DOCX hoặc XLSX.
+  Backend lưu loại của từng tệp đính kèm khi xếp hàng, ưu tiên vai trò trong
+  `inputSpec.documents`. Resume và retry giữ vai trò đã lưu kể cả khi metadata
+  của tệp được sửa sau đó. MAS kiểm SHA-256 của tệp gốc và nhận một ma trận
+  CSV, DOCX hoặc XLSX.
   Với ma trận PDF, dùng luồng tạo đề tiêu chuẩn không bật cờ MAS. Tệp tải bằng
   bản cũ cần được đính kèm lại nếu thiếu bản gốc. Dùng cờ này cho preset THPT có model.
 - Lấy `GET /api/exams/{jobId}/status` hoặc luồng events. Sau lập kế hoạch có
