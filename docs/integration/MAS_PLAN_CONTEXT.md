@@ -29,9 +29,10 @@ bốn ý riêng. Math RAG tiếp tục kiểm tra phạm vi và bằng chứng c
 
 - Gửi yêu cầu đã xác nhận qua `POST /api/exams/generate?prepare_with_mas=true`.
   Giữ generation body, `Idempotency-Key`, workspace và các ID `uploadedFiles`.
-  Backend đọc metadata đã lưu để tìm ma trận và kiểm SHA-256 của nội dung gốc.
-  Hỗ trợ một ma trận CSV hoặc DOCX qua upload hiện tại. Tệp tải bằng bản cũ
-  cần được đính kèm lại nếu thiếu bản gốc. Dùng cờ này cho preset THPT có model.
+  Backend dùng loại tài liệu đã xác nhận trong `inputSpec.documents` khi có,
+  rồi kiểm SHA-256 của nội dung gốc. MAS nhận một ma trận CSV, DOCX hoặc XLSX.
+  Với ma trận PDF, dùng luồng tạo đề tiêu chuẩn không bật cờ MAS. Tệp tải bằng
+  bản cũ cần được đính kèm lại nếu thiếu bản gốc. Dùng cờ này cho preset THPT có model.
 - Lấy `GET /api/exams/{jobId}/status` hoặc luồng events. Sau lập kế hoạch có
   `masPlan.{state,revision,gaps}`. Hiển thị chi tiết cảnh báo ready khi người dùng
   cần kiểm tra đề. Nếu job failed, dùng `error.code`, `message` và `details`.
