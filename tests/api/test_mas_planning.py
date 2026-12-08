@@ -161,6 +161,9 @@ def test_health_advertises_mas_only_when_the_runtime_can_load(tmp_path, monkeypa
 
 def test_confirmed_files_and_warnings_reach_native_thpt_requests(tmp_path, monkeypatch):
     captured, result = fake_runtime(monkeypatch)
+    for cell in result["plan"]["cells"]:
+        if (cell["part_id"], cell["idx"]) == ("P2", 1) and cell["sub"] in ("c", "d"):
+            cell["level"] = {"c": "VD", "d": "VDC"}[cell["sub"]]
     app, providers = fixture_app(tmp_path)
     matrix = b"Part,Question,Topic\nP1,1,Derivative\n"
     material = b"Additional synthetic source for a practice paper."
@@ -179,6 +182,14 @@ def test_confirmed_files_and_warnings_reach_native_thpt_requests(tmp_path, monke
         package = client.get(f"/api/exams/{job}")
         assert package.status_code == 200
         assert package.json()["masPlan"] == status["masPlan"]
+        questions = package.json()["questions"]
+        assert questions[12]["statementLevels"] == [
+            "NHAN_BIET",
+            "THONG_HIEU",
+            "VAN_DUNG",
+            "VAN_DUNG_CAO",
+        ]
+        assert "statementLevels" not in questions[0]
         assert start(client, uploadedFiles=selected, prompt=teacher, inputSpec=input_spec) == job
     (input_,) = captured
     assert input_.instruction.splitlines()[-1] == teacher

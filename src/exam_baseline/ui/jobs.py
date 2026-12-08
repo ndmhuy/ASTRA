@@ -1769,6 +1769,11 @@ class JobManager:
                     "key": raw["answer"]
                     or " / ".join("Đúng" if s["answer"] else "Sai" for s in raw["statements"]),
                     "statements": raw["statements"],
+                    **(
+                        {"statementLevels": [levels[level] for level in slot["statement_levels"]]}
+                        if slot["part"] == "P2" and len(slot.get("statement_levels", [])) == 4
+                        else {}
+                    ),
                     "explanation": raw["solution"],
                     "level": levels[slot["level"]],
                     "topic": slot["topic"],

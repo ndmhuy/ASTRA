@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { AlertTriangle, Check, CheckCircle2, Pencil, RotateCcw } from 'lucide-react';
-import type { QuestionItem } from '../../../types/exam';
+import type { CognitiveLevel, QuestionItem } from '../../../types/exam';
 import { getChoiceGridClass } from '../../../utils/choiceLayout.ts';
 import { getPrimaryReviewReason, getQuestionRepairLabel, getQuestionReviewState } from '../../../utils/questionReview.ts';
 import { MathRenderer } from '../../MathRenderer';
@@ -20,6 +20,11 @@ interface QuestionCardProps {
   appearing?: boolean;
   review?: boolean;
 }
+
+const LEVEL_LABELS: Record<CognitiveLevel, string> = {
+  NHAN_BIET: 'Nhận biết', THONG_HIEU: 'Thông hiểu',
+  VAN_DUNG: 'Vận dụng', VAN_DUNG_CAO: 'Vận dụng cao',
+};
 
 const REPAIR_CHANGE_LABELS: Record<string, string> = {
   stem: 'đề bài', choices: 'phương án', statements: 'các ý đúng/sai',
@@ -255,6 +260,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
         <div className="question-tf-list">
           {question.statements?.map((statement, i) => {
             const letter = 'abcd'[i];
+            const statementLevel = question.statementLevels?.[i];
             const statementMismatched = Boolean(review && question.mismatchedStatements?.includes(letter));
             return (
               <div key={i} className={`question-choice question-tf-row ${statementMismatched ? 'is-mismatched' : ''}`}>
@@ -263,6 +269,7 @@ export const QuestionCard: React.FC<QuestionCardProps> = ({
                 {statementMismatched && (
                   <span className="tf-mismatch-pill">Lệch ở ý {letter}</span>
                 )}
+                {review && statementLevel && <small>{LEVEL_LABELS[statementLevel]}</small>}
                 {review && (
                   <span className={`tf-answer-pill ${statement.answer ? 'is-true' : 'is-false'}`}>
                     {statement.answer ? 'Đúng' : 'Sai'}
