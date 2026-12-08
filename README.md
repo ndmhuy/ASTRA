@@ -74,6 +74,9 @@ PDF preview needs XeLaTeX, LuaLaTeX or Tectonic. The optional Windows installer:
 The launcher fetches the pinned Math retrieval corpus when a shallow clone lacks
 it. This downloads Git objects without switching branches or running inference.
 The [MAS planning backend](docs/mas/) is included in the standard install.
+The [verified THPT input examples](examples/thpt/verified-inputs/) include synthetic
+Physics, History and Geography matrices and a paired Geography reference file
+that were tested through the chat UI.
 For a separate offline fixture walkthrough, use `.\start-astra-demo.bat`.
 
 To inspect the sample Math matrix separately after running the launcher:
