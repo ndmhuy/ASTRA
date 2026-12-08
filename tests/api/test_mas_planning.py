@@ -181,7 +181,7 @@ def test_confirmed_files_and_warnings_reach_native_thpt_requests(tmp_path, monke
         assert package.json()["masPlan"] == status["masPlan"]
         assert start(client, uploadedFiles=selected, prompt=teacher, inputSpec=input_spec) == job
     (input_,) = captured
-    assert input_.instruction == teacher
+    assert input_.instruction.splitlines()[-1] == teacher
     assert (input_.matrix.filename, input_.matrix.data) == ("confirmed.csv", matrix)
     assert [(doc.filename, doc.data) for doc in input_.materials] == [("confirmed.txt", material)]
     assert teacher in providers["composer"].calls[0]["requirements"]
@@ -192,6 +192,40 @@ def test_confirmed_files_and_warnings_reach_native_thpt_requests(tmp_path, monke
     with app.state.ui_jobs.store.connect() as db:
         row = db.execute("SELECT result FROM mas_results WHERE job_id=?", (job,)).fetchone()
     assert json.loads(row[0]) == result
+
+
+def test_pdf_matrix_reaches_mas_with_fixed_question_and_statement_addresses(tmp_path, monkeypatch):
+    import csv
+    from io import BytesIO, StringIO
+
+    from reportlab.pdfgen import canvas
+
+    captured, _ = fake_runtime(monkeypatch)
+    app, _ = fixture_app(tmp_path)
+    content = BytesIO()
+    document = canvas.Canvas(content)
+    for index, line in enumerate(
+        (
+            "| Part | Topic | Level | Count |",
+            "| P1 | Dao ham | NB | 12 |",
+            "| P2 | Cuc tri | TH | 4 |",
+            "| P3 | Ham so | VD | 6 |",
+        )
+    ):
+        document.drawString(40, 780 - 22 * index, line)
+    document.save()
+    with TestClient(app) as client:
+        matrix = upload(client, "ma-tran.pdf", "matrix", content.getvalue())
+        status = wait(client, start(client, uploadedFiles=[matrix]))
+    assert status["status"] == "completed", status
+    (mas_input,) = captured
+    assert mas_input.matrix.filename == "ma-tran.pdf.csv"
+    rows = list(csv.DictReader(StringIO(mas_input.matrix.data.decode())))
+    assert len(rows) == 34
+    assert [row["Câu"] for row in rows if row["Phần"] == "P2"] == [
+        f"II.{index}{label}" for index in range(1, 5) for label in "abcd"
+    ]
+    assert {row["Chủ đề"] for row in rows} == {"Dao ham", "Cuc tri", "Ham so"}
 
 
 def test_confirmed_structured_scope_reaches_mas_before_rag(tmp_path, monkeypatch):
@@ -217,6 +251,9 @@ def test_confirmed_structured_scope_reaches_mas_before_rag(tmp_path, monkeypatch
 
     (planned,) = captured
     assert planned.instruction.splitlines() == [
+        "Cấu trúc cố định của mẫu ASTRA: P1: 12 câu (mcq), P2: 4 câu (true_false), "
+        "P3: 6 câu (short_answer). Giữ nguyên số câu và dạng câu từng phần.",
+        "Mỗi câu P2 có đúng bốn ý a, b, c, d.",
         "Soạn đề ôn tập.",
         "Chủ đề: Đạo hàm, Hàm số",
         "Độ khó: Trung bình",

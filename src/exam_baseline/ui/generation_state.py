@@ -19,6 +19,8 @@ _MAS_INPUT_ERRORS = {
     "invalid_document",
     "mas_matrix_conflict",
     "mas_matrix_format",
+    "mas_matrix_unreadable",
+    "mas_documents_required",
     "mas_document_original_missing",
     "mas_plan_blocked",
     "mas_plan_incompatible",
