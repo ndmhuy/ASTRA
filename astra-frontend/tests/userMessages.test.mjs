@@ -14,6 +14,9 @@ test('humanizeErrorMessage translates technical errors to natural Vietnamese', (
   // Previously saved connection errors used the misleading generic busy text.
   assert.match(humanizeErrorMessage('Dịch vụ AI đang bận', 'provider_connection_failed'), /API Base URL/);
   assert.match(humanizeErrorMessage('API key chưa có quyền dùng model này.', 'provider_access_denied'), /HTTP 403.*endpoint và cách xác thực/);
+  const scopeError = humanizeErrorMessage('RAG could not supply context for the requested THPT matrix', 'retrieval_gap');
+  assert.match(scopeError, /chưa có trong tài liệu đính kèm/i);
+  assert.ok(!/\bRAG\b|matrix|context/i.test(scopeError));
 });
 
 test('formatProgressStatus converts legacy raw progress labels to Vietnamese', () => {
