@@ -117,11 +117,18 @@ class AnthropicMessagesProvider(ChatCompletionsProvider):
                     input_tokens=incoming, output_tokens=raw_usage.get("output_tokens")
                 ),
             )
-            if data.get("stop_reason") == "refusal":
+            stop_reason = data.get("stop_reason")
+            if stop_reason == "refusal":
                 raise ProviderError(
                     "provider_refusal", "LLM provider refused the request.", completion
                 )
-            if data.get("stop_reason") != "tool_use":
+            if stop_reason == "max_tokens":
+                raise ProviderError(
+                    "provider_output_limit",
+                    "Anthropic stopped at the per-response output token limit.",
+                    completion,
+                )
+            if stop_reason != "tool_use":
                 raise ProviderError(
                     "provider_incomplete", "Structured response was not completed.", completion
                 )

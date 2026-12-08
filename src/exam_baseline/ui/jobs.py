@@ -1385,6 +1385,10 @@ class JobManager:
                     "Vui lòng đợi trước khi tạo lại đề.",
                     "provider_quota_exhausted": "Dự án API đã chạm giới hạn quota hoặc chi phí. "
                     "Vui lòng kiểm tra tài khoản API.",
+                    "provider_output_limit": (
+                        "Phản hồi AI vượt giới hạn token đầu ra cho một lượt gọi. "
+                        "Kiểm tra EXAM_MAX_OUTPUT_TOKENS và giới hạn của model trước khi thử lại."
+                    ),
                 }
                 error = UiError(
                     exc.code,

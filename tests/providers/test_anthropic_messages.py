@@ -83,7 +83,7 @@ def test_native_endpoint_auth_and_schema_are_independent_of_openai_wire(base):
 @pytest.mark.parametrize(
     "stop,code",
     [
-        ("max_tokens", "provider_incomplete"),
+        ("max_tokens", "provider_output_limit"),
         ("end_turn", "provider_incomplete"),
         ("pause_turn", "provider_incomplete"),
         ("refusal", "provider_refusal"),
