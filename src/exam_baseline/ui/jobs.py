@@ -665,7 +665,15 @@ def resolve_request(
                 plan_prompt, corpus_ref=settings.rag_corpus_ref, pack_dir=settings.rag_pack_dir
             )
         except RagHandoffError as exc:
-            raise UiError("retrieval_gap", str(exc), 422, exc.gaps) from exc
+            raise UiError(
+                "retrieval_gap",
+                (
+                    "Chủ đề thầy cô yêu cầu chưa có trong tài liệu đính kèm hoặc chương trình chuẩn "
+                    "của môn học này. Thầy cô hãy điều chỉnh lại chủ đề hoặc bổ sung tài liệu phù hợp rồi thử tạo lại."
+                ),
+                422,
+                exc.gaps,
+            ) from exc
         except Gap as exc:
             raise UiError(
                 "retrieval_gap", str(exc), 422, [{"code": exc.code, "message": str(exc)}]
