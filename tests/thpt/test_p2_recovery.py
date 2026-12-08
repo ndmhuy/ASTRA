@@ -71,12 +71,12 @@ def invalid_packet():
     return {"entries": entries}
 
 
-def run_packet(packet, tmp_path):
+def run_packet(packet, tmp_path, *, allow_soft_recovery=False):
     text = packet if isinstance(packet, str) else json.dumps(packet)
     provider = Responses([text, text])
     calls = []
     questions = student_view([question(s) for s in request().slots[12:14]])
-    invocation = SectionSolverAgent().run(
+    invocation = SectionSolverAgent(allow_soft_recovery=allow_soft_recovery).run(
         RecordingProvider(provider, "solver", 1, calls, tmp_path), {"questions": questions}
     )
     return invocation, calls, provider
@@ -156,6 +156,21 @@ def test_valid_checks_do_not_excuse_inconsistent_summary(field, value, tmp_path)
     assert result.entries[0].status == "ambiguous"
     assert all(s.conclusion is None for s in result.entries[0].statement_solutions)
     assert result.entries[1].status == "solved"
+
+
+def test_soft_recovery_handles_out_of_order_entries_with_conflicting_summary(tmp_path):
+    first = p2_solve_fixture("P2-1")
+    first["status"] = "unsolvable"
+    packet = {"entries": [p2_solve_fixture("P2-2"), first]}
+    invocation, calls, _ = run_packet(packet, tmp_path, allow_soft_recovery=True)
+
+    result, _ = asyncio.run(invocation)
+
+    assert [entry.question_id for entry in result.entries] == ["P2-1", "P2-2"]
+    assert result.entries[0].status == "ambiguous"
+    assert all(s.conclusion is None for s in result.entries[0].statement_solutions)
+    assert result.entries[1].status == "solved"
+    assert calls[-1]["recovery"] == "unverified_p2_evidence"
 
 
 @pytest.mark.parametrize(
