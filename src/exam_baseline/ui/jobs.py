@@ -1712,7 +1712,11 @@ class JobManager:
             **({"preview": self.previews.status(job)} if include_preview else {}),
             "visualWarnings": visual_warnings,
             "hasDrawings": bool(drawings),
-            "warnings": [],
+            "warnings": [
+                dict(warning)
+                for warning in job.get("inputWarnings", [])
+                if isinstance(warning, dict) and warning.get("message")
+            ],
             "gaps": [],
             "provenance": {},
             "passages": passages,
