@@ -668,8 +668,9 @@ def resolve_request(
             raise UiError(
                 "retrieval_gap",
                 (
-                    "Chủ đề thầy cô yêu cầu chưa có trong tài liệu đính kèm hoặc chương trình chuẩn "
-                    "của môn học này. Thầy cô hãy điều chỉnh lại chủ đề hoặc bổ sung tài liệu phù hợp rồi thử tạo lại."
+                    "Chủ đề thầy cô yêu cầu chưa có trong tài liệu đính kèm hoặc "
+                    "chương trình chuẩn của môn học này. Thầy cô hãy điều chỉnh lại "
+                    "chủ đề hoặc bổ sung tài liệu phù hợp rồi thử tạo lại."
                 ),
                 422,
                 exc.gaps,
