@@ -196,6 +196,7 @@ export interface ExamRequestParams {
   itemCount: number; prompt: string; uploadedFiles: string[];
   inputSpec?: ExamInputSpec;
   prepareWithMas?: boolean;
+  sampleFallback?: boolean;
   formatId?: string; formatVersion?: string; clientRequestId?: string;
   adjacentTopicId?: string;
   webSources?: WebSearchSource[];
