@@ -912,17 +912,6 @@ class JobManager:
             request, matrix, input_warnings = await asyncio.to_thread(
                 self.resolve_with_warnings, payload, defer_rag_planning=True
             )
-            input_warnings = [
-                *input_warnings,
-                {
-                    "code": "sample_fallback",
-                    "message": (
-                        "Đang sử dụng đề mẫu có sẵn (fallback) do chưa đủ tài liệu hoặc "
-                        "kết nối AI; thầy cô có thể chỉnh sửa trực tiếp hoặc bổ sung tài liệu "
-                        "để tạo đề mới."
-                    ),
-                },
-            ]
         elif prepare_with_mas:
             if not isinstance(payload, (GenerateRequest, SubjectGenerateRequest)):
                 raise UiError("mas_unsupported_format", "Lập kế hoạch MAS hỗ trợ mẫu THPT.", 422)
@@ -1709,6 +1698,10 @@ class JobManager:
             "contentHash": job["contentHash"],
             "approved": bool(job["approval"]),
             "approval": job["approval"],
+            "isDemo": bool(
+                (job.get("report") or {}).get("demo_mode")
+                or (job.get("report") or {}).get("sample_fallback")
+            ),
             **({"preview": self.previews.status(job)} if include_preview else {}),
             "visualWarnings": visual_warnings,
             "hasDrawings": bool(drawings),
@@ -1903,6 +1896,10 @@ class JobManager:
             "contentHash": job["contentHash"],
             "approved": bool(job["approval"]),
             "approval": job["approval"],
+            "isDemo": bool(
+                (job.get("report") or {}).get("demo_mode")
+                or (job.get("report") or {}).get("sample_fallback")
+            ),
             **({"preview": self.previews.status(job)} if include_preview else {}),
             "visualWarnings": [
                 {"questionId": raw["id"], "code": issue}
