@@ -785,7 +785,9 @@ class JobManager:
             provider = http_provider(settings, client)
             yield dict.fromkeys(("composer", "illustrator", "solver", "reviewer"), provider)
 
-    def resolve_with_warnings(self, payload, *, prepare_with_mas=False):
+    def resolve_with_warnings(
+        self, payload, *, prepare_with_mas=False, defer_rag_planning=False
+    ):
         from exam_baseline.thpt.models import COUNTS as THPT_COUNTS
         from exam_baseline.ui.input_documents import (
             load_documents,
@@ -850,7 +852,7 @@ class JobManager:
             settings=self.settings,
             custom_slots=custom_slots,
             extra_topics=extra_topics,
-            defer_rag_planning=prepare_with_mas,
+            defer_rag_planning=prepare_with_mas or defer_rag_planning,
         )
         topic_hints = _dedupe_texts(list(spec.topics) if spec else [], extra_topics)
         references = reference_material(
@@ -894,10 +896,34 @@ class JobManager:
         workspace_id: str | None = None,
         *,
         prepare_with_mas: bool = False,
+        sample_fallback: bool = False,
     ):
         confirmed = payload.model_dump()
         mas_fields = {}
-        if prepare_with_mas:
+        if sample_fallback:
+            prepare_with_mas = False
+            if isinstance(payload, SubjectGenerateRequest):
+                raise UiError(
+                    "sample_fallback_unsupported_format",
+                    "Đề mẫu có sẵn hiện hỗ trợ mẫu THPT Toán, V-ACT và chủ đề mở rộng.",
+                    422,
+                )
+            confirmed["sampleFallback"] = True
+            request, matrix, input_warnings = await asyncio.to_thread(
+                self.resolve_with_warnings, payload, defer_rag_planning=True
+            )
+            input_warnings = [
+                *input_warnings,
+                {
+                    "code": "sample_fallback",
+                    "message": (
+                        "Đang sử dụng đề mẫu có sẵn (fallback) do chưa đủ tài liệu hoặc "
+                        "kết nối AI; thầy cô có thể chỉnh sửa trực tiếp hoặc bổ sung tài liệu "
+                        "để tạo đề mới."
+                    ),
+                },
+            ]
+        elif prepare_with_mas:
             if not isinstance(payload, (GenerateRequest, SubjectGenerateRequest)):
                 raise UiError("mas_unsupported_format", "Lập kế hoạch MAS hỗ trợ mẫu THPT.", 422)
             if self.settings.demo_mode:
@@ -1136,7 +1162,8 @@ class JobManager:
                     previous = self.get(previous).get("resumedFrom")
                 is_vact = _is_vact(job)
                 is_adjacent = _is_adjacent(job)
-                demo_active = self.runner is None and self.settings.demo_mode
+                sample_fallback = bool(job["request"].get("sampleFallback"))
+                demo_active = self.runner is None and (self.settings.demo_mode or sample_fallback)
                 if is_vact:
                     job["retrieval"] = None
                     self._save_generation(job)
@@ -1161,7 +1188,9 @@ class JobManager:
                     job["retrieval"] = {
                         "status": "success",
                         "gaps": [],
-                        "release_info": {"mode": "demo"},
+                        "release_info": {
+                            "mode": "sample_fallback" if sample_fallback else "demo"
+                        },
                         "question_contexts": [],
                         "mas_intake_rag": [],
                     }
@@ -1212,6 +1241,8 @@ class JobManager:
                     report = await run_adjacent_demo_job(request, output, progress)
                 elif demo_active:
                     report = await run_demo_job(request, output, progress, is_vact=is_vact)
+                if sample_fallback and isinstance(report, dict):
+                    report = {**report, "sample_fallback": True}
                 else:
                     async with self.provider_scope() as providers:
 
@@ -1681,7 +1712,11 @@ class JobManager:
             **({"preview": self.previews.status(job)} if include_preview else {}),
             "visualWarnings": visual_warnings,
             "hasDrawings": bool(drawings),
-            "warnings": [],
+            "warnings": [
+                dict(warning)
+                for warning in job.get("inputWarnings", [])
+                if isinstance(warning, dict) and warning.get("message")
+            ],
             "gaps": [],
             "provenance": {},
             "passages": passages,
