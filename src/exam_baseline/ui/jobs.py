@@ -668,8 +668,9 @@ def resolve_request(
             raise UiError(
                 "retrieval_gap",
                 (
-                    "Chủ đề thầy cô yêu cầu chưa có trong tài liệu đính kèm hoặc chương trình chuẩn "
-                    "của môn học này. Thầy cô hãy điều chỉnh lại chủ đề hoặc bổ sung tài liệu phù hợp rồi thử tạo lại."
+                    "Chủ đề thầy cô yêu cầu chưa có trong tài liệu đính kèm hoặc "
+                    "chương trình chuẩn của môn học này. Thầy cô hãy điều chỉnh lại "
+                    "chủ đề hoặc bổ sung tài liệu phù hợp rồi thử tạo lại."
                 ),
                 422,
                 exc.gaps,
@@ -1769,6 +1770,11 @@ class JobManager:
                     "key": raw["answer"]
                     or " / ".join("Đúng" if s["answer"] else "Sai" for s in raw["statements"]),
                     "statements": raw["statements"],
+                    **(
+                        {"statementLevels": [levels[level] for level in slot["statement_levels"]]}
+                        if slot["part"] == "P2" and len(slot.get("statement_levels", [])) == 4
+                        else {}
+                    ),
                     "explanation": raw["solution"],
                     "level": levels[slot["level"]],
                     "topic": slot["topic"],

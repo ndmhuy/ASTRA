@@ -48,6 +48,7 @@ export interface QuestionItem {
   stem: string;
   choices: QuestionChoices;
   statements?: QuestionStatement[];
+  statementLevels?: CognitiveLevel[];
   key: string;
   explanation: string;
   level: CognitiveLevel;

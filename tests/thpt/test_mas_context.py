@@ -155,3 +155,36 @@ def test_english_provider_receives_only_relevant_group_and_delivery_data():
     assert context["delivery"]["allocations"] == [cloze]
     assert context["delivery"]["by_part"]["P1"] == [cloze]
     assert context["part_notes"] == {"P1": ["Use accessible language."]}
+
+
+def test_review_context_keeps_source_claims_without_archival_hashes():
+    from exam_baseline.thpt.rag import default_request
+
+    result = make_plan()
+    first = result["plan"]["cells"][0]
+    claim = {
+        "address": {key: first[key] for key in ("part_id", "idx", "sub")},
+        "field": "topic",
+        "value_hash": "a" * 64,
+        "source_hash": "b" * 64,
+        "authority": "source_explicit",
+        "read_state": "read",
+    }
+    result["plan"]["intake_report"] = {"claims": [claim]}
+    _, context, _ = adapt_mas_result(result, default_request().model_dump(), PAYLOAD["subject"])
+    (sent,) = context["intake_report"]["claims"]
+    assert sent == {key: value for key, value in claim.items() if key != "value_hash"}
+    assert result["plan"]["intake_report"]["claims"][0]["value_hash"] == "a" * 64
+
+
+def test_blocked_result_counts_missing_cells():
+    from exam_baseline.thpt.rag import default_request
+
+    result = make_plan("blocked")
+    result["gaps"].append(
+        {"code": "mas_unfilled_cells", "blocking": True, "addresses": [{"part_id": "P1", "idx": 1}]}
+    )
+    with pytest.raises(MasPlanError) as failed:
+        adapt_mas_result(result, default_request().model_dump(), PAYLOAD["subject"])
+    assert failed.value.details["missingCellCount"] == 1
+    assert "1 ô" in failed.value.message

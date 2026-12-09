@@ -88,8 +88,8 @@ export const QuickPresetModal: React.FC<Props> = ({ documents, onDocumentsChange
   const matrices = documents.filter(document => document.kind === 'matrix');
   const masInputIssue = matrices.length > 1
     ? 'MAS chỉ nhận một ma trận.'
-    : matrices.some(document => !/\.(csv|docx|xlsx)$/i.test(document.filename))
-      ? 'MAS nhận ma trận CSV, DOCX hoặc XLSX. Với ma trận PDF, hãy tạo đề theo luồng chuẩn.'
+    : matrices.some(document => !/\.(pdf|csv|docx|xlsx)$/i.test(document.filename))
+      ? 'MAS nhận ma trận PDF, CSV, DOCX hoặc XLSX.'
       : '';
   const useMas = offersMas && prepareWithMas;
 

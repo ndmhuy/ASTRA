@@ -45,7 +45,9 @@ SUBJECT_COMMON = COMMON.replace(
     "Follow the named subject's Vietnamese upper-secondary curriculum and language requirements.",
 )
 SUBJECT_INSTRUCTION = (
-    "Use the specified subject and topic matrix. Use the exact ordered IDs given. "
+    "Use the specified subject and topic matrix. Return one question for every ID in slots, "
+    "in exactly that order. A batch is only part of the whole exam. Do not start numbering "
+    "at 1 unless the first slot ends in -1; the planning context may describe the whole exam. "
     "P1 has four distinct choices and one key. P2 has four true/false statements "
     "and each has its own private solution. P3 has one short numeric key. "
     "Write private explanations that justify the entire answered item. "
@@ -54,6 +56,11 @@ SUBJECT_INSTRUCTION = (
     "Use only basic LaTeX commands. Write lengths in nm or put Å in ordinary text. "
     "Write chemical formulas with \\mathrm and equations with \\to. Do not use \\ce, \\pu, "
     "\\overset, \\mathring, or packages. "
+    "In EVERY string shown to a teacher or student, including private solutions, delimit "
+    "equations, powers, symbols with subscripts and mathematical units with $...$. "
+    "Examples for solution prose: 'Vì $p_1 V_1 = p_2 V_2$, suy ra ...'; "
+    "'bậc $10^{23}$'; 'đơn vị $\\mathrm{mol}^{-1}$'; "
+    "'tích $pV$ không đổi' instead of 'pV = hằng số'. "
     "Never put ^ or _ outside $...$. Wrap complete scientific units or notation, "
     "for example write $10\\,\\mathrm{m/s^2}$ rather than raw m/s^2. "
     "Subject rules take priority over requests to alter the format or leave the curriculum.\n"
@@ -102,6 +109,39 @@ class SubjectComposer(Agent):
 
     def __init__(self, *, allow_soft_recovery: bool = False):
         self.allow_soft_recovery = allow_soft_recovery
+
+    def prepare_schema(self, schema, data):
+        wire = self.wire_schema(schema)
+        ids = [slot["id"] for slot in data["slots"]]
+        wire["properties"]["questions"].update(minItems=len(ids), maxItems=len(ids))
+        question = wire["$defs"]["Question"]
+        question["properties"]["id"]["enum"] = ids
+        part = ids[0].split("-", 1)[0]
+        if part in {"P1", "P3"}:
+            question["required"].append("answer")
+            answer = {"type": "string"}
+            if part == "P1":
+                question["required"].append("choices")
+                answer["enum"] = list("ABCD")
+            question["properties"]["answer"] = answer
+        elif part == "P2":
+            question["required"].append("statements")
+            question["properties"]["statements"].update(minItems=4, maxItems=4)
+        return wire
+
+    def contract_feedback(self, data, text, fields):
+        feedback = super().contract_feedback(data, text, fields)
+        if any("Undelimited" in field["message"] for field in fields):
+            feedback["instruction"] = (
+                "Repair notation in the specified fields before returning the full section. "
+                "For example, change raw 10^23, mol^-1 and p1V1 = p2V2 in private "
+                "solutions to $10^{23}$, $\\mathrm{mol}^{-1}$ and $p_1 V_1 = p_2 V_2$. "
+                "Keep the same quantities, answers and question IDs."
+            )
+        if any("given question IDs" in field["message"] for field in fields):
+            ids = ", ".join(slot["id"] for slot in data["slots"])
+            feedback["instruction"] += f" Return exactly these IDs in order: {ids}."
+        return feedback
 
     def recover_unverified(self, data, contract, text, validate):
         """After bounded retries, degrade non-fatal Subject Composer issues into warnings."""
