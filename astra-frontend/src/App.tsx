@@ -16,7 +16,7 @@ import { continueGuide, guideContext, startGuide, type GuideProgress } from './a
 import { GOALS, PRACTICE_LIMITS, understandLocal, decisionMeaning, guardInferredMeaning, planMeaning, examConsent, type ExamView } from './agent/intelligence';
 import { reduceSpec, specDraft, patchSpec, specSummary, paramsForSpec, generationBinding, generationConfirmation } from './agent/examSpec';
 import { familyFor, formatOverview, matchAdjacentTopic, mentionedFamilies, resolveIntake } from './agent/knowledge';
-import { AlertCircle, AlertTriangle, LoaderCircle, PanelLeftClose, PanelLeftOpen, RefreshCw, Settings2 } from 'lucide-react';
+import { AlertCircle, AlertTriangle, FileText, LoaderCircle, PanelLeftClose, PanelLeftOpen, RefreshCw, Settings2 } from 'lucide-react';
 import { WorkspaceStart } from './components/WorkspaceStart';
 import { AstraWelcome } from './components/AstraWelcome';
 import { ConnectionSetup } from './components/ConnectionSetup';
@@ -40,6 +40,7 @@ import { ExamVersionHistory } from './components/ExamVersionHistory';
 import { MathRenderer } from './components/MathRenderer';
 import { ExamSessions } from './state/examSessions';
 import { formatProgressStatus, formatVisualWarning } from './utils/userMessages.ts';
+import { buildSampleFallbackParams, sampleFallbackButtonLabel } from './utils/sampleFallback.ts';
 import './styles/workspace.css';
 import './styles/classroom.css';
 import './styles/studio.css';
@@ -1692,6 +1693,14 @@ export const App: React.FC = () => {
             right: (
               <>
                 {active.status === 'complete' && <MasPlanIssues plan={active.package?.masPlan} />}
+                {hasValidExam && active.lastParams?.sampleFallback && (
+                  <div className="canvas-sample-fallback-banner" role="note">
+                    <FileText size={16} aria-hidden="true" />
+                    <span>
+                      Đang xem <strong>đề mẫu có sẵn (fallback)</strong> — Thầy cô có thể chỉnh sửa trực tiếp hoặc bổ sung tài liệu rồi tạo lại bằng AI.
+                    </span>
+                  </div>
+                )}
                 {hasValidExam && (active.error || active.generationError) && (
                   <div className="canvas-alert-banner is-error" role="alert">
                     <AlertCircle size={17} aria-hidden="true" />
@@ -1766,6 +1775,20 @@ export const App: React.FC = () => {
                       >
                         <Settings2 size={14} aria-hidden="true" />
                         <span>{masPlanNeedsChanges ? 'Chỉnh đầu vào MAS' : 'Chỉnh cấu hình'}</span>
+                      </button>
+                      <button
+                        type="button"
+                        className="button-secondary"
+                        onClick={() => {
+                          cancelTurn();
+                          void store.generate(
+                            active.id,
+                            buildSampleFallbackParams(active.lastParams, active.meta, active.intake?.formatId)
+                          );
+                        }}
+                      >
+                        <FileText size={14} aria-hidden="true" />
+                        <span>{sampleFallbackButtonLabel(active.lastParams, active.intake?.formatId, active.meta)}</span>
                       </button>
                     </div>
                   </section>
