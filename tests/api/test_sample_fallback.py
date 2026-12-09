@@ -4,10 +4,12 @@ import time
 from pathlib import Path
 from uuid import uuid4
 
+import httpx
 from fastapi.testclient import TestClient
 
 from exam_baseline.api.app import create_app
 from exam_baseline.config import Settings
+from exam_baseline.connection import SharedConnection
 
 THPT_PAYLOAD = {
     "formatId": "thpt-math",
@@ -109,7 +111,8 @@ def test_sample_fallback_generates_thpt_exam_when_demo_mode_is_off(tmp_path: Pat
 
         package = client.get(f"/api/exams/{job_id}").json()
         assert len(package["questions"]) == 22
-        assert any(
+        assert package["isDemo"] is True
+        assert not any(
             warning.get("code") == "sample_fallback"
             for warning in package.get("warnings", [])
         )
@@ -130,7 +133,40 @@ def test_sample_fallback_generates_vact_exam_when_demo_mode_is_off(tmp_path: Pat
 
         package = client.get(f"/api/exams/{job_id}").json()
         assert len(package["questions"]) == 120
-        assert any(
+        assert package["isDemo"] is True
+        assert not any(
             warning.get("code") == "sample_fallback"
             for warning in package.get("warnings", [])
         )
+
+
+def test_unconfigured_connection_blocks_normal_generate_but_allows_sample_fallback(tmp_path: Path):
+    env_file = tmp_path / ".env"
+    connection = SharedConnection(
+        env_file,
+        transport=httpx.MockTransport(lambda req: httpx.Response(500)),
+    )
+    app = create_app(connection=connection, ui_output_root=tmp_path / "ui")
+    with TestClient(app, base_url="http://127.0.0.1", client=("127.0.0.1", 50000)) as client:
+        blocked = client.post(
+            "/api/exams/generate",
+            headers={"Idempotency-Key": str(uuid4())},
+            json=THPT_PAYLOAD,
+        )
+        assert blocked.status_code == 503
+        assert blocked.json()["error"]["code"] == "provider_not_configured"
+
+        fallback = client.post(
+            "/api/exams/generate?sample_fallback=true",
+            headers={"Idempotency-Key": str(uuid4())},
+            json=THPT_PAYLOAD,
+        )
+        assert fallback.status_code == 202
+        job_id = fallback.json()["jobId"]
+
+        final_status = _wait_terminal(client, job_id)
+        assert final_status["status"] == "completed"
+
+        package = client.get(f"/api/exams/{job_id}").json()
+        assert len(package["questions"]) == 22
+        assert package["isDemo"] is True

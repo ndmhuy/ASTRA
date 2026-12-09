@@ -12,6 +12,7 @@ interface ExamMeta {
 interface CanvasHeaderProps {
   examMeta: ExamMeta | null;
   isGenerating: boolean;
+  isDemo?: boolean;
   canExport?: boolean;
   showApprove?: boolean;
   canApprove?: boolean;
@@ -26,6 +27,7 @@ interface CanvasHeaderProps {
 export const CanvasHeader: React.FC<CanvasHeaderProps> = ({
   examMeta,
   isGenerating,
+  isDemo = false,
   canExport = true,
   showApprove,
   canApprove,
@@ -48,6 +50,9 @@ export const CanvasHeader: React.FC<CanvasHeaderProps> = ({
               ? `${examMeta.totalCount} câu · ${examMeta.duration} phút`
               : 'Nội dung đề sẽ xuất hiện tại đây'}
         </div>
+        {examMeta && !isGenerating && isDemo && (
+          <span className="canvas-demo-pill">Demo</span>
+        )}
         {examMeta && !isGenerating && canExport && (
           <span className="canvas-approved-pill">
             <CheckCircle2 size={12} aria-hidden="true" />

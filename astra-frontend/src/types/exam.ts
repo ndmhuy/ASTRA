@@ -130,7 +130,7 @@ export interface ExamPackage {
   blueprint: ExamBlueprint; questions: QuestionItem[];
   passages?: ExamPassage[];
   studentPaper?: StudentPaper;
-  revision?: number; contentHash?: string; approved?: boolean;
+  revision?: number; contentHash?: string; approved?: boolean; isDemo?: boolean;
   approval?: { revision: number; contentHash: string; reviewer: string; approvedAt: string } | null;
   preview?: ExamPreviewState;
   hasDrawings?: boolean;
