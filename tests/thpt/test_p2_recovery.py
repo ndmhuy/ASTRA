@@ -76,9 +76,14 @@ def run_packet(packet, tmp_path, *, allow_soft_recovery=False, solver_repair=Fal
     provider = Responses([text, text])
     calls = []
     questions = student_view([question(s) for s in request().slots[12:14]])
+    def check_solutions(solutions):
+        if [entry.question_id for entry in solutions.entries] != [q["id"] for q in questions]:
+            raise ValueError("Solver must cover P2 in matrix order")
+
     invocation = SectionSolverAgent(allow_soft_recovery=allow_soft_recovery).run(
         RecordingProvider(provider, "solver", 1, calls, tmp_path),
         {"questions": questions, **({"solver_repair": True} if solver_repair else {})},
+        validate=check_solutions,
     )
     return invocation, calls, provider
 
@@ -153,7 +158,7 @@ def test_soft_recovery_warning_names_all_unverified_statements(tmp_path):
     invocation, calls, _ = run_packet(packet, tmp_path, allow_soft_recovery=True)
     result, _ = asyncio.run(invocation)
     assert [s.conclusion for s in result.entries[0].statement_solutions] == [None, None, None, True]
-    assert "ý a, b, c " in calls[-1]["recoveryWarnings"][0]["message"]
+    assert "ý a, b, c " in calls[-1]["recovery_warnings"][0]["message"]
 
 
 def test_solver_repair_cannot_replace_prior_evidence_with_soft_recovery(tmp_path):

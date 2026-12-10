@@ -27,9 +27,10 @@ bốn ý riêng. Math RAG tiếp tục kiểm tra phạm vi và bằng chứng c
 
 ## Hợp đồng với chatbot và UI
 
-Trong hộp thoại tạo đề theo mẫu, chọn mẫu THPT và bật **Lập kế hoạch bằng MAS
-trước khi tạo đề**. Tùy chọn hiện khi máy chủ đã cấu hình AI thật và tải được bộ lập kế hoạch MAS. Nếu tệp ma
-trận là PDF, bỏ chọn MAS để tiếp tục với luồng chuẩn.
+Trong hộp thoại tạo đề theo mẫu, chọn mẫu THPT rồi bấm **Tạo đề thi** để chạy
+luồng chuẩn, gồm bước Blind Solver. Nút **Thử tạo lại** cũng dùng luồng chuẩn
+khi tạo yêu cầu mới từ một lần chạy cũ. Tích hợp gọi API có thể yêu cầu lập kế
+hoạch MAS bằng tham số bên dưới.
 
 - Gửi yêu cầu đã xác nhận qua `POST /api/exams/generate?prepare_with_mas=true`.
   Giữ generation body, `Idempotency-Key`, workspace và các ID `uploadedFiles`.
