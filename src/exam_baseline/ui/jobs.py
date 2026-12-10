@@ -785,9 +785,7 @@ class JobManager:
             provider = http_provider(settings, client)
             yield dict.fromkeys(("composer", "illustrator", "solver", "reviewer"), provider)
 
-    def resolve_with_warnings(
-        self, payload, *, prepare_with_mas=False, defer_rag_planning=False
-    ):
+    def resolve_with_warnings(self, payload, *, prepare_with_mas=False, defer_rag_planning=False):
         from exam_baseline.thpt.models import COUNTS as THPT_COUNTS
         from exam_baseline.ui.input_documents import (
             load_documents,
@@ -1177,9 +1175,7 @@ class JobManager:
                     job["retrieval"] = {
                         "status": "success",
                         "gaps": [],
-                        "release_info": {
-                            "mode": "sample_fallback" if sample_fallback else "demo"
-                        },
+                        "release_info": {"mode": "sample_fallback" if sample_fallback else "demo"},
                         "question_contexts": [],
                         "mas_intake_rag": [],
                     }
