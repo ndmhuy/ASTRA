@@ -158,11 +158,14 @@ def test_valid_checks_do_not_excuse_inconsistent_summary(field, value, tmp_path)
     assert result.entries[1].status == "solved"
 
 
-def test_soft_recovery_handles_out_of_order_entries_with_conflicting_summary(tmp_path):
+@pytest.mark.parametrize("allow_soft_recovery", [False, True])
+def test_recovery_handles_out_of_order_entries_with_conflicting_summary(
+    tmp_path, allow_soft_recovery
+):
     first = p2_solve_fixture("P2-1")
     first["status"] = "unsolvable"
     packet = {"entries": [p2_solve_fixture("P2-2"), first]}
-    invocation, calls, _ = run_packet(packet, tmp_path, allow_soft_recovery=True)
+    invocation, calls, _ = run_packet(packet, tmp_path, allow_soft_recovery=allow_soft_recovery)
 
     result, _ = asyncio.run(invocation)
 
