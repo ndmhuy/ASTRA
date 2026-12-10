@@ -131,6 +131,20 @@ def test_soft_recovery_discards_duplicate_question_evidence(tmp_path):
     )
 
 
+@pytest.mark.parametrize("label", ["b", ["b"]])
+def test_soft_recovery_skips_ambiguous_or_malformed_labels(label, tmp_path):
+    first = p2_solve_fixture("P2-1")
+    first["statement_solutions"][0]["label"] = label
+    packet = {"entries": [first, p2_solve_fixture("P2-2")]}
+    invocation, _, _ = run_packet(packet, tmp_path, allow_soft_recovery=True)
+    result, _ = asyncio.run(invocation)
+    assert result.entries[0].status == "ambiguous"
+    assert [s.conclusion for s in result.entries[0].statement_solutions] == [
+        None, None if label == "b" else True, True, True
+    ]
+    assert result.entries[1].status == "solved"
+
+
 def test_auth_failure_is_never_reported_as_unverified_success(tmp_path):
     provider = Responses([ProviderError("provider_auth_error", "Unauthorized", http_status=401)])
     data = {"questions": [{"id": "P2-1"}]}

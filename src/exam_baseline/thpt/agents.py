@@ -1295,15 +1295,19 @@ class SectionSolverAgent(SolverAgent):
                         pass
                 changed = True
                 raw_stmts = raw_entry.get("statement_solutions") if raw_entry else None
-                by_label = {
-                    stmt.get("label"): stmt
-                    for stmt in (raw_stmts if isinstance(raw_stmts, list) else [])
-                    if isinstance(stmt, dict)
-                }
+                by_label = {}
+                duplicate_labels = set()
+                for stmt in raw_stmts if isinstance(raw_stmts, list) else ():
+                    label = stmt.get("label") if isinstance(stmt, dict) else None
+                    if label not in ("a", "b", "c", "d"):
+                        continue
+                    if label in by_label:
+                        duplicate_labels.add(label)
+                    by_label[label] = stmt
                 stmts = []
                 downgraded_labels = []
                 for label in ("a", "b", "c", "d"):
-                    candidate = by_label.get(label)
+                    candidate = None if label in duplicate_labels else by_label.get(label)
                     try:
                         stmts.append(P2StatementSolve.model_validate(candidate).model_dump())
                     except ValidationError:
