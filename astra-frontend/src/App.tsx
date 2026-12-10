@@ -202,8 +202,6 @@ export const App: React.FC = () => {
     : undefined;
   const liveQuestions = active?.questions || [];
   const isGenerating = active?.status === 'generating';
-  const masPlanNeedsChanges = active?.progress?.masPlan?.state === 'blocked'
-    || active?.progress?.masPlan?.state === 'rejected';
   const hasValidExam = Boolean(active && active.status !== 'error' && (active.package || liveQuestions.length > 0 || isGenerating));
   const examMeta = hasValidExam ? (active?.meta || null) : null;
   const prevQuestionCount = active?.previousCount || 0;
@@ -1709,13 +1707,13 @@ export const App: React.FC = () => {
                       </div>
                     )}
                     <div className="canvas-error-recovery-actions">
-                      {!masPlanNeedsChanges && <button
+                      <button
                         type="button"
                         className="button-primary"
                         onClick={() => {
                           cancelTurn();
                           if (active.lastParams) {
-                            void store.generate(active.id, active.lastParams);
+                            void store.generate(active.id, { ...active.lastParams, prepareWithMas: false });
                             return;
                           }
                           const matched = catalogFormats.find(f =>
@@ -1729,10 +1727,10 @@ export const App: React.FC = () => {
                       >
                         <RefreshCw size={14} aria-hidden="true" />
                         <span>Thử tạo lại</span>
-                      </button>}
+                      </button>
                       <button
                         type="button"
-                        className={masPlanNeedsChanges ? "button-primary" : "button-secondary"}
+                        className="button-secondary"
                         onClick={() => {
                           cancelTurn();
                           const matched = catalogFormats.find(f =>
@@ -1745,7 +1743,7 @@ export const App: React.FC = () => {
                         }}
                       >
                         <Settings2 size={14} aria-hidden="true" />
-                        <span>{masPlanNeedsChanges ? 'Chỉnh đầu vào MAS' : 'Chỉnh cấu hình'}</span>
+                        <span>Chỉnh cấu hình</span>
                       </button>
                     </div>
                   </section>
