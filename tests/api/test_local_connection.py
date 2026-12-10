@@ -90,7 +90,8 @@ def test_first_start_and_saving_are_probe_free_and_never_return_key(tmp_path):
         assert not status.json()["configured"]
         # Literal from the provider's published compatible endpoint, independent
         # of DEFAULT_URL so a typo in our bundled defaults cannot validate itself.
-        assert status.json()["baseUrl"] == "https://api.nghimmo.com/v1"
+        assert status.json()["baseUrl"] == "https://api.anthropic.com/v1"
+        assert status.json()["model"] == "claude-haiku-5-5"
         assert KEY_NAME == "ANTHROPIC_API_KEY"
         assert connection.settings.provider == "unconfigured"
         assert client.get("/api/health").json()["demoMode"] is False
@@ -374,7 +375,7 @@ def test_timeout_invalid_json_and_redirect_fail_without_silent_fallback(tmp_path
             with pytest.raises(ProviderError):
                 client.portal.call(connection.baseline.complete, REQUEST)
         assert len(calls) == 3 and connection.configured
-        assert all(request.url.host == "api.nghimmo.com" for request in calls)
+        assert all(request.url.host == "api.anthropic.com" for request in calls)
 
 
 @pytest.mark.parametrize(
@@ -501,3 +502,19 @@ def test_gemini_openai_connection_uses_chat_completions_wire_and_persists_provid
         )
         assert calls[0].headers["Authorization"] == f"Bearer {KEY}"
         assert "anthropic-version" not in calls[0].headers
+
+
+def test_switching_saved_proxy_to_anthropic_requires_a_new_key(tmp_path):
+    old_url = "https://api.nghimmo.com/v1"
+    old_model = "nghi/claude-haiku-4.5"
+    with running(tmp_path) as (client, connection, calls):
+        assert save(client, model=old_model, baseUrl=old_url).status_code == 200
+        assert SharedConnection(connection.path).public()["baseUrl"] == old_url
+        assert save(client, apiKey="").status_code == 422
+        assert connection.public()["model"] == old_model
+        assert save(client, apiKey="fixture-new-anthropic-key").status_code == 200
+        assert connection.public()["baseUrl"] == "https://api.anthropic.com/v1"
+        assert not calls
+        client.portal.call(connection.baseline.complete, REQUEST)
+        assert calls[0].headers["x-api-key"] == "fixture-new-anthropic-key"
+        assert calls[0].url.host == "api.anthropic.com"

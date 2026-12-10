@@ -9,6 +9,7 @@ from exam_baseline.core.checkpoints import GenerationPaused
 from exam_baseline.core.contracts import CompletionRequest, ImageInput, LLMProvider, ProviderError
 from exam_baseline.thpt.models import COUNTS, Slot
 from exam_baseline.thpt.subjects import PROFILES, SECTION_SPEC
+from exam_baseline.thpt.topic_scope import confirmed_topic_scope
 from exam_baseline.ui.errors import UiError
 from exam_baseline.ui.input_documents import DocumentKind, load_documents, original_document
 from exam_baseline.ui.matrix_parser import parse_matrix_document
@@ -123,6 +124,9 @@ async def prepare_thpt_plan(
     materials = await asyncio.to_thread(
         lambda: tuple(as_file(item) for item in documents if item.info.kind != "matrix")
     )
+    instruction = _confirmed_instruction(payload["prompt"], spec, counts)
+    if scope := confirmed_topic_scope(payload):
+        instruction += "\n" + scope.requirement
     callback_failure = None
 
     async def complete(prompt):
@@ -155,7 +159,7 @@ async def prepare_thpt_plan(
                     "thpt-english": "Tiếng Anh",
                 }.get(payload["formatId"], payload["subject"]),
                 grade=payload["grade"],
-                instruction=_confirmed_instruction(payload["prompt"], spec, counts),
+                instruction=instruction,
                 matrix=matrix_file,
                 materials=materials,
             ),
