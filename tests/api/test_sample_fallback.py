@@ -113,8 +113,7 @@ def test_sample_fallback_generates_thpt_exam_when_demo_mode_is_off(tmp_path: Pat
         assert len(package["questions"]) == 22
         assert package["isDemo"] is True
         assert not any(
-            warning.get("code") == "sample_fallback"
-            for warning in package.get("warnings", [])
+            warning.get("code") == "sample_fallback" for warning in package.get("warnings", [])
         )
 
 
@@ -135,8 +134,7 @@ def test_sample_fallback_generates_vact_exam_when_demo_mode_is_off(tmp_path: Pat
         assert len(package["questions"]) == 120
         assert package["isDemo"] is True
         assert not any(
-            warning.get("code") == "sample_fallback"
-            for warning in package.get("warnings", [])
+            warning.get("code") == "sample_fallback" for warning in package.get("warnings", [])
         )
 
 
