@@ -19,6 +19,9 @@ const PART_LABELS: Record<string, string> = {
 
 export function humanizeErrorMessage(message?: string, code?: string): string {
   const raw = (message || '').trim();
+  if (code === 'retrieval_gap' || /RAG could not supply context/i.test(raw)) {
+    return 'Chủ đề thầy cô yêu cầu chưa có trong tài liệu đính kèm hoặc chương trình chuẩn của môn học này. Thầy cô hãy điều chỉnh lại chủ đề hoặc bổ sung tài liệu phù hợp rồi thử tạo lại.';
+  }
   if (code === 'provider_access_denied') {
     return 'Dịch vụ từ chối request (HTTP 403). Kiểm tra endpoint và cách xác thực trong Kết nối AI; mã lỗi này chưa xác định được quyền dùng model.';
   }

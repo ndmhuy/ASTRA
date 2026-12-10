@@ -20,6 +20,7 @@ import type {
 } from '../types/exam';
 import type { ExamFormat, ExportFormat } from '../types/exam';
 import { humanizeErrorMessage } from '../utils/userMessages.ts';
+import { buildNoApiDemoParams } from '../utils/sampleFallback.ts';
 import type { InputDocument } from './inputDocuments';
 import { adaptStudentPaper } from './contractPaper.ts';
 
@@ -783,16 +784,31 @@ export class ApiExamService implements IExamService {
   }
 
   async startGeneration(params: ExamRequestParams, workspaceId?: string): Promise<{ jobId: string }> {
-    const { clientRequestId, prepareWithMas, ...payload } = params;
-    const search = new URLSearchParams();
-    if (workspaceId) search.set('workspace_id', workspaceId);
-    if (prepareWithMas) search.set('prepare_with_mas', 'true');
-    const query = search.size ? `?${search}` : '';
-    return requestJson(`${this.baseUrl}/exams/generate${query}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'Idempotency-Key': clientRequestId || crypto.randomUUID() },
-      body: JSON.stringify(payload)
-    });
+    const post = (requestParams: ExamRequestParams) => {
+      const { clientRequestId, prepareWithMas, sampleFallback, ...payload } = requestParams;
+      const search = new URLSearchParams();
+      if (workspaceId) search.set('workspace_id', workspaceId);
+      if (prepareWithMas) search.set('prepare_with_mas', 'true');
+      if (sampleFallback) search.set('sample_fallback', 'true');
+      const query = search.size ? `?${search}` : '';
+      return requestJson<{ jobId: string }>(`${this.baseUrl}/exams/generate${query}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'Idempotency-Key': clientRequestId || crypto.randomUUID() },
+        body: JSON.stringify(payload)
+      });
+    };
+
+    try {
+      return await post(params);
+    } catch (error) {
+      if (!params.sampleFallback && error instanceof ApiError && error.code === 'provider_not_configured') {
+        return await post({
+          ...buildNoApiDemoParams(),
+          clientRequestId: crypto.randomUUID(),
+        });
+      }
+      throw error;
+    }
   }
 
   onProgress(jobId: string, callback: (progress: GenerationProgress) => void): () => void {

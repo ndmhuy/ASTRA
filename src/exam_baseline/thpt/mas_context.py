@@ -192,12 +192,19 @@ def adapt_mas_result(result, payload, subject):
         if isinstance(record, dict) and isinstance(record.get("gaps"), list):
             gaps.extend(gap for gap in record["gaps"] if isinstance(gap, dict) and gap not in gaps)
     if result["state"] == "blocked":
-        raise MasPlanError(
-            "mas_plan_blocked",
-            "Kế hoạch còn mục cần xử lý. "
-            "Hãy kiểm tra địa chỉ ô hoặc nguồn được nêu trong cảnh báo.",
-            {"gaps": gaps, "revision": plan.get("plan_revision")},
+        missing = next(
+            (gap.get("addresses") for gap in gaps if gap.get("code") == "mas_unfilled_cells"),
+            None,
         )
+        details = {"gaps": gaps, "revision": plan.get("plan_revision")}
+        message = "Kế hoạch còn mục cần xử lý. Hãy kiểm tra các ô hoặc nguồn trong cảnh báo."
+        if isinstance(missing, list) and missing:
+            details["missingCellCount"] = len(missing)
+            message = (
+                f"MAS chưa lập được nội dung cho {len(missing)} ô của mẫu đề. "
+                "Hãy bổ sung ma trận theo mẫu đã chọn và kiểm tra phạm vi trong cảnh báo."
+            )
+        raise MasPlanError("mas_plan_blocked", message, details)
     revision = plan.get("plan_revision")
     if (
         plan.get("version") != 2
@@ -241,11 +248,15 @@ def adapt_mas_result(result, payload, subject):
     if isinstance(report := plan.get("intake_report"), dict) and isinstance(
         claims := report.get("claims"), list
     ):
-        # The job archive keeps the full report. Omit hash-only proposed claims from prompts.
+        # The job archive keeps the full report. Content hashes attest to values
+        # already in cells and are unnecessary for writing questions. Keep source
+        # IDs, addresses and claim status for source-aware authoring.
         context["intake_report"] = {
             **report,
             "claims": [
-                claim
+                {key: value for key, value in claim.items() if key != "value_hash"}
+                if isinstance(claim, dict)
+                else claim
                 for claim in claims
                 if not isinstance(claim, dict)
                 or claim.get("source_hash")

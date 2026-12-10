@@ -37,9 +37,8 @@ hoạch MAS bằng tham số bên dưới.
   Backend lưu loại của từng tệp đính kèm khi xếp hàng, ưu tiên vai trò trong
   `inputSpec.documents`. Resume và retry giữ vai trò đã lưu kể cả khi metadata
   của tệp được sửa sau đó. MAS kiểm SHA-256 của tệp gốc và nhận một ma trận
-  CSV, DOCX hoặc XLSX.
-  Với ma trận PDF, dùng luồng tạo đề tiêu chuẩn không bật cờ MAS. Tệp tải bằng
-  bản cũ cần được đính kèm lại nếu thiếu bản gốc. Dùng cờ này cho preset THPT có model.
+  PDF, CSV, DOCX hoặc XLSX. Tệp tải bằng bản cũ cần được đính kèm lại nếu thiếu
+  bản gốc. Dùng cờ này cho preset THPT có model.
 - Lấy `GET /api/exams/{jobId}/status` hoặc luồng events. Sau lập kế hoạch có
   `masPlan.{state,revision,gaps}`. Hiển thị chi tiết cảnh báo ready khi người dùng
   cần kiểm tra đề. Nếu job failed, dùng `error.code`, `message` và `details`.

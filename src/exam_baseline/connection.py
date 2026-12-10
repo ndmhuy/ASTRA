@@ -557,6 +557,12 @@ def install_connection(app, manager):
     async def admit(request, call_next):
         if not requires_ai(request.method, request.url.path):
             return await call_next(request)
+        if (
+            request.method == "POST"
+            and request.url.path == "/api/exams/generate"
+            and request.query_params.get("sample_fallback") == "true"
+        ):
+            return await call_next(request)
         async with manager.lock:
             if not manager.configured:
                 return JSONResponse(

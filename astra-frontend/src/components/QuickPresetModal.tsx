@@ -80,6 +80,7 @@ export const QuickPresetModal: React.FC<Props> = ({ documents, onDocumentsChange
     thptFormats.find(format => format.available) ||
     thptFormats[0];
   const selected = masterGroup === 'thpt' ? selectedThpt : dgnlFormat;
+
   const toggleGroupExpand = (group: 'thpt' | 'dgnl') => {
     setExpandedGroup(prev => ({ ...prev, [group]: !expandedGroup[group] }));
   };

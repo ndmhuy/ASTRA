@@ -33,7 +33,7 @@ import { ExamPaperView, type ExamCanvasViewMode, type ExamPaperControls } from '
 import type { InputDocument } from './services/inputDocuments';
 import type { ChatMessage, ExamFormat, ExamRequestParams, QuestionItem, Subject } from './types/exam';
 import { QuestionEditor, type QuestionEditorControls } from './components/QuestionEditor';
-import { ApiError, evaluateExamFormat, examService, getExamFormats, type QuestionRegeneration } from './services/examService';
+import { ApiError, evaluateExamFormat, examService, getBackendHealth, getExamFormats, type QuestionRegeneration } from './services/examService';
 import { prepareParams, type Intake } from './agent/intake';
 import { noteLabel, type Note } from './agent/notes';
 import { ExamVersionHistory } from './components/ExamVersionHistory';
@@ -83,6 +83,13 @@ export const App: React.FC = () => {
   const transitionTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const composerOrigin = useRef<DOMRect | null>(null);
   const [store] = useState(() => new ExamSessions(examService));
+  const generateFromChat = async (id: string, request: ExamRequestParams, afterGeneration?: ExamView[]) => {
+    if (request.examType === 'THPT_STANDARD') {
+      const health = await getBackendHealth();
+      if (!health?.demoMode) request = { ...request, prepareWithMas: true };
+    }
+    return store.generate(id, request, afterGeneration);
+  };
   const sessions = useSyncExternalStore(store.subscribe, store.getSnapshot);
   const libraryError = useSyncExternalStore(store.subscribe, store.getLibraryError);
   const browserImport = useSyncExternalStore(store.subscribe, store.getBrowserImport);
@@ -574,7 +581,7 @@ export const App: React.FC = () => {
             if (!request || !current || !['draft', 'error'].includes(current.status) || current.generationStopped || generationJob(current)) {
               return failure(issue ?? 'Cấu hình này chưa sẵn sàng để tạo đề.');
             }
-            const jobId = await store.generate(id, request, current.intake?.afterGeneration);
+            const jobId = await generateFromChat(id, request, current.intake?.afterGeneration);
             if (!jobId) return failure(latest()?.error ?? 'Mình chưa bắt đầu được lượt soạn đề.');
             return {status: 'accepted', text: 'Yêu cầu đã được nhận. Mình sẽ cập nhật khi đề hoàn tất. Bạn có thể hỏi “đang soạn tới đâu?” ngay trong chat.'};
           },
@@ -1325,7 +1332,20 @@ export const App: React.FC = () => {
               run: async (_sourceId, uploadedFiles) => {
                 flushSync(() => { setShowQuickModal(false); setAgentSelection(undefined); });
                 store.setIntake(current.id, { ...intake, topic: proposal.topic, phase: 'confirmed', validation: 'passed' });
-                const job = await store.generate(current.id, { ...payload, uploadedFiles: uploadedFiles ?? payload.uploadedFiles });
+                const ids = uploadedFiles ?? payload.uploadedFiles;
+                const selected = (store.getSnapshot().find(session => session.id === current.id)?.inputDocuments ?? [])
+                  .filter(document => ids.includes(document.id));
+                const job = await generateFromChat(current.id, {
+                  ...payload,
+                  uploadedFiles: ids,
+                  inputSpec: {
+                    schemaVersion: 'exam-input-spec-v1',
+                    topics: proposal.topic ? [proposal.topic] : [],
+                    requirements: [],
+                    sourcePreference: 'default',
+                    documents: selected.map(document => ({ id: document.id, kind: document.kind })),
+                  },
+                });
                 if (job) return { status: 'accepted', text: 'Máy chủ đã nhận công việc tạo đề. Thầy cô có thể trao đổi tiếp trong khi đợi.' };
                 const actual = store.getSnapshot().find(item => item.id === current.id);
                 return actual?.errorCode === 'network_error'
@@ -1653,7 +1673,7 @@ export const App: React.FC = () => {
                       const {params,error:problem} = paramsForSpec(active.intake,catalogFormats,active.inputDocuments??[]);
                       if (!params) {store.appendMessage(active.id,'assistant',problem??'Cấu hình chưa hợp lệ.');return;}
                       setPendingConfirmation(null);
-                      void store.generate(active.id, params);
+                      void generateFromChat(active.id, params);
                     }}
                     onOpenModal={() => {
                       const fmtId = chatDrafts[active.id]?.formatId;
@@ -1838,6 +1858,7 @@ export const App: React.FC = () => {
                   header={<CanvasHeader
                     examMeta={examMeta}
                     isGenerating={isGenerating}
+                    isDemo={Boolean(active.package?.isDemo)}
                     canExport={active.package?.approved === true && !active.artifactChanged}
                     showApprove={active.status === 'complete' && !active.package?.approved && !active.artifactChanged}
                     canApprove={store.canApprove(active.id)}
