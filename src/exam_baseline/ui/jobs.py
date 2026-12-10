@@ -55,6 +55,7 @@ from exam_baseline.thpt.subjects import (
     english_groups_for_passages,
     subject_request,
 )
+from exam_baseline.thpt.topic_scope import confirmed_topic_scope
 from exam_baseline.thpt.visuals import visual_issues
 from exam_baseline.ui.adjacent_workflow import (
     AdjacentOrchestrator,
@@ -1115,7 +1116,10 @@ class JobManager:
             gaps = result.get("gaps", []) if isinstance(result, dict) else []
             try:
                 mapped, context, gaps = adapt_mas_result(
-                    result, job["nativeRequest"], job["request"]["subject"]
+                    result,
+                    job["nativeRequest"],
+                    job["request"]["subject"],
+                    topic_scope=confirmed_topic_scope(job["request"]),
                 )
                 native = native_type.model_validate({**mapped, "mas_context": context})
                 updates = {

@@ -412,14 +412,15 @@ def test_large_plan_reaches_composer_without_replanning(tmp_path, monkeypatch, l
 
     if legacy_rejection:
 
-        def reject_on_old_version(*args):
+        def reject_on_old_version(*args, **kwargs):
             raise MasPlanError("mas_context_limit", "Giới hạn cũ.", {"maxBytes": 65536})
 
         monkeypatch.setattr("exam_baseline.ui.jobs.adapt_mas_result", reject_on_old_version)
 
     app, providers = fixture_app(tmp_path)
     with TestClient(app) as client:
-        job = start(client)
+        scope = {"prompt": "Soạn đề Toán chỉ gồm xác suất."} if legacy_rejection else {}
+        job = start(client, **scope)
         state = wait(client, job)
         if legacy_rejection:
             assert state["error"]["code"] == "mas_context_limit"
@@ -434,3 +435,7 @@ def test_large_plan_reaches_composer_without_replanning(tmp_path, monkeypatch, l
 
     assert len(captured) == 1
     assert providers["composer"].calls[0]["mas_context"]["disclosures"] == [disclosure]
+    if legacy_rejection:
+        first_call = providers["composer"].calls[0]
+        assert first_call["mas_context"]["teacher_topic"] == "Xác suất"
+        assert {slot["topic"] for slot in first_call["slots"]} == {"Xác suất"}
