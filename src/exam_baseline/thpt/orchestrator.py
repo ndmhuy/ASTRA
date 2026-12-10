@@ -27,6 +27,7 @@ from exam_baseline.thpt.agents import (
     ComposerAgent,
     IllustratorAgent,
     ReviewerAgent,
+    SectionComposer,
     SectionSolverAgent,
     SolverAgent,
 )
@@ -390,6 +391,12 @@ class Orchestrator:
                     validate=validate,
                     max_attempts=1 if agent.role == "reviewer" else 3,
                 )
+            except ContractError as exc:
+                if not isinstance(agent, SectionComposer) or validate is None:
+                    raise
+                response = await agent.fill_incomplete_batch(provider, data, exc, validate=validate)
+                if response is None:
+                    raise
             except Exception:
                 report["active_stage"] = agent.role
                 report["active_part"] = active_part

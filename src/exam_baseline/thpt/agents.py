@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections import Counter
 from copy import deepcopy
 from decimal import Decimal, InvalidOperation
 from fractions import Fraction
@@ -115,6 +116,16 @@ def _replace_questions(text, original, indices, stage):
     for index, replacement in zip(indices, replacements, strict=True):
         merged[index] = replacement
     return json.dumps({"questions": merged}, ensure_ascii=False)
+
+
+def _section_packet(text):
+    try:
+        packet = json.loads(text)
+    except (TypeError, ValueError):
+        return None
+    if isinstance(packet, dict) and isinstance(packet.get("questions"), list):
+        return packet
+    return None
 
 
 def _replace_entries(text, original, indices, stage):
@@ -488,6 +499,7 @@ class Agent:
         targeted = None
         last_validation_error = None
         last_text = None
+        last_section_text = None
         # Schema repair is separate from the once-only content review policy.
         # Reviewer itself is never called a second time, even for invalid JSON.
         attempts = 1 if self.role == "reviewer" else max(1, max_attempts)
@@ -510,6 +522,8 @@ class Agent:
                 if targeted:
                     text = self.merge_targeted(text, original, indices)
                 last_text = text
+                if isinstance(self, SectionComposer) and _section_packet(text) is not None:
+                    last_section_text = text
                 response = contract.model_validate_json(
                     text, context={**data, "validate_short_answers": self.role == "composer"}
                 )
@@ -556,13 +570,115 @@ class Agent:
             return fallback, completion
         if last_validation_error is not None:
             raise last_validation_error
-        raise ContractError(self.role, fields)
+        raise ContractError(self.role, fields, response_text=last_section_text or last_text)
 
     def recover_unverified(self, data, contract, text, validate):
         return None
 
 
-class ComposerAgent(Agent):
+class SectionComposer(Agent):
+    """Recover an incomplete section without replacing its valid questions."""
+
+    def system_prompt(self, data, *, correction=False):
+        prompt = super().system_prompt(data, correction=correction)
+        if data.get("batch_recovery"):
+            prompt += (
+                "\nWrite only the listed slots in order. The full section counts above apply "
+                "to the final merged section. Keep a distinct stem for each slot and do not "
+                "repeat any stem listed in previous_stems."
+            )
+        return prompt
+
+    async def fill_incomplete_batch(self, provider, data, error, *, validate):
+        if not error.response_text or not data.get("slots") or isinstance(data.get("group"), dict):
+            return None
+        packet = _section_packet(error.response_text)
+        if packet and packet.get("passage"):
+            return None
+        candidates = packet["questions"] if packet else []
+
+        contract = self.contract(data)
+        question_model = get_args(contract.model_fields["questions"].annotation)[0]
+        slots = data["slots"]
+        by_id = {
+            item["id"]: item
+            for item in candidates
+            if isinstance(item, dict) and isinstance(item.get("id"), str)
+        }
+        occurrences = Counter(
+            item["id"]
+            for item in candidates
+            if isinstance(item, dict) and isinstance(item.get("id"), str)
+        )
+        accepted = {}
+        previous = list(data.get("previous_stems", []))
+        seen = {stem.strip().casefold() for stem in previous}
+        context = {**data, "validate_short_answers": True}
+        for slot in slots:
+            if occurrences[slot["id"]] != 1:
+                continue
+            try:
+                question = question_model.model_validate(by_id.get(slot["id"]), context=context)
+            except ValidationError:
+                continue
+            stem = question.stem.strip().casefold()
+            if stem not in seen:
+                accepted[question.id] = question
+                seen.add(stem)
+                previous.append(question.stem)
+        missing = [slot for slot in slots if slot["id"] not in accepted]
+
+        async def generate(subset):
+            ids = [slot["id"] for slot in subset]
+            allowed_evidence = tuple(
+                f"=== [UNTRUSTED_RAG_EVIDENCE | question_id={id_} |" for id_ in ids
+            )
+            payload = {
+                **data,
+                **context_for_slots(data.get("mas_context"), ids),
+                "slots": subset,
+                "batch_recovery": True,
+                "previous_stems": previous,
+                "reference_material": [
+                    ref
+                    for ref in data.get("reference_material", [])
+                    if not ref.startswith("=== [UNTRUSTED_RAG_EVIDENCE | question_id=")
+                    or ref.startswith(allowed_evidence)
+                ],
+            }
+
+            def check(section):
+                if [question.id for question in section.questions] != ids:
+                    raise ValueError(f"Return exactly the requested question IDs: {', '.join(ids)}")
+                stems = [question.stem.strip().casefold() for question in section.questions]
+                if len(set(stems)) != len(stems) or seen.intersection(stems):
+                    raise ValueError("Rewrite stems that repeat each other or previous_stems")
+
+            section, _ = await self.run(provider, payload, validate=check, max_attempts=2)
+            for question in section.questions:
+                accepted[question.id] = question
+                seen.add(question.stem.strip().casefold())
+                previous.append(question.stem)
+
+        batch_size = 3
+        for offset in range(0, len(missing), batch_size):
+            subset = missing[offset : offset + batch_size]
+            try:
+                await generate(subset)
+            except ValueError:
+                if len(subset) == 1:
+                    raise
+                for slot in subset:
+                    await generate([slot])
+
+        combined = contract.model_validate(
+            {"questions": [accepted[slot["id"]].model_dump() for slot in slots]}, context=context
+        )
+        validate(combined)
+        return combined
+
+
+class ComposerAgent(SectionComposer):
     role = "composer"
     response = Section
     supports_soft_recovery = True
@@ -698,8 +814,21 @@ or tuples/vectors. For multiple choice, use A/B/C/D exactly.
         )
 
     def contract(self, data: dict):
-        return {"P1": MultipleChoiceSection, "P2": TrueFalseSection, "P3": ShortAnswerSection}.get(
-            data.get("part"), Section
+        section = {
+            "P1": MultipleChoiceSection,
+            "P2": TrueFalseSection,
+            "P3": ShortAnswerSection,
+        }.get(data.get("part"), Section)
+        if not data.get("batch_recovery"):
+            return section
+        count = len(data["slots"])
+        return create_model(
+            "ComposerSubset",
+            __base__=section,
+            questions=(
+                section.model_fields["questions"].annotation,
+                Field(min_length=count, max_length=count),
+            ),
         )
 
     def recover_unverified(self, data, contract, text, validate):

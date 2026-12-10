@@ -11,8 +11,8 @@ from exam_baseline.thpt import template
 from exam_baseline.thpt.agents import (
     COMMON,
     QUESTION_FORMAT,
-    Agent,
     ReviewerAgent,
+    SectionComposer,
     SolverAgent,
     _sanitize_math_text,
     recover_single_answer_entries,
@@ -98,14 +98,44 @@ def normalize_subject_response(text):
     return (json.dumps(fixed, ensure_ascii=False), True) if fixed != packet else (text, normalized)
 
 
-class SubjectComposer(Agent):
+def normalize_subject_section(text):
+    text, normalized = normalize_subject_response(text)
+    try:
+        packet = json.loads(text)
+    except ValueError:
+        return text, normalized
+    questions = packet.get("questions") if isinstance(packet, dict) else None
+    if not isinstance(questions, list):
+        return text, normalized
+
+    changed = False
+    for question in questions:
+        if not isinstance(question, dict) or not str(question.get("id")).startswith("P2-"):
+            continue
+        statements = question.get("statements")
+        if (
+            isinstance(question.get("answer"), str)
+            and isinstance(statements, list)
+            and len(statements) == 4
+            and all(
+                isinstance(statement, dict) and isinstance(statement.get("answer"), bool)
+                for statement in statements
+            )
+        ):
+            # A complete P2 key lives on the statements. Discard the redundant field.
+            del question["answer"]
+            changed = True
+    return (json.dumps(packet, ensure_ascii=False), True) if changed else (text, normalized)
+
+
+class SubjectComposer(SectionComposer):
     common = SUBJECT_COMMON
     role = "composer"
     response = SubjectSection
     supports_soft_recovery = True
     instruction = SUBJECT_INSTRUCTION
     wire_schema = staticmethod(compact_schema)
-    normalize_response = staticmethod(normalize_subject_response)
+    normalize_response = staticmethod(normalize_subject_section)
 
     def __init__(self, *, allow_soft_recovery: bool = False):
         self.allow_soft_recovery = allow_soft_recovery
@@ -127,6 +157,8 @@ class SubjectComposer(Agent):
         elif part == "P2":
             question["required"].append("statements")
             question["properties"]["statements"].update(minItems=4, maxItems=4)
+            question["properties"]["answer"] = {"type": "null"}
+            question["properties"]["choices"]["maxProperties"] = 0
         return wire
 
     def contract_feedback(self, data, text, fields):
@@ -141,6 +173,11 @@ class SubjectComposer(Agent):
         if any("given question IDs" in field["message"] for field in fields):
             ids = ", ".join(slot["id"] for slot in data["slots"])
             feedback["instruction"] += f" Return exactly these IDs in order: {ids}."
+        if any("P2 requires exactly four statements" in field["message"] for field in fields):
+            feedback["instruction"] += (
+                " For each P2 question, put a boolean answer on each of its four statements."
+                " Omit the question-level answer or set it to null, and leave choices empty."
+            )
         return feedback
 
     def recover_unverified(self, data, contract, text, validate):
@@ -231,10 +268,19 @@ class SubjectComposer(Agent):
         def check_batch(section):
             if [q.id for q in section.questions] != [slot["id"] for slot in data["slots"]]:
                 raise ValueError("Use exactly the given question IDs in order")
-            stems = [q.stem.strip().casefold() for q in section.questions]
-            previous = {stem.strip().casefold() for stem in data.get("previous_stems", [])}
-            if len(set(stems)) != len(stems) or previous.intersection(stems):
-                raise ValueError("Rewrite duplicate stems as new questions testing the same slot")
+            seen = {stem.strip().casefold() for stem in data.get("previous_stems", [])}
+            duplicates = []
+            for question in section.questions:
+                stem = question.stem.strip().casefold()
+                if stem in seen:
+                    duplicates.append(question.id)
+                seen.add(stem)
+            if duplicates:
+                ids = ", ".join(duplicates)
+                raise ValueError(
+                    f"Rewrite duplicate stems for {ids} as new questions testing the same slots. "
+                    "Preserve the other questions and the batch order."
+                )
             group = data["group"]
             needs_passage = isinstance(group, dict) and group["kind"] != "ordering"
             if bool(section.passage and section.passage.strip()) != needs_passage:

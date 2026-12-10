@@ -16,6 +16,7 @@ space hspace vspace le leq leqslant nleqslant ge geq geqslant ngeqslant ne neq l
 simeq equiv cong propto pm mp times div cdot ast star circ bullet oplus otimes wedge vee
 bigcup bigcap to mapsto gets rightarrow leftarrow longrightarrow longleftarrow longleftrightarrow
 Rightarrow Leftarrow Leftrightarrow leftrightarrow Longrightarrow Longleftarrow Longleftrightarrow
+rightleftharpoons
 iff implies impliedby therefore because in notin ni subset subseteq subsetneq supset supseteq
 supsetneq cup cap setminus emptyset varnothing forall exists neg land lor angle measuredangle
 perp parallel nparallel mid nmid colon bmod pmod triangle square degree infty partial nabla ell
