@@ -1226,8 +1226,6 @@ class JobManager:
                     report = await run_adjacent_demo_job(request, output, progress)
                 elif demo_active:
                     report = await run_demo_job(request, output, progress, is_vact=is_vact)
-                if sample_fallback and isinstance(report, dict):
-                    report = {**report, "sample_fallback": True}
                 else:
                     async with self.provider_scope() as providers:
 
@@ -1288,6 +1286,8 @@ class JobManager:
                                 path / "checkpoints" for path in prior_attempts
                             ),
                         )
+                if sample_fallback and isinstance(report, dict):
+                    report = {**report, "sample_fallback": True}
                 job = self._active_generation(job_id)
                 if report.get("execution_status") != "completed":
                     raise UiError(
