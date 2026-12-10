@@ -210,7 +210,7 @@ def test_incomplete_math_batch_keeps_valid_questions_and_fills_only_missing_slot
         for slot in call["slots"]
     ]
     assert recovered_ids == [f"P1-{n}" for n in range(2, 13)]
-    saved = json.loads((output / "_internal/revision_1/P1.json").read_text())
+    saved = json.loads((output / "_internal/revision_1/P1.json").read_text(encoding="utf-8"))
     assert saved["questions"][0]["stem"] == "Tính $2 + 1$ theo đề xuất ban đầu."
     assert len(saved["questions"]) == 12
 
