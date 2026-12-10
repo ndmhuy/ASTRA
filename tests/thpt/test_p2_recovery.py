@@ -76,6 +76,7 @@ def run_packet(packet, tmp_path, *, allow_soft_recovery=False, solver_repair=Fal
     provider = Responses([text, text])
     calls = []
     questions = student_view([question(s) for s in request().slots[12:14]])
+
     def check_solutions(solutions):
         if [entry.question_id for entry in solutions.entries] != [q["id"] for q in questions]:
             raise ValueError("Solver must cover P2 in matrix order")
@@ -146,7 +147,10 @@ def test_soft_recovery_skips_ambiguous_or_malformed_labels(label, tmp_path):
     result, _ = asyncio.run(invocation)
     assert result.entries[0].status == "ambiguous"
     assert [s.conclusion for s in result.entries[0].statement_solutions] == [
-        None, None if label == "b" else True, True, True
+        None,
+        None if label == "b" else True,
+        True,
+        True,
     ]
     assert result.entries[1].status == "solved"
 

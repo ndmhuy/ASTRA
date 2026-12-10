@@ -1249,7 +1249,9 @@ class SectionSolverAgent(SolverAgent):
             return None
         is_p2 = all(q["id"].startswith("P2-") for q in questions)
         if is_p2:
-            if data.get("solver_repair") or not (self.allow_unverified_p2 or self.allow_soft_recovery):
+            if data.get("solver_repair") or not (
+                self.allow_unverified_p2 or self.allow_soft_recovery
+            ):
                 return None
         elif not self.allow_soft_recovery:
             return None
