@@ -295,11 +295,24 @@ python -m rag_workflow.eval --demo --mode all
 
 ## Development and verification
 
+Use the project environment from the repository root. For a fresh Windows
+checkout with Python 3.11:
+
 ```powershell
-python -m venv .venv
-./.venv/Scripts/python.exe -m pip install -r requirements-dev.txt
-./.venv/Scripts/python.exe scripts/verify.py
+py -3.11 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install -r requirements-tested.txt -e ".[dev]"
+.\.venv\Scripts\python.exe scripts/verify.py
 ```
+
+On systems with Bash, `bash scripts/verify.sh` runs the same checks with
+`python` from the active environment. Set `RAG_PYTHON` to select a different
+interpreter.
+
+The runner compiles Python sources and uses CI's Ruff scope (`src`, `tests`,
+and `scripts`). It checks Git candidates, runs the pytest suite, and exercises
+the API over loopback with the mock provider. If Node is available, it also
+checks the RAG workbench JavaScript syntax. The runner attempts each check and
+returns a nonzero exit status if any check fails.
 
 Browser checks need separately pinned `requirements-browser.txt` and installed Chrome:
 
