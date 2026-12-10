@@ -71,13 +71,14 @@ def invalid_packet():
     return {"entries": entries}
 
 
-def run_packet(packet, tmp_path, *, allow_soft_recovery=False):
+def run_packet(packet, tmp_path, *, allow_soft_recovery=False, solver_repair=False):
     text = packet if isinstance(packet, str) else json.dumps(packet)
     provider = Responses([text, text])
     calls = []
     questions = student_view([question(s) for s in request().slots[12:14]])
     invocation = SectionSolverAgent(allow_soft_recovery=allow_soft_recovery).run(
-        RecordingProvider(provider, "solver", 1, calls, tmp_path), {"questions": questions}
+        RecordingProvider(provider, "solver", 1, calls, tmp_path),
+        {"questions": questions, **({"solver_repair": True} if solver_repair else {})},
     )
     return invocation, calls, provider
 
@@ -143,6 +144,15 @@ def test_soft_recovery_skips_ambiguous_or_malformed_labels(label, tmp_path):
         None, None if label == "b" else True, True, True
     ]
     assert result.entries[1].status == "solved"
+
+
+def test_solver_repair_cannot_replace_prior_evidence_with_soft_recovery(tmp_path):
+    invocation, calls, _ = run_packet(
+        invalid_packet(), tmp_path, allow_soft_recovery=True, solver_repair=True
+    )
+    with pytest.raises(ContractError):
+        asyncio.run(invocation)
+    assert all("recovery" not in call for call in calls)
 
 
 def test_auth_failure_is_never_reported_as_unverified_success(tmp_path):
