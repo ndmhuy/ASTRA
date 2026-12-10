@@ -11,8 +11,8 @@ from exam_baseline.thpt import template
 from exam_baseline.thpt.agents import (
     COMMON,
     QUESTION_FORMAT,
-    Agent,
     ReviewerAgent,
+    SectionComposer,
     SolverAgent,
     _sanitize_math_text,
     recover_single_answer_entries,
@@ -128,7 +128,7 @@ def normalize_subject_section(text):
     return (json.dumps(packet, ensure_ascii=False), True) if changed else (text, normalized)
 
 
-class SubjectComposer(Agent):
+class SubjectComposer(SectionComposer):
     common = SUBJECT_COMMON
     role = "composer"
     response = SubjectSection
