@@ -1249,13 +1249,16 @@ class SectionSolverAgent(SolverAgent):
             return None
         is_p2 = all(q["id"].startswith("P2-") for q in questions)
         if is_p2:
-            if not (self.allow_unverified_p2 or self.allow_soft_recovery):
+            if data.get("solver_repair") or not (
+                self.allow_unverified_p2 or self.allow_soft_recovery
+            ):
                 return None
         elif not self.allow_soft_recovery:
             return None
 
         expected_ids = [q["id"] for q in questions]
         by_id: dict[str, dict] = {}
+        duplicate_p2_ids: set[str] = set()
         raw_entries = None
         if text:
             try:
@@ -1264,7 +1267,10 @@ class SectionSolverAgent(SolverAgent):
                     raw_entries = packet["entries"]
                     for item in raw_entries:
                         if isinstance(item, dict) and isinstance(item.get("question_id"), str):
-                            by_id.setdefault(item["question_id"], item)
+                            qid = item["question_id"]
+                            if is_p2 and qid in by_id:
+                                duplicate_p2_ids.add(qid)
+                            by_id.setdefault(qid, item)
             except (ValueError, TypeError, AttributeError):
                 raw_entries = None
 
@@ -1281,7 +1287,7 @@ class SectionSolverAgent(SolverAgent):
         changed = False
         if is_p2:
             for qid in expected_ids:
-                raw_entry = by_id.get(qid)
+                raw_entry = None if qid in duplicate_p2_ids else by_id.get(qid)
                 if raw_entry is not None:
                     try:
                         validated = P2Solution.model_validate(raw_entry)
@@ -1291,19 +1297,21 @@ class SectionSolverAgent(SolverAgent):
                         pass
                 changed = True
                 raw_stmts = raw_entry.get("statement_solutions") if raw_entry else None
-                by_label = {
-                    stmt.get("label"): stmt
-                    for stmt in (raw_stmts if isinstance(raw_stmts, list) else [])
-                    if isinstance(stmt, dict)
-                }
+                by_label = {}
+                duplicate_labels = set()
+                for stmt in raw_stmts if isinstance(raw_stmts, list) else ():
+                    label = stmt.get("label") if isinstance(stmt, dict) else None
+                    if label not in ("a", "b", "c", "d"):
+                        continue
+                    if label in by_label:
+                        duplicate_labels.add(label)
+                    by_label[label] = stmt
                 stmts = []
-                downgraded_labels = []
                 for label in ("a", "b", "c", "d"):
-                    candidate = by_label.get(label)
+                    candidate = None if label in duplicate_labels else by_label.get(label)
                     try:
                         stmts.append(P2StatementSolve.model_validate(candidate).model_dump())
                     except ValidationError:
-                        downgraded_labels.append(label)
                         stmts.append(
                             {
                                 "label": label,
@@ -1315,6 +1323,14 @@ class SectionSolverAgent(SolverAgent):
                                 "conclusion": None,
                             }
                         )
+                if all(statement["conclusion"] is not None for statement in stmts):
+                    # Checked statements cannot resolve a contradictory Solver summary.
+                    from exam_baseline.thpt.p2_recovery import unknown
+
+                    stmts = [
+                        unknown(label, "Tóm tắt Solver không khớp hợp đồng.").model_dump()
+                        for label in "abcd"
+                    ]
                 recovered_entries.append(
                     P2Solution.model_validate(
                         {
@@ -1324,7 +1340,9 @@ class SectionSolverAgent(SolverAgent):
                         }
                     ).model_dump()
                 )
-                label_text = ", ".join(downgraded_labels) or "a, b, c, d"
+                label_text = ", ".join(
+                    statement["label"] for statement in stmts if statement["conclusion"] is None
+                )
                 warnings.append(
                     {
                         "code": "solver_unverified_p2",

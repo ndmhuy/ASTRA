@@ -749,11 +749,18 @@ def test_invalid_scope_idempotency_conflict_and_retrieval_gaps(tmp_path):
         assert client.get("/api/exams/not-a-uuid/status").status_code == 422
 
 
-def test_spending_guard_failure_reaches_the_teacher_without_http_unknown(tmp_path):
+@pytest.mark.parametrize(
+    "code,message,expected",
+    [
+        ("spend_limit_exceeded", "ASTRA đã đạt trần 5 USD.", "5 USD"),
+        ("provider_output_limit", "Anthropic output limit.", "EXAM_MAX_OUTPUT_TOKENS"),
+    ],
+)
+def test_provider_limits_reach_the_teacher_without_http_unknown(tmp_path, code, message, expected):
     app, providers = fixture_app(tmp_path)
 
     async def exhausted(_):
-        raise ProviderError("spend_limit_exceeded", "ASTRA đã đạt trần 5 USD.")
+        raise ProviderError(code, message)
 
     providers["composer"].complete = exhausted
     with TestClient(app) as client:
@@ -764,8 +771,8 @@ def test_spending_guard_failure_reaches_the_teacher_without_http_unknown(tmp_pat
         ).json()["jobId"]
         result = wait(client, job)
         assert result["status"] == "failed"
-        assert result["error"]["code"] == "spend_limit_exceeded"
-        assert "5 USD" in result["error"]["message"]
+        assert result["error"]["code"] == code
+        assert expected in result["error"]["message"]
         assert "unknown" not in result["error"]["message"]
 
 
