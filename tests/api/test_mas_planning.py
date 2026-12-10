@@ -400,3 +400,37 @@ def test_pause_during_planning_resumes_without_an_uncommitted_plan(tmp_path, mon
         ("confirmed.csv", matrix),
         ("confirmed.csv", matrix),
     ]
+
+
+@pytest.mark.parametrize("legacy_rejection", [False, True])
+def test_large_plan_reaches_composer_without_replanning(tmp_path, monkeypatch, legacy_rejection):
+    from exam_baseline.thpt.mas_context import MasPlanError, adapt_mas_result
+
+    captured, result = fake_runtime(monkeypatch)
+    disclosure = " ".join(["Thông tin tổng hợp."] * 4500)
+    result["plan"]["disclosures"] = [disclosure]
+
+    if legacy_rejection:
+
+        def reject_on_old_version(*args):
+            raise MasPlanError("mas_context_limit", "Giới hạn cũ.", {"maxBytes": 65536})
+
+        monkeypatch.setattr("exam_baseline.ui.jobs.adapt_mas_result", reject_on_old_version)
+
+    app, providers = fixture_app(tmp_path)
+    with TestClient(app) as client:
+        job = start(client)
+        state = wait(client, job)
+        if legacy_rejection:
+            assert state["error"]["code"] == "mas_context_limit"
+            assert state["resumeAvailable"]
+            monkeypatch.setattr("exam_baseline.ui.jobs.adapt_mas_result", adapt_mas_result)
+            retry = client.post(f"/api/exams/{job}/retry", json={"executionVersion": 1})
+            assert retry.status_code == 202, retry.text
+            state = wait(client, job)
+
+        assert state["status"] == "completed", state
+        assert len(client.get(f"/api/exams/{job}").json()["questions"]) == 22
+
+    assert len(captured) == 1
+    assert providers["composer"].calls[0]["mas_context"]["disclosures"] == [disclosure]

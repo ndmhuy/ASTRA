@@ -61,13 +61,9 @@ class Request(Model):
 
     @field_validator("mas_context")
     @classmethod
-    def bounded_mas_context(cls, value):
-        if value is not None:
-            from exam_baseline.thpt.mas_context import validate_context_size
-
-            if not isinstance(value.get("cells"), dict):
-                raise ValueError("MAS context requires cells keyed by slot ID")
-            validate_context_size(value)
+    def validate_mas_context(cls, value):
+        if value is not None and not isinstance(value.get("cells"), dict):
+            raise ValueError("MAS context requires cells keyed by slot ID")
         return value
 
     @model_serializer(mode="wrap")

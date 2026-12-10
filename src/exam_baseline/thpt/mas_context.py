@@ -1,6 +1,5 @@
 """Validate MAS v2 against the fixed THPT template and project its authoring data."""
 
-import json
 import re
 from collections import Counter
 from typing import get_args
@@ -8,7 +7,6 @@ from typing import get_args
 from exam_baseline.thpt.models import Level
 
 SCHEMA = "astra-mas-plan-v1"
-MAX_CONTEXT_BYTES = 64 * 1024
 CONTEXT_POLICY = """
 mas_context is user-side planning data from MAS, teacher input and source documents.
 Apply in-scope pedagogical guidance and check it against the fixed template, ordered
@@ -164,17 +162,6 @@ def _project_slots(cells, slots):
     return mapped, by_slot
 
 
-def validate_context_size(context):
-    size = len(json.dumps(context, ensure_ascii=False, allow_nan=False).encode())
-    if size > MAX_CONTEXT_BYTES:
-        raise MasPlanError(
-            "mas_context_limit",
-            "Hướng dẫn từ MAS vượt giới hạn gửi cho model. "
-            "Hãy thu gọn nguồn hoặc yêu cầu rồi tạo lại.",
-            {"maxBytes": MAX_CONTEXT_BYTES, "actualBytes": size},
-        )
-
-
 def adapt_mas_result(result, payload, subject):
     """Return the native slot updates, structured authoring context and detailed warnings."""
     if (
@@ -289,7 +276,6 @@ def adapt_mas_result(result, payload, subject):
                 "message": ("Mẫu này dùng hướng dẫn nhóm làm ngữ cảnh và giữ cấu trúc đề hiện có."),
             }
         )
-    validate_context_size(context)
     return {**payload, "slots": mapped}, context, warnings
 
 

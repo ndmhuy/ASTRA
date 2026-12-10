@@ -5,7 +5,7 @@ import json
 
 import pytest
 
-from exam_baseline.thpt.mas_context import MAX_CONTEXT_BYTES, MasPlanError, adapt_mas_result
+from exam_baseline.thpt.mas_context import MasPlanError, adapt_mas_result
 from exam_baseline.thpt.subject_workflow import SubjectComposer
 from exam_baseline.thpt.subjects import SubjectRequest, subject_request
 from tests.api.test_mas_planning import make_plan
@@ -23,7 +23,6 @@ from tests.api.test_ui_subjects import Replay
         ("version", "mas_plan_incompatible", "plan_revision"),
         ("count", "mas_plan_incompatible", "inputs.shape"),
         ("kind", "mas_plan_incompatible", "inputs.shape"),
-        ("budget", "mas_context_limit", None),
     ],
 )
 def test_rejects_plan_with_actionable_details(mutation, code, field):
@@ -54,14 +53,10 @@ def test_rejects_plan_with_actionable_details(mutation, code, field):
                 {"part_id": "P3", "count": 6, "type": "short_answer", "width": 1},
             ]
         }
-    else:
-        plan["disclosures"] = ["á" * MAX_CONTEXT_BYTES]
     with pytest.raises(MasPlanError) as error:
         adapt_mas_result(result, default_request().model_dump(), PAYLOAD["subject"])
     assert error.value.code == code
     assert error.value.details.get("field") == field
-    if code == "mas_context_limit":
-        assert error.value.details["actualBytes"] > error.value.details["maxBytes"]
 
 
 def test_english_provider_receives_only_relevant_group_and_delivery_data():

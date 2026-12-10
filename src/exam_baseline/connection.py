@@ -260,8 +260,12 @@ class SharedConnection:
                 raise HTTPException(409, "connection_busy")
             model, url = validate_public(data.model, data.baseUrl)
             key = data.apiKey.get_secret_value().strip() if data.apiKey else ""
-            if not key:
-                key = self.settings.api_key.get_secret_value() if self.configured else ""
+            if not key and self.configured:
+                previous_host = urlsplit(self.settings.base_url).hostname
+                next_host = urlsplit(url).hostname
+                if next_host == "api.anthropic.com" and previous_host != next_host:
+                    raise ValueError("apiKey")
+                key = self.settings.api_key.get_secret_value()
             if not key:
                 raise ValueError("apiKey")
             settings = self.make_settings(model, url, key)
