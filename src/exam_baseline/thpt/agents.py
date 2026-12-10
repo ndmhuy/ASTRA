@@ -1256,6 +1256,7 @@ class SectionSolverAgent(SolverAgent):
 
         expected_ids = [q["id"] for q in questions]
         by_id: dict[str, dict] = {}
+        duplicate_p2_ids: set[str] = set()
         raw_entries = None
         if text:
             try:
@@ -1264,7 +1265,10 @@ class SectionSolverAgent(SolverAgent):
                     raw_entries = packet["entries"]
                     for item in raw_entries:
                         if isinstance(item, dict) and isinstance(item.get("question_id"), str):
-                            by_id.setdefault(item["question_id"], item)
+                            qid = item["question_id"]
+                            if is_p2 and qid in by_id:
+                                duplicate_p2_ids.add(qid)
+                            by_id.setdefault(qid, item)
             except (ValueError, TypeError, AttributeError):
                 raw_entries = None
 
@@ -1281,7 +1285,7 @@ class SectionSolverAgent(SolverAgent):
         changed = False
         if is_p2:
             for qid in expected_ids:
-                raw_entry = by_id.get(qid)
+                raw_entry = None if qid in duplicate_p2_ids else by_id.get(qid)
                 if raw_entry is not None:
                     try:
                         validated = P2Solution.model_validate(raw_entry)

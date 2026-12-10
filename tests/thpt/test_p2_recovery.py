@@ -118,6 +118,19 @@ def test_unbound_or_malformed_packets_are_not_silently_recovered(fault, tmp_path
     assert len(calls) == 2
 
 
+def test_soft_recovery_discards_duplicate_question_evidence(tmp_path):
+    first = p2_solve_fixture("P2-1")
+    packet = {"entries": [first, first]}
+    invocation, _, _ = run_packet(packet, tmp_path, allow_soft_recovery=True)
+    result, _ = asyncio.run(invocation)
+    assert [entry.status for entry in result.entries] == ["ambiguous", "ambiguous"]
+    assert all(
+        statement.conclusion is None
+        for entry in result.entries
+        for statement in entry.statement_solutions
+    )
+
+
 def test_auth_failure_is_never_reported_as_unverified_success(tmp_path):
     provider = Responses([ProviderError("provider_auth_error", "Unauthorized", http_status=401)])
     data = {"questions": [{"id": "P2-1"}]}
