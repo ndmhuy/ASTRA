@@ -58,7 +58,6 @@ export const QuickPresetModal: React.FC<Props> = ({ documents, onDocumentsChange
     dgnl: undefined,
   });
   const [health, setHealth] = useState<BackendHealth | null>(null);
-  const [prepareWithMas, setPrepareWithMas] = useState(false);
   const [error, setError] = useState('');
   const [localUploading, setUploading] = useState(false);
   const activeUploads = useSyncExternalStore(subscribeUploads, getActiveUploads);
@@ -81,18 +80,6 @@ export const QuickPresetModal: React.FC<Props> = ({ documents, onDocumentsChange
     thptFormats.find(format => format.available) ||
     thptFormats[0];
   const selected = masterGroup === 'thpt' ? selectedThpt : dgnlFormat;
-  const offersMas = Boolean(
-    !agentSelection && selected?.available && selected.examType === 'THPT_STANDARD'
-    && health?.masPlanningAvailable
-  );
-  const matrices = documents.filter(document => document.kind === 'matrix');
-  const masInputIssue = matrices.length > 1
-    ? 'MAS chỉ nhận một ma trận.'
-    : matrices.some(document => !/\.(csv|docx|xlsx)$/i.test(document.filename))
-      ? 'MAS nhận ma trận CSV, DOCX hoặc XLSX. Với ma trận PDF, hãy tạo đề theo luồng chuẩn.'
-      : '';
-  const useMas = offersMas && prepareWithMas;
-
   const toggleGroupExpand = (group: 'thpt' | 'dgnl') => {
     setExpandedGroup(prev => ({ ...prev, [group]: !expandedGroup[group] }));
   };
@@ -166,15 +153,14 @@ export const QuickPresetModal: React.FC<Props> = ({ documents, onDocumentsChange
   };
 
   const start = () => {
-    if (!selected?.available || uploading || (useMas && masInputIssue)) return;
+    if (!selected?.available || uploading) return;
     if(spec){
       const {params,error:problem}=paramsForSpec(patchSpec(spec,{formatId:selected.id},formats),formats,documents);
-      if(params){onStart(useMas ? { ...params, prepareWithMas: true } : params);return;}
+      if(params){onStart(params);return;}
       setError(problem??'Chưa có cấu hình hợp lệ.');return;
     }
     onStart({
       ...presetParams(selected),
-      ...(useMas ? { prepareWithMas: true } : {}),
       uploadedFiles: documents.map(document => document.id),
       inputSpec: {
         schemaVersion: 'exam-input-spec-v1',
@@ -384,24 +370,9 @@ export const QuickPresetModal: React.FC<Props> = ({ documents, onDocumentsChange
 
       <DocumentAttachments documents={documents} onChange={onDocumentsChange} onBusyChange={setUploading} />
       {agentSelection?.summary && <p className="preset-details-summary">{agentSelection.summary}</p>}
-      {offersMas && (
-        <div className="preset-option-card">
-          <label className="preset-option-label">
-            <input
-              type="checkbox"
-              checked={prepareWithMas}
-              onChange={event => setPrepareWithMas(event.target.checked)}
-            />
-            <span className="preset-option-copy">
-              <strong>Lập kế hoạch bằng MAS trước khi tạo đề</strong>
-              {useMas && masInputIssue && <small role="status">{masInputIssue}</small>}
-            </span>
-          </label>
-        </div>
-      )}
       <div className="preset-modal-actions">
         <button type="button" className="button-secondary" onClick={onClose}>Huỷ</button>
-        <button type="button" className="button-primary" disabled={!selected?.available || !!error || uploading || (useMas && !!masInputIssue)} onClick={start}>Tạo đề thi</button>
+        <button type="button" className="button-primary" disabled={!selected?.available || !!error || uploading} onClick={start}>Tạo đề thi</button>
       </div>
       </div>
     </div>
