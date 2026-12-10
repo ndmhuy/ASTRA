@@ -146,6 +146,16 @@ def test_soft_recovery_skips_ambiguous_or_malformed_labels(label, tmp_path):
     assert result.entries[1].status == "solved"
 
 
+def test_soft_recovery_warning_names_all_unverified_statements(tmp_path):
+    packet = invalid_packet()
+    unknown = packet["entries"][0]["statement_solutions"][2]
+    unknown.update(checks=[], conclusion=None)
+    invocation, calls, _ = run_packet(packet, tmp_path, allow_soft_recovery=True)
+    result, _ = asyncio.run(invocation)
+    assert [s.conclusion for s in result.entries[0].statement_solutions] == [None, None, None, True]
+    assert "ý a, b, c " in calls[-1]["recoveryWarnings"][0]["message"]
+
+
 def test_solver_repair_cannot_replace_prior_evidence_with_soft_recovery(tmp_path):
     invocation, calls, _ = run_packet(
         invalid_packet(), tmp_path, allow_soft_recovery=True, solver_repair=True

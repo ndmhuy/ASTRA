@@ -1305,13 +1305,11 @@ class SectionSolverAgent(SolverAgent):
                         duplicate_labels.add(label)
                     by_label[label] = stmt
                 stmts = []
-                downgraded_labels = []
                 for label in ("a", "b", "c", "d"):
                     candidate = None if label in duplicate_labels else by_label.get(label)
                     try:
                         stmts.append(P2StatementSolve.model_validate(candidate).model_dump())
                     except ValidationError:
-                        downgraded_labels.append(label)
                         stmts.append(
                             {
                                 "label": label,
@@ -1340,7 +1338,9 @@ class SectionSolverAgent(SolverAgent):
                         }
                     ).model_dump()
                 )
-                label_text = ", ".join(downgraded_labels) or "a, b, c, d"
+                label_text = ", ".join(
+                    statement["label"] for statement in stmts if statement["conclusion"] is None
+                )
                 warnings.append(
                     {
                         "code": "solver_unverified_p2",
