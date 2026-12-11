@@ -1313,7 +1313,7 @@
 }
 
 /* Use the space below each notice without shifting the canvas layout. */
-.astra-canvas-pane > :is(.canvas-alert-banner, .canvas-source-warnings, .pdf-preview-warning) {
+.astra-canvas-pane > :is(.canvas-alert-banner, .canvas-source-warnings, .canvas-review-notes, .pdf-preview-warning) {
   translate: 0 8px;
 }
 
@@ -1444,6 +1444,84 @@
 
 .canvas-source-warnings-body p {
   margin: 0;
+}
+
+.canvas-review-notes {
+  margin-bottom: 8px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(24, 58, 44, 0.14);
+  border-left: 3px solid #2b6149;
+  background: #f7f5ef;
+  color: #203129;
+}
+
+.canvas-review-notes summary {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 8px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #183a2c;
+  cursor: pointer;
+}
+
+.canvas-review-notes summary svg {
+  color: #2b6149;
+  flex-shrink: 0;
+}
+
+.canvas-review-notes-body {
+  padding: 2px 12px 10px;
+  border-top: 1px solid rgba(24, 58, 44, 0.08);
+}
+
+.canvas-review-notes-intro {
+  margin: 6px 0 8px;
+  font-size: 12px;
+  color: #4b5c53;
+}
+
+.canvas-review-notes-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 7px;
+}
+
+.canvas-review-note-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12.5px;
+  line-height: 1.48;
+}
+
+.canvas-review-note-badge {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: #e6eee9;
+  color: #183a2c;
+  font-size: 11.5px;
+  font-weight: 600;
+  border: 0;
+  line-height: 1.4;
+}
+
+.canvas-review-note-badge.is-link {
+  cursor: pointer;
+  transition: background-color 140ms ease;
+}
+
+.canvas-review-note-badge.is-link:hover {
+  background: #d4e3da;
+}
+
+.canvas-review-note-text {
+  color: #203129;
+  min-width: 0;
 }
 
 /* Archival Manuscript Paper */
