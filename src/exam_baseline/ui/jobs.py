@@ -77,6 +77,7 @@ from exam_baseline.ui.demo import regenerate_demo_question, run_demo_job
 from exam_baseline.ui.errors import UiError
 from exam_baseline.ui.exam_source import SOURCE_NAME
 from exam_baseline.ui.generation_state import POLICY, GenerationState, public_mas_plan
+from exam_baseline.ui.input_documents import PDF_VISUAL_READ
 from exam_baseline.ui.mas_planning import prepare_thpt_plan
 from exam_baseline.ui.preview import PreviewService
 from exam_baseline.ui.storage import ACTIVE_GENERATION, EXAM_VERSION_FIELDS, JobStore
@@ -811,6 +812,18 @@ class JobManager:
         matrix_applied_ids: set[str] = set()
 
         for doc in documents:
+            if PDF_VISUAL_READ in doc.info.warnings:
+                input_warnings.append(
+                    {
+                        "code": PDF_VISUAL_READ if not doc.text else "pdf_partial_native_text",
+                        "message": (
+                            f"Tệp PDF '{doc.info.filename}' có trang cần đọc ảnh. "
+                            "Luồng lập kế hoạch THPT bằng MAS sẽ xử lý những trang này."
+                        ),
+                    }
+                )
+                if not doc.text:
+                    continue
             if "pdf_low_text_quality" in doc.info.warnings:
                 input_warnings.append(
                     {
@@ -930,6 +943,15 @@ class JobManager:
         else:
             request, matrix, input_warnings = await asyncio.to_thread(
                 self.resolve_with_warnings, payload
+            )
+        if not prepare_with_mas and any(
+            warning["code"] == PDF_VISUAL_READ for warning in input_warnings
+        ):
+            raise UiError(
+                PDF_VISUAL_READ,
+                "PDF chỉ có ảnh cần luồng lập kế hoạch THPT bằng MAS. "
+                "Hãy dùng luồng này hoặc tải bản PDF đã OCR.",
+                422,
             )
         return self._queue_generation(
             key,

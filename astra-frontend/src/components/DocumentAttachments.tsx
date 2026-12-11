@@ -142,8 +142,8 @@ export function DocumentAttachments({ documents, onChange, disabled, onBusyChang
             </button>
             {helpOpen && (
               <div ref={helpPopover} id={helpId} className="input-document-help-popover" role="region" aria-label="Trợ giúp đính kèm tài liệu">
-                <p>Hỗ trợ: PDF có chữ, DOCX, TXT, MD, CSV, JSON{policy ? ` · Tối đa ${policy.max_files} tệp · ${policy.max_bytes / 1048576} MiB/tệp · ${policy.max_characters.toLocaleString('vi-VN')} ký tự/tệp.` : '.'}</p>
-                <p>Ma trận hướng dẫn chủ đề và mức độ trong cấu trúc đề đã chọn. PDF scan cần OCR trước khi tải lên.</p>
+                <p>Hỗ trợ: PDF, DOCX, TXT, MD, CSV, JSON{policy ? ` · Tối đa ${policy.max_files} tệp · ${policy.max_bytes / 1048576} MiB/tệp · ${policy.max_characters.toLocaleString('vi-VN')} ký tự/tệp.` : '.'}</p>
+                <p>Luồng lập kế hoạch THPT có thể đọc trang scan sau khi bạn xác nhận tạo đề.</p>
               </div>
             )}
           </div>
@@ -157,13 +157,14 @@ export function DocumentAttachments({ documents, onChange, disabled, onBusyChang
       {documents.length > 0 && (
         <div className="input-document-list">
           {documents.map(document => {
-            const lowQualityPdf = document.warnings?.includes('pdf_low_text_quality') ?? false;
+            const visualReadPending = document.warnings?.includes('pdf_needs_visual_read');
+            const lowQualityPdf = document.warnings?.includes('pdf_low_text_quality');
             return (
-              <div className={`input-document ${lowQualityPdf ? 'has-warning' : ''}`} key={document.id}>
+              <div className={`input-document ${visualReadPending || lowQualityPdf ? 'has-warning' : ''}`} key={document.id}>
                 <div className="input-document-row">
                   <details>
                     <summary>{documentKinds[document.kind]} · {document.filename}</summary>
-                    <pre>{document.preview}</pre>
+                    {document.preview && <pre>{document.preview}</pre>}
                   </details>
                   <select
                     className="input-document-kind-select"
@@ -179,6 +180,11 @@ export function DocumentAttachments({ documents, onChange, disabled, onBusyChang
                   <button type="button" className="composer-file-remove" aria-label={`Bỏ đính kèm ${document.filename}`} disabled={disabled || busy || updatingId === document.id}
                     onClick={() => onChange(documents.filter(item => item.id !== document.id))}><X size={14} aria-hidden="true" /></button>
                 </div>
+                {visualReadPending && (
+                  <p className="input-document-warning" role="status">
+                    Đã lưu PDF. Trang scan chờ đọc ảnh khi lập kế hoạch THPT.
+                  </p>
+                )}
                 {lowQualityPdf && (
                   <p className="input-document-warning" role="status">
                     PDF có thể chứa công thức dạng ảnh hoặc lỗi font — nên kiểm tra xem trước hoặc dùng DOCX/TXT.

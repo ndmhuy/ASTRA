@@ -1,8 +1,11 @@
 """Exercise confirmed MAS intake and transactional plan reuse at the UI entry point."""
 
 import asyncio
+import csv
 import json
+import shutil
 import sys
+from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
 
@@ -13,6 +16,7 @@ from exam_baseline.core.checkpoints import GenerationPaused
 from exam_baseline.core.contracts import Completion, ProviderError
 from exam_baseline.thpt.rag import default_request
 from tests.api.test_generation_recovery import until
+from tests.api.test_input_documents import image_pdf
 from tests.api.test_ui_jobs import PAYLOAD, fixture_app, wait
 
 REVISION = "a" * 64
@@ -141,6 +145,117 @@ def test_real_mas_runtime_reaches_exam_package_through_api(tmp_path):
         for call in composer.calls
     )
     assert all("mas_context" not in call for call in providers["solver"].calls)
+
+
+@pytest.mark.skipif(
+    sys.version_info[:2] != (3, 11) or not shutil.which("pdftoppm"),
+    reason="Visual MAS needs CPython 3.11 and Poppler",
+)
+@pytest.mark.parametrize("case", ["csv", "scan", "mixed", "scan_with_reference", "partial_matrix"])
+def test_pdf_examples_reach_real_mas_with_confirmed_role(tmp_path, case):
+    from scripts.smoke_mas import fixture_complete
+
+    examples = Path(__file__).resolve().parents[2] / "examples/thpt/verified-inputs"
+    matrix_name = "ma-tran-toan-12-khao-sat-ham-so"
+    raw_csv = (examples / f"{matrix_name}-doi-chieu.csv").read_text(encoding="utf-8")
+    rows = list(csv.reader(raw_csv.splitlines()))
+    if case == "partial_matrix":
+        rows = rows[:2]
+    table = "\n".join("\t".join(row) for row in rows)
+    reference = "Trên khoảng (−1; 2): f′(x) < 0. Giả thiết: f(−1) = 5 và f(2) = −4."
+    visual_reads = []
+    visual_summaries = []
+    summary_received_reference = []
+    app, providers = fixture_app(tmp_path)
+    original_complete = providers["composer"].complete
+
+    async def complete(prompt):
+        if prompt.images and "Return exactly one JSON object" in prompt.system:
+            if "one object per supplied id" in prompt.system:
+                visual_summaries.extend(prompt.images)
+                payload = json.loads(prompt.user.splitlines()[1])
+                response = {
+                    "items": [
+                        {
+                            "id": item["id"],
+                            "content": reference,
+                            "read_complete": True,
+                            "evidence_gaps": [],
+                        }
+                        for item in payload["items"]
+                    ]
+                }
+            else:
+                visual_reads.extend(prompt.images)
+                response = {"content": table, "complete": True}
+            return Completion(text=json.dumps(response), model="offline-visual-fixture")
+        if not prompt.user.startswith("<<<DỮ LIỆU: exam_plan_data"):
+            if reference in prompt.user:
+                summary_received_reference.append(True)
+                return Completion(text="{}", model="offline-summary-fixture")
+            if prompt.user.startswith("<<<DỮ LIỆU") or "Return exactly" in prompt.system:
+                return Completion(text="{}", model="offline-summary-fixture")
+            return await original_complete(prompt)
+        payload = json.loads(prompt.user.splitlines()[1])
+        if "resolution_schema" in payload:
+            recipe = "PLAN_INPUT_RESOLUTION"
+        elif "parts" in payload:
+            recipe = "PLAN_SYNTHESIS"
+        elif "cells" in payload:
+            recipe = "PLAN_PART_CONTENT"
+        else:
+            if reference in prompt.user:
+                summary_received_reference.append(True)
+            return Completion(text="{}", model="offline-summary-fixture")
+        result = await fixture_complete(SimpleNamespace(recipe=recipe, user=prompt.user))
+        return Completion(text=result, model="offline-plan-fixture")
+
+    providers["composer"].complete = complete
+    with TestClient(app) as client:
+        if case == "partial_matrix":
+            files = [upload(client, "incomplete.pdf", "matrix", image_pdf(table))]
+        else:
+            suffix = {"csv": "doi-chieu.csv", "mixed": "hon-hop.pdf"}.get(case, "scan.pdf")
+            path = examples / f"{matrix_name}-{suffix}"
+            files = [upload(client, path.name, "matrix", path.read_bytes())]
+        if case == "scan_with_reference":
+            path = examples / "ngu-lieu-toan-12-bang-xet-dau-hon-hop.pdf"
+            files.append(upload(client, path.name, "supplementary", path.read_bytes()))
+
+        job = start(
+            client, uploadedFiles=files, prompt="Tạo đề Toán THPT theo đủ các ô của ma trận."
+        )
+        status = wait(client, job, timeout=60)
+        assert bool(visual_reads) == (case != "csv")
+        if case == "partial_matrix":
+            assert status["error"]["code"] == "mas_matrix_unreadable"
+            assert len(status["error"]["details"]["missingCells"]) == 33
+            assert not providers["composer"].calls
+            return
+
+        assert status["status"] == "completed", status
+        assert len(client.get(f"/api/exams/{job}").json()["questions"]) == 22
+        manager = app.state.ui_jobs
+        _, result = manager.generation_state.read_mas_result(manager.get(job))
+        cells = {
+            (
+                cell["part_id"],
+                f"II.{cell['idx']}{cell['sub']}" if cell["sub"] else f"C{cell['idx']}",
+            ): cell
+            for cell in result["plan"]["cells"]
+        }
+        assert len(cells) == 34
+        for part, address, topic, level, _, requirement in rows[1:]:
+            cell = cells[(part, address)]
+            assert cell["source"] == "file"
+            assert (cell["topic"], cell["level"], cell["requirement"]) == (
+                topic,
+                level,
+                requirement,
+            )
+        if case == "scan_with_reference":
+            assert visual_summaries
+            assert summary_received_reference
 
 
 def test_health_advertises_mas_only_when_the_runtime_can_load(tmp_path, monkeypatch):
