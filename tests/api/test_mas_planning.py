@@ -1,8 +1,11 @@
 """Exercise confirmed MAS intake and transactional plan reuse at the UI entry point."""
 
 import asyncio
+import csv
 import json
+import shutil
 import sys
+from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
 
@@ -13,6 +16,7 @@ from exam_baseline.core.checkpoints import GenerationPaused
 from exam_baseline.core.contracts import Completion, ProviderError
 from exam_baseline.thpt.rag import default_request
 from tests.api.test_generation_recovery import until
+from tests.api.test_input_documents import image_pdf
 from tests.api.test_ui_jobs import PAYLOAD, fixture_app, wait
 
 REVISION = "a" * 64
@@ -141,6 +145,92 @@ def test_real_mas_runtime_reaches_exam_package_through_api(tmp_path):
         for call in composer.calls
     )
     assert all("mas_context" not in call for call in providers["solver"].calls)
+
+
+@pytest.mark.skipif(
+    sys.version_info[:2] != (3, 11) or not shutil.which("pdftoppm"),
+    reason="Visual MAS needs CPython 3.11 and Poppler",
+)
+@pytest.mark.parametrize("role", ["supplementary", "matrix", "partial_matrix"])
+def test_scan_reaches_real_mas_with_confirmed_role(tmp_path, role):
+    from scripts.smoke_mas import fixture_complete
+
+    example = (
+        Path(__file__).resolve().parents[2]
+        / "examples/thpt/verified-inputs/ma-tran-toan-12-khao-sat-ham-so.csv"
+    )
+    raw_csv = example.read_text(encoding="utf-8")
+    rows = list(csv.reader(raw_csv.splitlines()))
+    if role == "partial_matrix":
+        rows = rows[:2]
+    table = "\n".join("\t".join(row) for row in rows)
+    reference = "Tài liệu giả lập dùng đạo hàm để xác định khoảng đồng biến; mã kiểm tra 482731."
+    seen_images = []
+    summary_received_reference = []
+    app, providers = fixture_app(tmp_path)
+    original_complete = providers["composer"].complete
+
+    async def complete(prompt):
+        if prompt.images and "Return exactly one JSON object" in prompt.system:
+            seen_images.extend(prompt.images)
+            if role == "supplementary":
+                payload = json.loads(prompt.user.splitlines()[1])
+                response = {
+                    "items": [
+                        {
+                            "id": item["id"],
+                            "content": reference,
+                            "read_complete": True,
+                            "evidence_gaps": [],
+                        }
+                        for item in payload["items"]
+                    ]
+                }
+            else:
+                response = {"content": table, "complete": True}
+            return Completion(text=json.dumps(response), model="offline-visual-fixture")
+        if not prompt.user.startswith("<<<DỮ LIỆU: exam_plan_data"):
+            if reference in prompt.user:
+                summary_received_reference.append(True)
+                return Completion(text="{}", model="offline-summary-fixture")
+            if prompt.user.startswith("<<<DỮ LIỆU") or "Return exactly" in prompt.system:
+                return Completion(text="{}", model="offline-summary-fixture")
+            return await original_complete(prompt)
+        payload = json.loads(prompt.user.splitlines()[1])
+        if "resolution_schema" in payload:
+            recipe = "PLAN_INPUT_RESOLUTION"
+        elif "parts" in payload:
+            recipe = "PLAN_SYNTHESIS"
+        elif "cells" in payload:
+            recipe = "PLAN_PART_CONTENT"
+        else:
+            if reference in prompt.user:
+                summary_received_reference.append(True)
+            return Completion(text="{}", model="offline-summary-fixture")
+        result = await fixture_complete(SimpleNamespace(recipe=recipe, user=prompt.user))
+        return Completion(text=result, model="offline-plan-fixture")
+
+    providers["composer"].complete = complete
+    with TestClient(app) as client:
+        if role == "supplementary":
+            files = [
+                upload(client, "scan.pdf", "supplementary", image_pdf(reference)),
+                upload(client, "matrix.csv", "matrix", raw_csv.encode()),
+            ]
+        else:
+            files = [upload(client, "scan.pdf", "matrix", image_pdf(table))]
+        job = start(client, uploadedFiles=files, prompt="Chỉ dùng kiến thức đạo hàm.")
+        status = wait(client, job, timeout=60)
+        assert seen_images
+        if role == "partial_matrix":
+            assert status["error"]["code"] == "mas_matrix_unreadable"
+            assert len(status["error"]["details"]["missingCells"]) == 33
+            assert not providers["composer"].calls
+        else:
+            assert status["status"] == "completed", status
+            assert len(client.get(f"/api/exams/{job}").json()["questions"]) == 22
+        if role == "supplementary":
+            assert summary_received_reference
 
 
 def test_health_advertises_mas_only_when_the_runtime_can_load(tmp_path, monkeypatch):

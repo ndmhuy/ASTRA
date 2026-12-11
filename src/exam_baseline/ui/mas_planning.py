@@ -11,7 +11,12 @@ from exam_baseline.thpt.models import COUNTS, Slot
 from exam_baseline.thpt.subjects import PROFILES, SECTION_SPEC
 from exam_baseline.thpt.topic_scope import confirmed_topic_scope
 from exam_baseline.ui.errors import UiError
-from exam_baseline.ui.input_documents import DocumentKind, load_documents, original_document
+from exam_baseline.ui.input_documents import (
+    PDF_VISUAL_READ,
+    DocumentKind,
+    load_documents,
+    original_document,
+)
 from exam_baseline.ui.matrix_parser import parse_matrix_document
 
 
@@ -104,15 +109,14 @@ async def prepare_thpt_plan(
         name = document.info.filename
         suffix = Path(name).suffix.lower()
         if suffix == ".pdf":
-            original_document(root, document)
+            original = original_document(root, document)
             parsed = parse_matrix_document(document.text, name, counts)
-            if not parsed.applied_structured or parsed.slots is None:
-                raise UiError(
-                    "mas_matrix_unreadable",
-                    "Chưa đọc được ma trận PDF khớp số câu của mẫu đề.",
-                    422,
-                    {"warnings": parsed.warnings},
-                )
+            if (
+                PDF_VISUAL_READ in document.info.warnings
+                or not parsed.applied_structured
+                or parsed.slots is None
+            ):
+                return MasFile(filename=name, data=original)
             return MasFile(filename=f"{name}.csv", data=_matrix_csv(parsed.slots))
         if suffix not in {".csv", ".docx", ".xlsx"}:
             raise UiError(
@@ -173,4 +177,30 @@ async def prepare_thpt_plan(
             "Chưa lập được kế hoạch đề. Hãy kiểm tra ma trận, tài liệu và yêu cầu rồi thử lại.",
             422,
         ) from error
+    if matrix_file and Path(matrix_file.filename).suffix.lower() == ".pdf":
+        expected = {
+            (part, index, sub)
+            for part, count in counts.items()
+            for index in range(1, count + 1)
+            for sub in ("abcd" if part == "P2" else (None,))
+        }
+        observed = {
+            (cell.get("part_id"), cell.get("idx"), cell.get("sub"))
+            for cell in result["plan"].get("cells", ())
+            if cell.get("source") == "file" and cell.get("file_value")
+        }
+        missing = expected - observed
+        if missing:
+            raise UiError(
+                "mas_matrix_unreadable",
+                "Chưa đọc đủ các ô của ma trận PDF theo mẫu đề. "
+                "Hãy kiểm tra ảnh quét hoặc dùng DOCX/CSV.",
+                422,
+                {
+                    "missingCells": [
+                        {"part_id": part, "idx": index, "sub": sub}
+                        for part, index, sub in sorted(missing)
+                    ],
+                },
+            )
     return result

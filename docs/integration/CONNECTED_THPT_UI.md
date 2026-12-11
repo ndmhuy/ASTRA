@@ -147,14 +147,21 @@ Expand a filename to inspect the extracted text preview; remove it before genera
 to exclude it. Successful uploads remain selected when another file fails.
 Workspace attachments persist when reopening a saved workspace after a browser/server restart.
 
-Supported files: text-based PDF, DOCX (including tables), UTF-8 TXT/Markdown, CSV and JSON.
-The versioned [upload policy](../../src/exam_baseline/resources/input_documents_v1.json)
+Supported files include native-text, scanned and mixed PDFs, DOCX, UTF-8 TXT/Markdown,
+CSV and JSON. The [upload policy](../../src/exam_baseline/resources/input_documents_v1.json)
 allows five files per request, 10 MiB and 20,000 extracted characters per file,
-100 PDF pages and 20 MiB of expanded DOCX content. Oversized, empty, corrupted,
-password-protected and textless documents return explicit errors. Scans need OCR first;
-figures and images are not extracted. CSV/JSON matrices remain reference text: this
-feature does not convert them into validated per-question slots or override the locked
-question counts, duration and scoring profile. A teacher must check matrix compliance.
+100 PDF pages and 20 MiB of expanded DOCX content. Empty, corrupted, oversized and
+password-protected files return explicit errors.
+
+ASTRA stores scan pages in the original PDF with a pending-visual-read warning.
+Confirmed THPT planning uses the MAS visual callback and its page and image limits.
+For direct Anthropic or Chat Completions connections, use a vision-capable model and
+set `EXAM_SUPPORTS_IMAGES=true`. Other generation paths require searchable text for
+image-only uploads.
+PDF matrices keep the native text path when the table matches the preset. If that
+path cannot read the table or the file needs visual reading, MAS receives the original
+PDF. Each preset question or statement must have a file-backed cell before Composer
+can use the recovered matrix. A teacher checks the result against the original.
 
 `GET /api/input-documents/policy` supplies the server's limits and allowed extensions.
 `POST /api/input-documents?filename=...&kind=sample_exam|matrix|supplementary` receives

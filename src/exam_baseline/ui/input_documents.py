@@ -14,7 +14,7 @@ from zipfile import ZipFile
 from docx import Document
 from docx.table import Table
 from pydantic import Field, ValidationError
-from pypdf import PdfReader
+from pypdf import PageObject, PdfReader
 
 from exam_baseline.core.checkpoints import atomic_json
 from exam_baseline.core.models import Model
@@ -22,6 +22,27 @@ from exam_baseline.ui.errors import UiError
 
 POLICY = json.loads(
     files("exam_baseline.resources").joinpath("input_documents_v1.json").read_text(encoding="utf-8")
+)
+PDF_VISUAL_READ = "pdf_needs_visual_read"
+_PDF_PAINT_OPERATORS = frozenset(
+    {
+        b"Do",
+        b"INLINE IMAGE",
+        b"Tj",
+        b"TJ",
+        b"'",
+        b'"',
+        b"sh",
+        b"S",
+        b"s",
+        b"f",
+        b"F",
+        b"f*",
+        b"B",
+        b"B*",
+        b"b",
+        b"b*",
+    }
 )
 DocumentKind = Literal["sample_exam", "matrix", "supplementary"]
 DocumentId = Annotated[str, Field(pattern=r"^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$")]
@@ -35,14 +56,14 @@ class DocumentInfo(Model):
     kind: DocumentKind
     size: int = Field(gt=0, le=POLICY["max_bytes"])
     sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
-    characters: int = Field(gt=0, le=POLICY["max_characters"])
+    characters: int = Field(ge=0, le=POLICY["max_characters"])
     preview: str = Field(max_length=POLICY["preview_characters"])
     warnings: list[str] = Field(default_factory=list)
 
 
 class StoredDocument(Model):
     info: DocumentInfo
-    text: str = Field(min_length=1, max_length=POLICY["max_characters"])
+    text: str = Field(max_length=POLICY["max_characters"])
 
 
 def validate_filename(filename: str) -> str:
@@ -80,13 +101,33 @@ def _compact_layout(text: str) -> str:
     return "\n".join(line[margin:] for line in raw_lines)
 
 
-def extract_text(filename: str, content: bytes, *, kind: DocumentKind | None = None) -> str:
+def _pdf_page_content(page: PageObject) -> tuple[str, bool]:
+    """Return native text and whether a painted page needs the visual reader."""
+    try:
+        text = page.extract_text() or ""
+    except Exception:
+        # A broken font map may still leave a renderable page.
+        text = ""
+    if any(char.isalnum() for char in text):
+        return text, False
+
+    stream = page.get_contents()
+    painted = stream is not None and any(
+        operator in _PDF_PAINT_OPERATORS for _, operator in stream.operations
+    )
+    return text, painted
+
+
+def _extract_document(
+    filename: str, content: bytes, *, kind: DocumentKind | None = None
+) -> tuple[str, bool]:
     if not content:
         raise UiError("empty_document", "Tài liệu rỗng. Hãy chọn tệp có nội dung.", 422)
     if len(content) > POLICY["max_bytes"]:
         raise UiError("document_too_large", "Mỗi tài liệu tối đa 10 MiB.", 413)
     extension = Path(filename).suffix.lower()
     pdf_reader: PdfReader | None = None
+    needs_visual_read = False
     try:
         if extension == ".pdf":
             pdf_reader = PdfReader(BytesIO(content))
@@ -94,7 +135,7 @@ def extract_text(filename: str, content: bytes, *, kind: DocumentKind | None = N
                 raise UiError("encrypted_document", "Hãy bỏ mật khẩu PDF trước khi tải lên.", 422)
             if len(pdf_reader.pages) > POLICY["max_pdf_pages"]:
                 raise UiError("document_too_long", "PDF tối đa 100 trang.", 422)
-            chunks = (page.extract_text() or "" for page in pdf_reader.pages)
+            chunks = (_pdf_page_content(page) for page in pdf_reader.pages)
         elif extension == ".docx":
             with ZipFile(BytesIO(content)) as archive:
                 if (
@@ -104,15 +145,19 @@ def extract_text(filename: str, content: bytes, *, kind: DocumentKind | None = N
                     raise UiError("document_too_large", "Nội dung DOCX giải nén quá lớn.", 413)
             document = Document(BytesIO(content))
             chunks = (
-                "\n".join(" | ".join(cell.text for cell in row.cells) for row in block.rows)
-                if isinstance(block, Table)
-                else block.text
+                (
+                    "\n".join(" | ".join(cell.text for cell in row.cells) for row in block.rows)
+                    if isinstance(block, Table)
+                    else block.text,
+                    False,
+                )
                 for block in document.iter_inner_content()
             )
         else:
-            chunks = [content.decode("utf-8-sig").replace("\x00", "").strip()]
+            chunks = iter(((content.decode("utf-8-sig").replace("\x00", "").strip(), False),))
         parts, length = [], 0
-        for chunk in chunks:
+        for chunk, painted in chunks:
+            needs_visual_read |= painted
             length += len(chunk) + bool(parts)
             if length > POLICY["max_characters"]:
                 raise UiError(
@@ -144,13 +189,13 @@ def extract_text(filename: str, content: bytes, *, kind: DocumentKind | None = N
             "Không đọc được tài liệu. Hãy kiểm tra tệp và dùng UTF-8 cho tệp văn bản.",
             422,
         ) from exc
-    if not text:
+    if not text and not needs_visual_read:
         raise UiError(
             "no_document_text",
-            "Không tìm thấy chữ trong tài liệu. PDF scan cần được OCR trước khi tải lên.",
+            "Không tìm thấy chữ hoặc nội dung có thể đọc trong tài liệu.",
             422,
         )
-    return text
+    return text, needs_visual_read
 
 
 def _pdf_quality_warnings(filename: str, text: str) -> list[str]:
@@ -237,7 +282,10 @@ def _prioritize_paragraphs(text: str, topic_hints: list[str], budget: int) -> st
 
 def save_document(root: Path, filename: str, kind: DocumentKind, content: bytes) -> dict:
     filename = validate_filename(filename)
-    text = extract_text(filename, content, kind=kind)
+    text, needs_visual_read = _extract_document(filename, content, kind=kind)
+    warnings = _pdf_quality_warnings(filename, text)
+    if needs_visual_read:
+        warnings.append(PDF_VISUAL_READ)
     info = DocumentInfo(
         id=str(uuid4()),
         filename=filename,
@@ -246,7 +294,7 @@ def save_document(root: Path, filename: str, kind: DocumentKind, content: bytes)
         sha256=sha256(content).hexdigest(),
         characters=len(text),
         preview=text[: POLICY["preview_characters"]],
-        warnings=_pdf_quality_warnings(filename, text),
+        warnings=warnings,
     )
     directory = root / "input-documents"
     directory.mkdir(parents=True, exist_ok=True)
@@ -378,6 +426,8 @@ def reference_material(
     references: list[str] = []
     for document in documents:
         info = document.info
+        if not document.text:
+            continue
         cleaned = _sanitize_pipe_tables(document.text)
         if info.kind == "matrix" and info.id in applied_ids:
             excerpt = cleaned[:matrix_cap].rstrip()
