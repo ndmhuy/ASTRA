@@ -151,29 +151,28 @@ def test_real_mas_runtime_reaches_exam_package_through_api(tmp_path):
     sys.version_info[:2] != (3, 11) or not shutil.which("pdftoppm"),
     reason="Visual MAS needs CPython 3.11 and Poppler",
 )
-@pytest.mark.parametrize("role", ["supplementary", "matrix", "partial_matrix"])
-def test_scan_reaches_real_mas_with_confirmed_role(tmp_path, role):
+@pytest.mark.parametrize("case", ["csv", "scan", "mixed", "scan_with_reference", "partial_matrix"])
+def test_pdf_examples_reach_real_mas_with_confirmed_role(tmp_path, case):
     from scripts.smoke_mas import fixture_complete
 
-    example = (
-        Path(__file__).resolve().parents[2]
-        / "examples/thpt/verified-inputs/ma-tran-toan-12-khao-sat-ham-so.csv"
-    )
-    raw_csv = example.read_text(encoding="utf-8")
+    examples = Path(__file__).resolve().parents[2] / "examples/thpt/verified-inputs"
+    matrix_name = "ma-tran-toan-12-khao-sat-ham-so"
+    raw_csv = (examples / f"{matrix_name}-doi-chieu.csv").read_text(encoding="utf-8")
     rows = list(csv.reader(raw_csv.splitlines()))
-    if role == "partial_matrix":
+    if case == "partial_matrix":
         rows = rows[:2]
     table = "\n".join("\t".join(row) for row in rows)
-    reference = "Tài liệu giả lập dùng đạo hàm để xác định khoảng đồng biến; mã kiểm tra 482731."
-    seen_images = []
+    reference = "Trên khoảng (−1; 2): f′(x) < 0. Giả thiết: f(−1) = 5 và f(2) = −4."
+    visual_reads = []
+    visual_summaries = []
     summary_received_reference = []
     app, providers = fixture_app(tmp_path)
     original_complete = providers["composer"].complete
 
     async def complete(prompt):
         if prompt.images and "Return exactly one JSON object" in prompt.system:
-            seen_images.extend(prompt.images)
-            if role == "supplementary":
+            if "one object per supplied id" in prompt.system:
+                visual_summaries.extend(prompt.images)
                 payload = json.loads(prompt.user.splitlines()[1])
                 response = {
                     "items": [
@@ -187,6 +186,7 @@ def test_scan_reaches_real_mas_with_confirmed_role(tmp_path, role):
                     ]
                 }
             else:
+                visual_reads.extend(prompt.images)
                 response = {"content": table, "complete": True}
             return Completion(text=json.dumps(response), model="offline-visual-fixture")
         if not prompt.user.startswith("<<<DỮ LIỆU: exam_plan_data"):
@@ -212,24 +212,49 @@ def test_scan_reaches_real_mas_with_confirmed_role(tmp_path, role):
 
     providers["composer"].complete = complete
     with TestClient(app) as client:
-        if role == "supplementary":
-            files = [
-                upload(client, "scan.pdf", "supplementary", image_pdf(reference)),
-                upload(client, "matrix.csv", "matrix", raw_csv.encode()),
-            ]
+        if case == "partial_matrix":
+            files = [upload(client, "incomplete.pdf", "matrix", image_pdf(table))]
         else:
-            files = [upload(client, "scan.pdf", "matrix", image_pdf(table))]
-        job = start(client, uploadedFiles=files, prompt="Chỉ dùng kiến thức đạo hàm.")
+            suffix = {"csv": "doi-chieu.csv", "mixed": "hon-hop.pdf"}.get(case, "scan.pdf")
+            path = examples / f"{matrix_name}-{suffix}"
+            files = [upload(client, path.name, "matrix", path.read_bytes())]
+        if case == "scan_with_reference":
+            path = examples / "ngu-lieu-toan-12-bang-xet-dau-hon-hop.pdf"
+            files.append(upload(client, path.name, "supplementary", path.read_bytes()))
+
+        job = start(
+            client, uploadedFiles=files, prompt="Tạo đề Toán THPT theo đủ các ô của ma trận."
+        )
         status = wait(client, job, timeout=60)
-        assert seen_images
-        if role == "partial_matrix":
+        assert bool(visual_reads) == (case != "csv")
+        if case == "partial_matrix":
             assert status["error"]["code"] == "mas_matrix_unreadable"
             assert len(status["error"]["details"]["missingCells"]) == 33
             assert not providers["composer"].calls
-        else:
-            assert status["status"] == "completed", status
-            assert len(client.get(f"/api/exams/{job}").json()["questions"]) == 22
-        if role == "supplementary":
+            return
+
+        assert status["status"] == "completed", status
+        assert len(client.get(f"/api/exams/{job}").json()["questions"]) == 22
+        manager = app.state.ui_jobs
+        _, result = manager.generation_state.read_mas_result(manager.get(job))
+        cells = {
+            (
+                cell["part_id"],
+                f"II.{cell['idx']}{cell['sub']}" if cell["sub"] else f"C{cell['idx']}",
+            ): cell
+            for cell in result["plan"]["cells"]
+        }
+        assert len(cells) == 34
+        for part, address, topic, level, _, requirement in rows[1:]:
+            cell = cells[(part, address)]
+            assert cell["source"] == "file"
+            assert (cell["topic"], cell["level"], cell["requirement"]) == (
+                topic,
+                level,
+                requirement,
+            )
+        if case == "scan_with_reference":
+            assert visual_summaries
             assert summary_received_reference
 
 
