@@ -10,6 +10,39 @@ This directory holds:
 - **Automated corpus verification (`auto-corpus-check-v1`):** Before scoring any retrieval mode, `verify_gold_queries()` checks every `relevant` locator and `relevant_passages` question label (`Câu N`) against the loaded corpus snapshot and raises an error if any locator or question label is missing.
 - **Dev vs. Held-out Split:** Queries in `gold_queries.jsonl` are partitioned into `dev` (17 queries) and `heldout` (18 queries) across `curriculum`, `exam`, and `guardrail` gap checks.
 
+## Reproduce the held-out retrieval result
+
+For course reviewers, these local checks exercise the retrieval evaluator with
+synthetic fixtures and the pinned E-R1 corpus. They require no model API key.
+
+From the repository root, use Python from the project environment. For a
+standalone Windows setup, run `py -3.11 -m venv .venv` first.
+
+```powershell
+$astraPython = '.\.venv\Scripts\python.exe'
+$astraCorpus = '8b8fb7b09182b3d9d1eee0b95818027f52ab004d'
+
+& $astraPython -m rag_workflow.eval --demo --mode all --out runs/submission-verification/rag-fixture.json
+& $astraPython -m rag_workflow.eval --existing --corpus-ref $astraCorpus --gold eval/gold_queries_rag_v2.jsonl --mode benchmark --split heldout --out runs/submission-verification/rag-heldout.json
+```
+
+If the pinned commit is missing locally, run `git fetch origin staging/rag`
+before the held-out command. The evaluator reads the named commit without
+checking out that branch.
+
+| Check | Observed at `10a55ba` |
+| --- | --- |
+| Synthetic fixtures | 10 queries, including 1 expected gap. All three modes achieved Recall@5 of 1.0000 on the 9 queries with relevant evidence and correctly rejected the gap. |
+| E-R1 held-out retrieval | 32 scored queries, including 7 expected gaps. Hybrid Recall@5 was 0.9253 and nDCG@5 was 0.9027 on the 25 queries with relevant evidence. Hybrid correctly rejected 5 of the 7 gaps. |
+
+Both outputs reported `verification.status` as `verified`. In the held-out
+receipt, `verification.total_queries` counts all 64 validated labels.
+`modes.hybrid.overall.queries` gives the 32 scored queries after filtering.
+The hybrid ranking scores round to the values in the [published E-R1 summary](../docs/reports/RAG_BENCHMARK_SUMMARY.md#1-e-r1--retrieval-method-isolation-flat-multi-subject-n--64--32-held-out-k--5).
+The commands cover fixture evaluation and the E-R1 held-out rankings. The
+matrix, parameter sweeps, and live exam ablation are documented separately in
+[the full RAG report](../docs/reports/RAG_BENCHMARK_REPORT.md).
+
 ## Running the Benchmarks
 
 ```powershell
