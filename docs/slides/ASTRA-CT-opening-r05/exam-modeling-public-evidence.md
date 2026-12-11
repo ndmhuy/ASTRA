@@ -1,0 +1,9 @@
+# Public primary grounding for Exam Modeling
+Checked 1 December 2026. Proposed design analogy, not a benchmark or verified current GoF class hierarchy in ASTRA.
+- Microsoft MSDN Magazine, Discovering the Design Patterns You're Already Using in .NET (July2005): https://learn.microsoft.com/en-us/archive/msdn-magazine/2005/july/discovering-the-design-patterns-you-re-already-using-in-net — Strategy permits caller-specific algorithms; Composite treats simple/compound controls through consistent rendering.
+- Ministry Quality Management Department, structure from2025: https://vqa.moet.gov.vn/vi/news/thong-bao/cau-truc-dinh-dang-de-thi-tot-nghiep-thpt-tu-nam-2025-74.html — up to3objective formats, languages onlyMCQ; TF4statements; shortanswer is finalresponse, not essay.
+- VNU-HCM CETQA2026 official introduction: https://www.cetqa.vnuhcm.edu.vn/tin-tuc/gioi-thieu-ky-thi-dgnl-dhqghcm-nam-2026-p-239.html —120MCQ,150minutes, paper based, following adjusted2025structure.
+- VNU-HCM official sample instructions: https://static.vnuhcm.edu.vn/images/2.%20De%20minh%20hoa-gioi%20thieu-2025_FINAL%2003.11-241112070045.pdf — each120question has4choices,1correct.
+- University of Waterloo original teaching guide: https://uwaterloo.ca/centre-for-teaching-excellence/catalogs/tip-sheets/designing-multiple-choice-questions — plausible incorrect distractors; conceptual distractors represent common student mistakes. Constructed distractor examples are not frequency measurements.
+
+Suggested constructed worked example: f(x)=x³, find f'(2). Correct12; distractors8(evaluating f rather than derivative),6(using3x instead3x²),4(omitting coefficient3). These are designed error targets, not observed student frequencies. MCQ requires exactly1correct among4. TF uses4separate truth decisions. Short answer is numeric with the selected profile's length/encoding rule; do not announce one universal4character rule for allsubjects/exams without a matching official format.
