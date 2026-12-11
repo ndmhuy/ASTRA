@@ -29,14 +29,14 @@ export function MasPlanIssues({ plan }: { plan?: MasPlanStatus }) {
   if (plan.state === 'ready') {
     return (
       <details className="canvas-error-recovery-meta">
-        <summary>Cảnh báo từ kế hoạch MAS ({issues.length})</summary>
+        <summary>Cảnh báo về dữ liệu đầu vào ({issues.length})</summary>
         {items}
       </details>
     );
   }
   return (
     <div className="canvas-error-recovery-meta">
-      <strong>Cần kiểm tra trong kế hoạch MAS</strong>
+      <strong>Dữ liệu đầu vào cần kiểm tra</strong>
       {items}
     </div>
   );

@@ -21,7 +21,7 @@ def settings(**overrides):
     return Settings(
         _env_file=None,
         provider="anthropic",
-        model="nghi/claude-haiku-4.5",
+        model=overrides.pop("model", "nghi/claude-haiku-4.5"),
         api_key=KEY,
         base_url=overrides.pop("base_url", "https://api.nghimmo.com/v1"),
         **overrides,
@@ -83,7 +83,8 @@ def test_native_endpoint_auth_and_schema_are_independent_of_openai_wire(base):
 @pytest.mark.parametrize(
     "stop,code",
     [
-        ("max_tokens", "provider_incomplete"),
+        ("max_tokens", "provider_output_limit"),
+        ("model_context_window_exceeded", "provider_context_limit"),
         ("end_turn", "provider_incomplete"),
         ("pause_turn", "provider_incomplete"),
         ("refusal", "provider_refusal"),
@@ -194,3 +195,18 @@ def test_native_settings_read_canonical_key_without_affecting_explicit_key(tmp_p
     explicit = Settings(_env_file=path, api_key="fixture-explicit")
     assert explicit.api_key.get_secret_value() == "fixture-explicit"
     assert AnthropicMessagesProvider(config, None).name == "anthropic"
+
+
+def test_haiku_55_uses_direct_endpoint_without_legacy_temperature():
+    def handler(request):
+        assert str(request.url) == "https://api.anthropic.com/v1/messages"
+        payload = json.loads(request.content)
+        assert payload["model"] == "claude-haiku-5-5"
+        assert "temperature" not in payload
+        assert payload["tool_choice"] == {"type": "tool", "name": "astra_output"}
+        return httpx.Response(200, json=envelope())
+
+    config = settings(
+        model="claude-haiku-5-5", base_url="https://api.anthropic.com/v1", temperature=0.2
+    )
+    assert json.loads(invoke(handler, config).text) == {"answers": {"1": "A"}}

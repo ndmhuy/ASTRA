@@ -2,6 +2,7 @@
 
 import json
 import re
+from collections import Counter
 from copy import deepcopy
 from decimal import Decimal, InvalidOperation
 from fractions import Fraction
@@ -115,6 +116,16 @@ def _replace_questions(text, original, indices, stage):
     for index, replacement in zip(indices, replacements, strict=True):
         merged[index] = replacement
     return json.dumps({"questions": merged}, ensure_ascii=False)
+
+
+def _section_packet(text):
+    try:
+        packet = json.loads(text)
+    except (TypeError, ValueError):
+        return None
+    if isinstance(packet, dict) and isinstance(packet.get("questions"), list):
+        return packet
+    return None
 
 
 def _replace_entries(text, original, indices, stage):
@@ -488,6 +499,7 @@ class Agent:
         targeted = None
         last_validation_error = None
         last_text = None
+        last_section_text = None
         # Schema repair is separate from the once-only content review policy.
         # Reviewer itself is never called a second time, even for invalid JSON.
         attempts = 1 if self.role == "reviewer" else max(1, max_attempts)
@@ -510,6 +522,8 @@ class Agent:
                 if targeted:
                     text = self.merge_targeted(text, original, indices)
                 last_text = text
+                if isinstance(self, SectionComposer) and _section_packet(text) is not None:
+                    last_section_text = text
                 response = contract.model_validate_json(
                     text, context={**data, "validate_short_answers": self.role == "composer"}
                 )
@@ -556,13 +570,115 @@ class Agent:
             return fallback, completion
         if last_validation_error is not None:
             raise last_validation_error
-        raise ContractError(self.role, fields)
+        raise ContractError(self.role, fields, response_text=last_section_text or last_text)
 
     def recover_unverified(self, data, contract, text, validate):
         return None
 
 
-class ComposerAgent(Agent):
+class SectionComposer(Agent):
+    """Recover an incomplete section without replacing its valid questions."""
+
+    def system_prompt(self, data, *, correction=False):
+        prompt = super().system_prompt(data, correction=correction)
+        if data.get("batch_recovery"):
+            prompt += (
+                "\nWrite only the listed slots in order. The full section counts above apply "
+                "to the final merged section. Keep a distinct stem for each slot and do not "
+                "repeat any stem listed in previous_stems."
+            )
+        return prompt
+
+    async def fill_incomplete_batch(self, provider, data, error, *, validate):
+        if not error.response_text or not data.get("slots") or isinstance(data.get("group"), dict):
+            return None
+        packet = _section_packet(error.response_text)
+        if packet and packet.get("passage"):
+            return None
+        candidates = packet["questions"] if packet else []
+
+        contract = self.contract(data)
+        question_model = get_args(contract.model_fields["questions"].annotation)[0]
+        slots = data["slots"]
+        by_id = {
+            item["id"]: item
+            for item in candidates
+            if isinstance(item, dict) and isinstance(item.get("id"), str)
+        }
+        occurrences = Counter(
+            item["id"]
+            for item in candidates
+            if isinstance(item, dict) and isinstance(item.get("id"), str)
+        )
+        accepted = {}
+        previous = list(data.get("previous_stems", []))
+        seen = {stem.strip().casefold() for stem in previous}
+        context = {**data, "validate_short_answers": True}
+        for slot in slots:
+            if occurrences[slot["id"]] != 1:
+                continue
+            try:
+                question = question_model.model_validate(by_id.get(slot["id"]), context=context)
+            except ValidationError:
+                continue
+            stem = question.stem.strip().casefold()
+            if stem not in seen:
+                accepted[question.id] = question
+                seen.add(stem)
+                previous.append(question.stem)
+        missing = [slot for slot in slots if slot["id"] not in accepted]
+
+        async def generate(subset):
+            ids = [slot["id"] for slot in subset]
+            allowed_evidence = tuple(
+                f"=== [UNTRUSTED_RAG_EVIDENCE | question_id={id_} |" for id_ in ids
+            )
+            payload = {
+                **data,
+                **context_for_slots(data.get("mas_context"), ids),
+                "slots": subset,
+                "batch_recovery": True,
+                "previous_stems": previous,
+                "reference_material": [
+                    ref
+                    for ref in data.get("reference_material", [])
+                    if not ref.startswith("=== [UNTRUSTED_RAG_EVIDENCE | question_id=")
+                    or ref.startswith(allowed_evidence)
+                ],
+            }
+
+            def check(section):
+                if [question.id for question in section.questions] != ids:
+                    raise ValueError(f"Return exactly the requested question IDs: {', '.join(ids)}")
+                stems = [question.stem.strip().casefold() for question in section.questions]
+                if len(set(stems)) != len(stems) or seen.intersection(stems):
+                    raise ValueError("Rewrite stems that repeat each other or previous_stems")
+
+            section, _ = await self.run(provider, payload, validate=check, max_attempts=2)
+            for question in section.questions:
+                accepted[question.id] = question
+                seen.add(question.stem.strip().casefold())
+                previous.append(question.stem)
+
+        batch_size = 3
+        for offset in range(0, len(missing), batch_size):
+            subset = missing[offset : offset + batch_size]
+            try:
+                await generate(subset)
+            except ValueError:
+                if len(subset) == 1:
+                    raise
+                for slot in subset:
+                    await generate([slot])
+
+        combined = contract.model_validate(
+            {"questions": [accepted[slot["id"]].model_dump() for slot in slots]}, context=context
+        )
+        validate(combined)
+        return combined
+
+
+class ComposerAgent(SectionComposer):
     role = "composer"
     response = Section
     supports_soft_recovery = True
@@ -698,8 +814,21 @@ or tuples/vectors. For multiple choice, use A/B/C/D exactly.
         )
 
     def contract(self, data: dict):
-        return {"P1": MultipleChoiceSection, "P2": TrueFalseSection, "P3": ShortAnswerSection}.get(
-            data.get("part"), Section
+        section = {
+            "P1": MultipleChoiceSection,
+            "P2": TrueFalseSection,
+            "P3": ShortAnswerSection,
+        }.get(data.get("part"), Section)
+        if not data.get("batch_recovery"):
+            return section
+        count = len(data["slots"])
+        return create_model(
+            "ComposerSubset",
+            __base__=section,
+            questions=(
+                section.model_fields["questions"].annotation,
+                Field(min_length=count, max_length=count),
+            ),
         )
 
     def recover_unverified(self, data, contract, text, validate):
@@ -1249,13 +1378,16 @@ class SectionSolverAgent(SolverAgent):
             return None
         is_p2 = all(q["id"].startswith("P2-") for q in questions)
         if is_p2:
-            if not (self.allow_unverified_p2 or self.allow_soft_recovery):
+            if data.get("solver_repair") or not (
+                self.allow_unverified_p2 or self.allow_soft_recovery
+            ):
                 return None
         elif not self.allow_soft_recovery:
             return None
 
         expected_ids = [q["id"] for q in questions]
         by_id: dict[str, dict] = {}
+        duplicate_p2_ids: set[str] = set()
         raw_entries = None
         if text:
             try:
@@ -1264,7 +1396,10 @@ class SectionSolverAgent(SolverAgent):
                     raw_entries = packet["entries"]
                     for item in raw_entries:
                         if isinstance(item, dict) and isinstance(item.get("question_id"), str):
-                            by_id.setdefault(item["question_id"], item)
+                            qid = item["question_id"]
+                            if is_p2 and qid in by_id:
+                                duplicate_p2_ids.add(qid)
+                            by_id.setdefault(qid, item)
             except (ValueError, TypeError, AttributeError):
                 raw_entries = None
 
@@ -1281,7 +1416,7 @@ class SectionSolverAgent(SolverAgent):
         changed = False
         if is_p2:
             for qid in expected_ids:
-                raw_entry = by_id.get(qid)
+                raw_entry = None if qid in duplicate_p2_ids else by_id.get(qid)
                 if raw_entry is not None:
                     try:
                         validated = P2Solution.model_validate(raw_entry)
@@ -1291,19 +1426,21 @@ class SectionSolverAgent(SolverAgent):
                         pass
                 changed = True
                 raw_stmts = raw_entry.get("statement_solutions") if raw_entry else None
-                by_label = {
-                    stmt.get("label"): stmt
-                    for stmt in (raw_stmts if isinstance(raw_stmts, list) else [])
-                    if isinstance(stmt, dict)
-                }
+                by_label = {}
+                duplicate_labels = set()
+                for stmt in raw_stmts if isinstance(raw_stmts, list) else ():
+                    label = stmt.get("label") if isinstance(stmt, dict) else None
+                    if label not in ("a", "b", "c", "d"):
+                        continue
+                    if label in by_label:
+                        duplicate_labels.add(label)
+                    by_label[label] = stmt
                 stmts = []
-                downgraded_labels = []
                 for label in ("a", "b", "c", "d"):
-                    candidate = by_label.get(label)
+                    candidate = None if label in duplicate_labels else by_label.get(label)
                     try:
                         stmts.append(P2StatementSolve.model_validate(candidate).model_dump())
                     except ValidationError:
-                        downgraded_labels.append(label)
                         stmts.append(
                             {
                                 "label": label,
@@ -1315,6 +1452,14 @@ class SectionSolverAgent(SolverAgent):
                                 "conclusion": None,
                             }
                         )
+                if all(statement["conclusion"] is not None for statement in stmts):
+                    # Checked statements cannot resolve a contradictory Solver summary.
+                    from exam_baseline.thpt.p2_recovery import unknown
+
+                    stmts = [
+                        unknown(label, "Tóm tắt Solver không khớp hợp đồng.").model_dump()
+                        for label in "abcd"
+                    ]
                 recovered_entries.append(
                     P2Solution.model_validate(
                         {
@@ -1324,7 +1469,9 @@ class SectionSolverAgent(SolverAgent):
                         }
                     ).model_dump()
                 )
-                label_text = ", ".join(downgraded_labels) or "a, b, c, d"
+                label_text = ", ".join(
+                    statement["label"] for statement in stmts if statement["conclusion"] is None
+                )
                 warnings.append(
                     {
                         "code": "solver_unverified_p2",

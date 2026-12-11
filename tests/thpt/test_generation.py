@@ -180,6 +180,41 @@ class Scripted:
         return Completion(text=json.dumps(result), model=self.model)
 
 
+def test_incomplete_math_batch_keeps_valid_questions_and_fills_only_missing_slots(tmp_path):
+    class PartialComposer(Scripted):
+        async def complete(self, prompt):
+            reply = await super().complete(prompt)
+            data = self.calls[-1]
+            if data["part"] != "P1" or data.get("batch_recovery"):
+                return reply
+            if sum(call["part"] == "P1" for call in self.calls) == 3:
+                return Completion(text='{"questions":"invalid array"}', model=self.model)
+            first = json.loads(reply.text)["questions"][0]
+            first["stem"] = "Tính $2 + 1$ theo đề xuất ban đầu."
+            return Completion(text=json.dumps({"questions": [first]}), model=self.model)
+
+    composer = PartialComposer("composer", False)
+    providers = {
+        "composer": composer,
+        **{role: Scripted(role, False) for role in ("illustrator", "solver", "reviewer")},
+    }
+    output = tmp_path / "completed"
+    assert (
+        asyncio.run(Orchestrator(providers).run(request(), output))["execution_status"]
+        == "completed"
+    )
+    recovered_ids = [
+        slot["id"]
+        for call in composer.calls
+        if call.get("batch_recovery")
+        for slot in call["slots"]
+    ]
+    assert recovered_ids == [f"P1-{n}" for n in range(2, 13)]
+    saved = json.loads((output / "_internal/revision_1/P1.json").read_text(encoding="utf-8"))
+    assert saved["questions"][0]["stem"] == "Tính $2 + 1$ theo đề xuất ban đầu."
+    assert len(saved["questions"]) == 12
+
+
 @pytest.mark.parametrize("correction", [False, True])
 def test_end_to_end_review_once(tmp_path, correction):
     providers = {

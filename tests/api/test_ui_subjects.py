@@ -6,6 +6,8 @@ from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
+from jsonschema import Draft202012Validator
+from pydantic import ValidationError
 
 from exam_baseline.api.app import create_app
 from exam_baseline.config import Settings
@@ -18,6 +20,7 @@ from exam_baseline.thpt.contract_artifacts import (
     profile,
     validators,
 )
+from exam_baseline.thpt.subject_workflow import SubjectComposer
 from tests.api.test_ui_jobs import wait
 
 FORMATS = [
@@ -62,6 +65,11 @@ class Replay:
                     "questions": [self.question(slot["id"]) for slot in data["slots"]],
                     "passage": None,
                 }
+                for question in result["questions"]:
+                    if data["subject"] == "Vật Lý" and question["id"] == "P2-1":
+                        question["answer"] = "0,50"
+                    if data["subject"] == "Hóa Học" and question["id"] == "P1-13":
+                        question["solution"] += r" $\mathrm{A} \rightleftharpoons \mathrm{B}$."
                 group = data["group"]
                 if isinstance(group, dict) and group["kind"] == "cloze":
                     first, last = group["range"]
@@ -114,6 +122,39 @@ class Replay:
             if id_.startswith("P2")
             else [],
         )
+
+
+def test_subject_composer_p2_omits_redundant_answer_only_with_complete_statement_key():
+    agent = SubjectComposer()
+    data = {"slots": [{"id": "P2-1"}], "group": "No passage"}
+    local = agent.contract(data)
+    wire = Draft202012Validator(agent.prepare_schema(local.model_json_schema(), data))
+    question = Replay.question("P2-1")
+    packet = {"questions": [question]}
+    assert wire.is_valid(packet)
+    question["answer"] = "0,50"
+    assert not wire.is_valid(packet)
+    repaired, changed = agent.normalize_response(json.dumps(packet))
+    assert changed
+    assert wire.is_valid(json.loads(repaired))
+    validated = local.model_validate_json(repaired).questions[0]
+    assert validated.answer is None
+    assert [statement.answer for statement in validated.statements] == [True] * 4
+
+    question["statements"][0]["answer"] = "false"
+    unchanged, changed = agent.normalize_response(json.dumps(packet))
+    assert not changed
+    assert json.loads(unchanged) == packet
+    assert not wire.is_valid(packet)
+
+
+def test_subject_composer_identifies_duplicate_question_for_correction():
+    question = Replay.question("P1-13")
+    contract = SubjectComposer().contract(
+        {"slots": [{"id": "P1-13"}], "previous_stems": [question["stem"]], "group": "No passage"}
+    )
+    with pytest.raises(ValidationError, match="Rewrite duplicate stems for P1-13"):
+        contract.model_validate({"questions": [question]})
 
 
 @pytest.mark.parametrize(("format_id", "subject", "counts"), FORMATS)

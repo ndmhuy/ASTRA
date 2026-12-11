@@ -11,14 +11,13 @@ preserved for rollback. Existing V3 semantic behavior is included in this branch
 ## Configuration path
 
 The initial dialog masks the key, provides an explicit reveal button, and offers
-URL/model settings. The defaults use the provider's published compatible endpoint
-at [api.nghimmo.com](https://api.nghimmo.com/):
+URL/model settings. New setups default to the first-party Anthropic API:
 
 ```dotenv
 EXAM_PROVIDER=anthropic
-EXAM_MODEL=nghi/claude-haiku-4.5
+EXAM_MODEL=claude-haiku-5-5
 ANTHROPIC_API_KEY=
-EXAM_BASE_URL=https://api.nghimmo.com/v1
+EXAM_BASE_URL=https://api.anthropic.com/v1
 ```
 
 The key is a Claude/Anthropic credential. The former `ASTRA_GEMINI_API_KEY` name
@@ -26,10 +25,12 @@ remains a read fallback; the next save migrates its value to `ANTHROPIC_API_KEY`
 and removes the obsolete variable. If both contain a value, `ANTHROPIC_API_KEY`
 takes precedence. The Claude-key flow now uses Anthropic Messages:
 `POST /v1/messages`, `x-api-key`, and `anthropic-version: 2023-06-01`, matching
-the [provider's Claude key guide](https://api.nghimmo.com/guide). Both a root
+the [Anthropic API documentation](https://platform.claude.com/docs/en/api/overview). Both a root
 base URL and a URL ending in `/v1` produce exactly one `/v1/messages` endpoint.
 Saving also writes `EXAM_PROVIDER=anthropic` without changing the key or model.
-Saving requires a key on first setup; later, a blank key retains the current one.
+Saving requires a key on first setup. A saved proxy connection keeps its model and
+URL until changed. To switch to Anthropic, select the model and URL above and
+enter a new Anthropic key. A blank key can retain the current key on the same host.
 The API validates configuration locally and atomically replaces only these four
 fields, preserving other `.env` settings/comments. Saving, reload and startup make
 no inference request. A saved key is not reported as authenticated until a real
@@ -88,7 +89,7 @@ by the agent. Provider authentication, compatible endpoint behavior and academic
 quality remain for the owner to test through the UI. No PR, push or deployment is
 part of this handoff.
 
-### Default URL correction
+### Earlier proxy URL correction
 
 The initial implementation misspelled the provider hostname as `api.nghimo.com`
 (one `m`). User-created attempts stopped at DNS resolution with

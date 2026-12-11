@@ -55,6 +55,7 @@ from exam_baseline.thpt.subjects import (
     english_groups_for_passages,
     subject_request,
 )
+from exam_baseline.thpt.topic_scope import confirmed_topic_scope
 from exam_baseline.thpt.visuals import visual_issues
 from exam_baseline.ui.adjacent_workflow import (
     AdjacentOrchestrator,
@@ -785,9 +786,7 @@ class JobManager:
             provider = http_provider(settings, client)
             yield dict.fromkeys(("composer", "illustrator", "solver", "reviewer"), provider)
 
-    def resolve_with_warnings(
-        self, payload, *, prepare_with_mas=False, defer_rag_planning=False
-    ):
+    def resolve_with_warnings(self, payload, *, prepare_with_mas=False, defer_rag_planning=False):
         from exam_baseline.thpt.models import COUNTS as THPT_COUNTS
         from exam_baseline.ui.input_documents import (
             load_documents,
@@ -1092,7 +1091,7 @@ class JobManager:
 
     async def _plan_generation(self, job):
         job_id = job["jobId"]
-        receipt = self.generation_state.read_mas_receipt(job)
+        receipt, result = self.generation_state.read_mas_result(job)
         if receipt is None:
             job["status"] = "running"
             job["progress"].update(
@@ -1109,13 +1108,18 @@ class JobManager:
                 result = await prepare_thpt_plan(
                     self.root, job["request"], provider, document_roles=job.get("masDocumentRoles")
                 )
+        if receipt is None or (receipt["error"] or {}).get("code") == "mas_context_limit":
+            # A legacy size rejection already saved a verified Planner result.
             native_type = SubjectRequest if _subject_id(job) else Request
             updates = {}
             error = None
             gaps = result.get("gaps", []) if isinstance(result, dict) else []
             try:
                 mapped, context, gaps = adapt_mas_result(
-                    result, job["nativeRequest"], job["request"]["subject"]
+                    result,
+                    job["nativeRequest"],
+                    job["request"]["subject"],
+                    topic_scope=confirmed_topic_scope(job["request"]),
                 )
                 native = native_type.model_validate({**mapped, "mas_context": context})
                 updates = {
@@ -1177,9 +1181,7 @@ class JobManager:
                     job["retrieval"] = {
                         "status": "success",
                         "gaps": [],
-                        "release_info": {
-                            "mode": "sample_fallback" if sample_fallback else "demo"
-                        },
+                        "release_info": {"mode": "sample_fallback" if sample_fallback else "demo"},
                         "question_contexts": [],
                         "mas_intake_rag": [],
                     }
@@ -1230,8 +1232,6 @@ class JobManager:
                     report = await run_adjacent_demo_job(request, output, progress)
                 elif demo_active:
                     report = await run_demo_job(request, output, progress, is_vact=is_vact)
-                if sample_fallback and isinstance(report, dict):
-                    report = {**report, "sample_fallback": True}
                 else:
                     async with self.provider_scope() as providers:
 
@@ -1292,6 +1292,8 @@ class JobManager:
                                 path / "checkpoints" for path in prior_attempts
                             ),
                         )
+                if sample_fallback and isinstance(report, dict):
+                    report = {**report, "sample_fallback": True}
                 job = self._active_generation(job_id)
                 if report.get("execution_status") != "completed":
                     raise UiError(
@@ -1414,6 +1416,13 @@ class JobManager:
                     "Vui lòng đợi trước khi tạo lại đề.",
                     "provider_quota_exhausted": "Dự án API đã chạm giới hạn quota hoặc chi phí. "
                     "Vui lòng kiểm tra tài khoản API.",
+                    "provider_context_limit": (
+                        "Model đã chạm giới hạn ngữ cảnh. Hãy giảm tài liệu hoặc độ dài yêu cầu."
+                    ),
+                    "provider_output_limit": (
+                        "Phản hồi AI vượt giới hạn token đầu ra cho một lượt gọi. "
+                        "Kiểm tra EXAM_MAX_OUTPUT_TOKENS và giới hạn của model trước khi thử lại."
+                    ),
                 }
                 error = UiError(
                     exc.code,

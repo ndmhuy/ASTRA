@@ -24,7 +24,6 @@ _MAS_INPUT_ERRORS = {
     "mas_document_original_missing",
     "mas_plan_blocked",
     "mas_plan_incompatible",
-    "mas_context_limit",
     "mas_instruction_limit",
     "mas_file_count_limit",
     "mas_file_bytes_limit",
@@ -172,7 +171,7 @@ class GenerationState:
             self._put(db, data)
             return True
 
-    def read_mas_receipt(self, job):
+    def read_mas_result(self, job):
         with closing(self.store.connect()) as db:
             row = db.execute(
                 "SELECT result FROM mas_results WHERE job_id=?", (job["jobId"],)
@@ -180,7 +179,7 @@ class GenerationState:
         receipt = job.get("masPlan")
         if receipt is None and row is None:
             if job["nativeRequest"].get("mas_context") is None:
-                return None
+                return None, None
             raise CheckpointError("The MAS context has no stored result")
         try:
             result = json.loads(row[0])
@@ -201,7 +200,7 @@ class GenerationState:
                 and receipt["resultHash"] == digest(result)
                 and receipt["revision"] == _mas_revision(result)
             ):
-                return receipt
+                return receipt, result
         except (KeyError, TypeError, ValueError):
             pass
         raise CheckpointError("The stored MAS result does not match this job or revision")
@@ -211,6 +210,7 @@ class GenerationState:
             db.execute("BEGIN IMMEDIATE")
             current = self._get(db, job_id)
             self._owned(current, version, owner)
+            previous_error = (current.get("masPlan") or {}).get("error") or {}
             current.update(updates)
             current["masPlan"] = {
                 "jobId": job_id,
@@ -224,10 +224,11 @@ class GenerationState:
                 "gaps": gaps,
                 "error": error.payload() if error else None,
             }
-            db.execute(
-                "INSERT INTO mas_results (job_id, result) VALUES (?, ?)",
-                (job_id, json.dumps(result, ensure_ascii=False)),
-            )
+            if previous_error.get("code") != "mas_context_limit":
+                db.execute(
+                    "INSERT INTO mas_results (job_id, result) VALUES (?, ?)",
+                    (job_id, json.dumps(result, ensure_ascii=False)),
+                )
             self._put(db, current)
             return current
 

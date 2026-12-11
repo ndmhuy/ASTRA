@@ -16,7 +16,7 @@ import { continueGuide, guideContext, startGuide, type GuideProgress } from './a
 import { GOALS, PRACTICE_LIMITS, understandLocal, decisionMeaning, guardInferredMeaning, planMeaning, examConsent, type ExamView } from './agent/intelligence';
 import { reduceSpec, specDraft, patchSpec, specSummary, paramsForSpec, generationBinding, generationConfirmation } from './agent/examSpec';
 import { familyFor, formatOverview, matchAdjacentTopic, mentionedFamilies, resolveIntake } from './agent/knowledge';
-import { AlertCircle, AlertTriangle, LoaderCircle, PanelLeftClose, PanelLeftOpen, RefreshCw, Settings2 } from 'lucide-react';
+import { AlertCircle, LoaderCircle, PanelLeftClose, PanelLeftOpen, RefreshCw, Settings2 } from 'lucide-react';
 import { WorkspaceStart } from './components/WorkspaceStart';
 import { AstraWelcome } from './components/AstraWelcome';
 import { ConnectionSetup } from './components/ConnectionSetup';
@@ -26,6 +26,7 @@ import { QuickPresetModal } from './components/QuickPresetModal';
 import { WorkspaceLayout } from './components/Workspace/WorkspaceLayout';
 import { ChatHistory } from './components/Workspace/ChatPane/ChatHistory';
 import { MasPlanIssues } from './components/Workspace/LiveCanvas/MasPlanIssues';
+import { ReviewNotesCard } from './components/Workspace/LiveCanvas/ReviewNotesCard';
 import { ChatConfigCard } from './components/Workspace/ChatPane/ChatConfigCard';
 import { ModernChatBar } from './components/Workspace/ChatPane/ModernChatBar';
 import { CanvasHeader } from './components/Workspace/LiveCanvas/CanvasHeader';
@@ -209,8 +210,6 @@ export const App: React.FC = () => {
     : undefined;
   const liveQuestions = active?.questions || [];
   const isGenerating = active?.status === 'generating';
-  const masPlanNeedsChanges = active?.progress?.masPlan?.state === 'blocked'
-    || active?.progress?.masPlan?.state === 'rejected';
   const hasValidExam = Boolean(active && active.status !== 'error' && (active.package || liveQuestions.length > 0 || isGenerating));
   const examMeta = hasValidExam ? (active?.meta || null) : null;
   const prevQuestionCount = active?.previousCount || 0;
@@ -1729,13 +1728,13 @@ export const App: React.FC = () => {
                       </div>
                     )}
                     <div className="canvas-error-recovery-actions">
-                      {!masPlanNeedsChanges && <button
+                      <button
                         type="button"
                         className="button-primary"
                         onClick={() => {
                           cancelTurn();
                           if (active.lastParams) {
-                            void store.generate(active.id, active.lastParams);
+                            void store.generate(active.id, { ...active.lastParams, prepareWithMas: false });
                             return;
                           }
                           const matched = catalogFormats.find(f =>
@@ -1749,10 +1748,10 @@ export const App: React.FC = () => {
                       >
                         <RefreshCw size={14} aria-hidden="true" />
                         <span>Thử tạo lại</span>
-                      </button>}
+                      </button>
                       <button
                         type="button"
-                        className={masPlanNeedsChanges ? "button-primary" : "button-secondary"}
+                        className="button-secondary"
                         onClick={() => {
                           cancelTurn();
                           const matched = catalogFormats.find(f =>
@@ -1765,7 +1764,7 @@ export const App: React.FC = () => {
                         }}
                       >
                         <Settings2 size={14} aria-hidden="true" />
-                        <span>{masPlanNeedsChanges ? 'Chỉnh đầu vào MAS' : 'Chỉnh cấu hình'}</span>
+                        <span>Chỉnh cấu hình</span>
                       </button>
                     </div>
                   </section>
@@ -1829,17 +1828,11 @@ export const App: React.FC = () => {
                   </div>
                 )}
                 {!!active.package?.warnings?.length && (
-                  <details className="canvas-source-warnings">
-                    <summary>
-                      <AlertTriangle size={14} aria-hidden="true" />
-                      <span>Cảnh báo cần kiểm tra ({active.package.warnings.length})</span>
-                    </summary>
-                    <div className="canvas-source-warnings-body">
-                      {active.package.warnings.map((warning, i) => (
-                        <p key={i}>{warning.questionId && <strong>{warning.questionId} · </strong>}{warning.message}</p>
-                      ))}
-                    </div>
-                  </details>
+                  <ReviewNotesCard
+                    warnings={active.package.warnings}
+                    questions={active.questions}
+                    onJumpToQuestion={stableId => { canvas.current?.question(stableId); }}
+                  />
                 )}
                 {!!active.package?.visualWarnings?.length && (
                   <div className="pdf-preview-warning" role="alert">

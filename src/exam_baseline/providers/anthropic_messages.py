@@ -22,7 +22,7 @@ class AnthropicMessagesProvider(ChatCompletionsProvider):
             "anthropic-version": "2023-06-01",
         }
         self.parameters = {"max_tokens": settings.max_output_tokens}
-        if settings.temperature is not None:
+        if settings.temperature is not None and self.model != "claude-haiku-5-5":
             self.parameters["temperature"] = settings.temperature
         self.seed = settings.seed
 
@@ -117,11 +117,22 @@ class AnthropicMessagesProvider(ChatCompletionsProvider):
                     input_tokens=incoming, output_tokens=raw_usage.get("output_tokens")
                 ),
             )
-            if data.get("stop_reason") == "refusal":
+            stop_reason = data.get("stop_reason")
+            if stop_reason == "refusal":
                 raise ProviderError(
                     "provider_refusal", "LLM provider refused the request.", completion
                 )
-            if data.get("stop_reason") != "tool_use":
+            if stop_reason == "model_context_window_exceeded":
+                raise ProviderError(
+                    "provider_context_limit", "The model reached its context window.", completion
+                )
+            if stop_reason == "max_tokens":
+                raise ProviderError(
+                    "provider_output_limit",
+                    "Anthropic stopped at the per-response output token limit.",
+                    completion,
+                )
+            if stop_reason != "tool_use":
                 raise ProviderError(
                     "provider_incomplete", "Structured response was not completed.", completion
                 )

@@ -10,9 +10,10 @@ from exam_baseline.core.recovery import OPERATION, POLICY, classify, delay
 
 
 class ContractError(ValueError):
-    def __init__(self, stage, fields):
+    def __init__(self, stage, fields, *, response_text=None):
         self.stage = stage
         self.fields = fields
+        self.response_text = response_text
         super().__init__(f"{stage} returned invalid JSON/schema after bounded correction")
 
 
