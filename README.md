@@ -17,7 +17,7 @@ On Windows x64, the launcher also prepares the pinned portable Tectonic compiler
 when no LaTeX compiler is available. The first PDF preview may download TeX packages.
 
 1. Paste your API key into the masked **Kết nối AI** dialog.
-2. The default endpoint is `https://api.nghimmo.com/v1`, model `nghi/claude-haiku-4.5`.
+2. The default endpoint is `https://api.anthropic.com/v1`, model `claude-haiku-5-5`.
    The app uses Anthropic Messages (`/v1/messages`) with `x-api-key` authentication.
    Expand **URL & model** if your Claude endpoint uses different values.
 3. Press **Lưu và vào ASTRA**. The Backend saves the shared key in the ignored root
@@ -28,7 +28,9 @@ actions call the API and use your provider's quota. There is no Cloudflare accou
 Worker token or CLI chat login to configure in this startup flow.
 
 The sidebar's **API key đã lưu** button lets you update the connection later.
-An empty key field retains the existing key. Wait for active Chat/generation tasks
+To switch a saved proxy connection to Anthropic, enter a new Anthropic API key
+and use the model and URL above in **URL & model**. For updates on the same
+connection, an empty key field retains the existing key. Wait for active Chat/generation tasks
 to finish, or stop them, before changing it. Restarting or switching branches in
 the same checkout retains `.env` and the local `runs/` workspace data.
 

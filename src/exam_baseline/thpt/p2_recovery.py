@@ -29,11 +29,14 @@ def recover_p2(data, text, contract):
     if (
         not isinstance(raw, list)
         or any(not isinstance(entry, dict) for entry in raw)
-        or [entry.get("question_id") for entry in raw] != expected
+        or any(not isinstance(entry.get("question_id"), str) for entry in raw)
+        or sorted(entry["question_id"] for entry in raw) != sorted(expected)
     ):
         return None
+    by_id = {entry["question_id"]: entry for entry in raw}
     entries = []
-    for entry in raw:
+    for qid in expected:
+        entry = by_id[qid]
         try:
             entries.append(P2Solution.model_validate(entry))
             continue

@@ -55,6 +55,7 @@ from exam_baseline.thpt.subjects import (
     english_groups_for_passages,
     subject_request,
 )
+from exam_baseline.thpt.topic_scope import confirmed_topic_scope
 from exam_baseline.thpt.visuals import visual_issues
 from exam_baseline.ui.adjacent_workflow import (
     AdjacentOrchestrator,
@@ -1090,7 +1091,7 @@ class JobManager:
 
     async def _plan_generation(self, job):
         job_id = job["jobId"]
-        receipt = self.generation_state.read_mas_receipt(job)
+        receipt, result = self.generation_state.read_mas_result(job)
         if receipt is None:
             job["status"] = "running"
             job["progress"].update(
@@ -1107,13 +1108,18 @@ class JobManager:
                 result = await prepare_thpt_plan(
                     self.root, job["request"], provider, document_roles=job.get("masDocumentRoles")
                 )
+        if receipt is None or (receipt["error"] or {}).get("code") == "mas_context_limit":
+            # A legacy size rejection already saved a verified Planner result.
             native_type = SubjectRequest if _subject_id(job) else Request
             updates = {}
             error = None
             gaps = result.get("gaps", []) if isinstance(result, dict) else []
             try:
                 mapped, context, gaps = adapt_mas_result(
-                    result, job["nativeRequest"], job["request"]["subject"]
+                    result,
+                    job["nativeRequest"],
+                    job["request"]["subject"],
+                    topic_scope=confirmed_topic_scope(job["request"]),
                 )
                 native = native_type.model_validate({**mapped, "mas_context": context})
                 updates = {
@@ -1410,6 +1416,13 @@ class JobManager:
                     "Vui lòng đợi trước khi tạo lại đề.",
                     "provider_quota_exhausted": "Dự án API đã chạm giới hạn quota hoặc chi phí. "
                     "Vui lòng kiểm tra tài khoản API.",
+                    "provider_context_limit": (
+                        "Model đã chạm giới hạn ngữ cảnh. Hãy giảm tài liệu hoặc độ dài yêu cầu."
+                    ),
+                    "provider_output_limit": (
+                        "Phản hồi AI vượt giới hạn token đầu ra cho một lượt gọi. "
+                        "Kiểm tra EXAM_MAX_OUTPUT_TOKENS và giới hạn của model trước khi thử lại."
+                    ),
                 }
                 error = UiError(
                     exc.code,

@@ -71,13 +71,20 @@ def invalid_packet():
     return {"entries": entries}
 
 
-def run_packet(packet, tmp_path):
+def run_packet(packet, tmp_path, *, allow_soft_recovery=False, solver_repair=False):
     text = packet if isinstance(packet, str) else json.dumps(packet)
     provider = Responses([text, text])
     calls = []
     questions = student_view([question(s) for s in request().slots[12:14]])
-    invocation = SectionSolverAgent().run(
-        RecordingProvider(provider, "solver", 1, calls, tmp_path), {"questions": questions}
+
+    def check_solutions(solutions):
+        if [entry.question_id for entry in solutions.entries] != [q["id"] for q in questions]:
+            raise ValueError("Solver must cover P2 in matrix order")
+
+    invocation = SectionSolverAgent(allow_soft_recovery=allow_soft_recovery).run(
+        RecordingProvider(provider, "solver", 1, calls, tmp_path),
+        {"questions": questions, **({"solver_repair": True} if solver_repair else {})},
+        validate=check_solutions,
     )
     return invocation, calls, provider
 
@@ -118,6 +125,55 @@ def test_unbound_or_malformed_packets_are_not_silently_recovered(fault, tmp_path
     assert len(calls) == 2
 
 
+def test_soft_recovery_discards_duplicate_question_evidence(tmp_path):
+    first = p2_solve_fixture("P2-1")
+    packet = {"entries": [first, first]}
+    invocation, _, _ = run_packet(packet, tmp_path, allow_soft_recovery=True)
+    result, _ = asyncio.run(invocation)
+    assert [entry.status for entry in result.entries] == ["ambiguous", "ambiguous"]
+    assert all(
+        statement.conclusion is None
+        for entry in result.entries
+        for statement in entry.statement_solutions
+    )
+
+
+@pytest.mark.parametrize("label", ["b", ["b"]])
+def test_soft_recovery_skips_ambiguous_or_malformed_labels(label, tmp_path):
+    first = p2_solve_fixture("P2-1")
+    first["statement_solutions"][0]["label"] = label
+    packet = {"entries": [first, p2_solve_fixture("P2-2")]}
+    invocation, _, _ = run_packet(packet, tmp_path, allow_soft_recovery=True)
+    result, _ = asyncio.run(invocation)
+    assert result.entries[0].status == "ambiguous"
+    assert [s.conclusion for s in result.entries[0].statement_solutions] == [
+        None,
+        None if label == "b" else True,
+        True,
+        True,
+    ]
+    assert result.entries[1].status == "solved"
+
+
+def test_soft_recovery_warning_names_all_unverified_statements(tmp_path):
+    packet = invalid_packet()
+    unknown = packet["entries"][0]["statement_solutions"][2]
+    unknown.update(checks=[], conclusion=None)
+    invocation, calls, _ = run_packet(packet, tmp_path, allow_soft_recovery=True)
+    result, _ = asyncio.run(invocation)
+    assert [s.conclusion for s in result.entries[0].statement_solutions] == [None, None, None, True]
+    assert "ý a, b, c " in calls[-1]["recovery_warnings"][0]["message"]
+
+
+def test_solver_repair_cannot_replace_prior_evidence_with_soft_recovery(tmp_path):
+    invocation, calls, _ = run_packet(
+        invalid_packet(), tmp_path, allow_soft_recovery=True, solver_repair=True
+    )
+    with pytest.raises(ContractError):
+        asyncio.run(invocation)
+    assert all("recovery" not in call for call in calls)
+
+
 def test_auth_failure_is_never_reported_as_unverified_success(tmp_path):
     provider = Responses([ProviderError("provider_auth_error", "Unauthorized", http_status=401)])
     data = {"questions": [{"id": "P2-1"}]}
@@ -156,6 +212,24 @@ def test_valid_checks_do_not_excuse_inconsistent_summary(field, value, tmp_path)
     assert result.entries[0].status == "ambiguous"
     assert all(s.conclusion is None for s in result.entries[0].statement_solutions)
     assert result.entries[1].status == "solved"
+
+
+@pytest.mark.parametrize("allow_soft_recovery", [False, True])
+def test_recovery_handles_out_of_order_entries_with_conflicting_summary(
+    tmp_path, allow_soft_recovery
+):
+    first = p2_solve_fixture("P2-1")
+    first["status"] = "unsolvable"
+    packet = {"entries": [p2_solve_fixture("P2-2"), first]}
+    invocation, calls, _ = run_packet(packet, tmp_path, allow_soft_recovery=allow_soft_recovery)
+
+    result, _ = asyncio.run(invocation)
+
+    assert [entry.question_id for entry in result.entries] == ["P2-1", "P2-2"]
+    assert result.entries[0].status == "ambiguous"
+    assert all(s.conclusion is None for s in result.entries[0].statement_solutions)
+    assert result.entries[1].status == "solved"
+    assert calls[-1]["recovery"] == "unverified_p2_evidence"
 
 
 @pytest.mark.parametrize(
