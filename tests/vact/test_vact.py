@@ -459,3 +459,12 @@ def test_composer_schema_asks_for_passages_before_questions():
     schema = agent.contract(data).model_json_schema()
     for wire in (schema, agent.prepare_schema(schema, data)):
         assert list(wire["properties"]) == ["passages", "questions"]
+
+
+def test_rejected_equation_names_the_place_to_fix():
+    _, _, full = math_batch()
+    item = {**full["questions"][0], "stem": "Tính tốc độ trong giai đoạn (n = 4 năm)."}
+    from exam_baseline.vact.models import Question
+
+    with pytest.raises(ValidationError, match=r"near '.*\(n = 4 năm"):
+        Question.model_validate(item)

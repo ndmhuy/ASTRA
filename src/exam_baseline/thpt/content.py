@@ -72,12 +72,23 @@ def normalize_subject_content(value: str) -> str:
     return "".join(out)
 
 
+def _near(value: str, found: re.Match) -> str:
+    return repr(value[max(0, found.start() - 15) : found.end() + 15])
+
+
 def _prose_segment(value: str, check_equations: bool) -> str:
     unchecked = _BLANK.sub("", value)
-    if re.search(r"(?<!\\)\^|\\[A-Za-z]+|(?<![\w\\])[A-Za-z]{1,3}_", unchecked):
-        raise ValueError("Undelimited mathematics/TeX in prose; enclose formulas in $...$")
-    if check_equations and _BARE_EQUATION.search(unchecked):
-        raise ValueError("Undelimited equation in prose; enclose the complete formula in $...$")
+    # The message quotes the place: a model told only the rule tends to repeat its text.
+    if found := re.search(r"(?<!\\)\^|\\[A-Za-z]+|(?<![\w\\])[A-Za-z]{1,3}_", unchecked):
+        raise ValueError(
+            f"Undelimited mathematics/TeX in prose near {_near(unchecked, found)}; "
+            "enclose formulas in $...$"
+        )
+    if check_equations and (found := _BARE_EQUATION.search(unchecked)):
+        raise ValueError(
+            f"Undelimited equation in prose near {_near(unchecked, found)}; "
+            "enclose the complete formula in $...$"
+        )
     output, cursor = [], 0
 
     def escaped_prose(text):
