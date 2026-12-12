@@ -1220,7 +1220,12 @@ class JobManager:
                     )
                     retrieval = job.get("retrieval") if reuse else None
                     if retrieval is None:
-                        retrieval = await asyncio.to_thread(self.retriever, job["matrix"])
+                        matrix = job["matrix"]
+                        if job["request"].get("prepareWithMas"):
+                            # The planner cannot see which levels have sample items. Keep its
+                            # level, ground on the curriculum and warn the teacher.
+                            matrix = {**matrix, "allow_curriculum_only": True}
+                        retrieval = await asyncio.to_thread(self.retriever, matrix)
                         reuse = False
                     job = self._active_generation(job_id, allow_pause=True)
                     job["retrieval"] = retrieval
@@ -1440,6 +1445,12 @@ class JobManager:
                     "Vui lòng kiểm tra tài khoản API.",
                     "provider_context_limit": (
                         "Model đã chạm giới hạn ngữ cảnh. Hãy giảm tài liệu hoặc độ dài yêu cầu."
+                    ),
+                    "provider_refusal": (
+                        "Dịch vụ AI từ chối xử lý một phần đề"
+                        + (f" (phân loại: {exc.refusal_category})" if exc.refusal_category else "")
+                        + ". Thầy cô có thể thử lại phần còn thiếu "
+                        "hoặc đổi chủ đề, tài liệu của phần đó."
                     ),
                     "provider_output_limit": (
                         "Phản hồi AI vượt giới hạn token đầu ra cho một lượt gọi. "

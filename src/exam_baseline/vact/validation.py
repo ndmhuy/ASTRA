@@ -2,6 +2,22 @@
 
 import re
 
+DRAWING_REFERENCE = re.compile(r"hình (vẽ|bên|dưới)|đồ thị như|diagram (below|shown)", re.I)
+
+
+def is_placeholder(value):
+    """True when a model left a stand-in word instead of writing the content."""
+    return isinstance(value, str) and value.strip().strip(".[]<>").casefold() == "placeholder"
+
+
+def placeholder_ids(section):
+    """Question and passage IDs whose content is still a stand-in word."""
+    return [
+        q.id
+        for q in section.questions
+        if any(map(is_placeholder, (q.stem, q.solution, *q.choices.values())))
+    ] + [p.id for p in section.passages if is_placeholder(p.text)]
+
 
 def validate_batch(section, batch):
     if [q.id for q in section.questions] != batch.ids:
@@ -21,7 +37,7 @@ def validate_batch(section, batch):
             q.passage_id = expected
         elif q.passage_id != expected:
             raise ValueError(f"{q.id} must bind passage_id={expected}, received {q.passage_id}")
-        if re.search(r"hình (vẽ|bên|dưới)|đồ thị như|diagram (below|shown)", q.stem, re.I):
+        if DRAWING_REFERENCE.search(q.stem):
             has_visual = q.illustration_request or any(
                 other.illustration_request and other.passage_id == q.passage_id
                 for other in section.questions

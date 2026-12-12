@@ -119,9 +119,15 @@ class AnthropicMessagesProvider(ChatCompletionsProvider):
             )
             stop_reason = data.get("stop_reason")
             if stop_reason == "refusal":
-                raise ProviderError(
+                refusal = ProviderError(
                     "provider_refusal", "LLM provider refused the request.", completion
                 )
+                # A provider category label such as "general_harms"; it names no content.
+                details = data.get("stop_details")
+                category = details.get("category") if isinstance(details, dict) else None
+                if isinstance(category, str):
+                    refusal.refusal_category = category[:80]
+                raise refusal
             if stop_reason == "model_context_window_exceeded":
                 raise ProviderError(
                     "provider_context_limit", "The model reached its context window.", completion

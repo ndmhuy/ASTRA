@@ -106,6 +106,8 @@ class RecordingProvider:
             record.update(status="failed", error=exc.code, http_status=exc.http_status)
             failure = classify(exc)
             record.update(failure_category=failure.category, outcome_uncertain=failure.uncertain)
+            if exc.refusal_category:
+                record["refusal_category"] = exc.refusal_category
             if exc.retry_after_seconds is not None:
                 record["retry_after_seconds"] = exc.retry_after_seconds
             raise

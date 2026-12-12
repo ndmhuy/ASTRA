@@ -54,6 +54,7 @@ class ProviderError(Exception):
         self.retry_after_seconds = retry_after_seconds
         self.retryable = retryable
         self.outcome_uncertain = outcome_uncertain
+        self.refusal_category: str | None = None
 
 
 class LLMProvider(Protocol):

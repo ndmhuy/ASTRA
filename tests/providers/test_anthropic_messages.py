@@ -96,6 +96,13 @@ def test_incomplete_or_refused_tool_result_is_not_accepted(stop, code):
     assert error.value.code == code and error.value.completion.usage.input_tokens == 20
 
 
+def test_refusal_keeps_the_provider_category():
+    body = envelope(stop_reason="refusal", stop_details={"category": "general_harms"})
+    with pytest.raises(ProviderError) as error:
+        invoke(lambda _: httpx.Response(200, json=body))
+    assert error.value.refusal_category == "general_harms"
+
+
 @pytest.mark.parametrize(
     "content",
     [

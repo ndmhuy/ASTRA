@@ -10,9 +10,10 @@ from typing import get_args
 
 from pydantic import BaseModel, Field, ValidationError, create_model, model_validator
 
-from exam_baseline.core.contracts import CompletionRequest, LLMProvider
+from exam_baseline.core.contracts import CompletionRequest, LLMProvider, ProviderError
 from exam_baseline.core.numerics import INSTRUCTION as NUMERICAL_INSTRUCTION
 from exam_baseline.core.numerics import finalize
+from exam_baseline.core.recovery import POLICY
 from exam_baseline.pipeline.rendering.syntax import validate_drawing_code
 from exam_baseline.pipeline.runtime import normalize_json
 from exam_baseline.thpt.content import (
@@ -116,6 +117,40 @@ def _replace_questions(text, original, indices, stage):
     for index, replacement in zip(indices, replacements, strict=True):
         merged[index] = replacement
     return json.dumps({"questions": merged}, ensure_ascii=False)
+
+
+def _unwrap_array_strings(text):
+    """Decode an array that a model returned as a JSON string inside its tool output.
+
+    Some replies also place the sibling fields inside that string. Only surplus closing
+    brackets are ignored; every decoded item still goes through the full contract.
+    """
+    try:
+        packet = json.loads(text)
+    except (TypeError, ValueError):
+        return text
+    if not isinstance(packet, dict):
+        return text
+    changed = False
+    for key in ("questions", "passages", "entries", "drawings"):
+        value = packet.get(key)
+        if not isinstance(value, str) or not value.lstrip().startswith("["):
+            continue
+        try:
+            items, end = json.JSONDecoder().raw_decode(value.lstrip())
+        except ValueError:
+            continue
+        rest = value.lstrip()[end:]
+        if not set(rest) <= set("]} \t\r\n"):
+            try:
+                siblings = json.loads(f'{{"{key}":{value}')
+            except ValueError:
+                continue
+            packet.update({name: item for name, item in siblings.items() if name != key})
+            items = siblings[key]
+        packet[key] = items
+        changed = True
+    return json.dumps(packet, ensure_ascii=False) if changed else text
 
 
 def _section_packet(text):
@@ -456,6 +491,7 @@ def _placeholder_tikz(question_id: str) -> str:
 
 
 class Agent:
+    max_attempts = POLICY["contractAttempts"]["default"]
     normalize_response = staticmethod(normalize_json)
     common = COMMON
     role: str
@@ -477,6 +513,10 @@ class Agent:
 
     def merge_targeted(self, text, original, indices):
         return _replace_questions(text, original, indices, self.role)
+
+    def smaller_request(self, data, schema, targeted):
+        """A narrower request after a reply hit the output limit, or None to give up."""
+        return None
 
     def contract_feedback(self, data, text, fields):
         return {
@@ -503,6 +543,7 @@ class Agent:
         # Schema repair is separate from the once-only content review policy.
         # Reviewer itself is never called a second time, even for invalid JSON.
         attempts = 1 if self.role == "reviewer" else max(1, max_attempts)
+        refusals = 0
         for attempt in range(attempts):
             payload = {**data, "output_schema": schema}
             output_schema = self.prepare_schema(schema, data)
@@ -510,17 +551,39 @@ class Agent:
                 payload["contract_feedback"] = feedback
             if targeted:
                 payload, output_schema, original, indices = targeted
-            completion = await provider.complete(
-                CompletionRequest(
-                    system=self.system_prompt(payload, correction=targeted is not None),
-                    user=json.dumps(payload, ensure_ascii=False),
-                    output_schema=output_schema,
-                )
-            )
-            text, normalized = self.normalize_response(completion.text)
             try:
-                if targeted:
+                completion = await provider.complete(
+                    CompletionRequest(
+                        system=self.system_prompt(payload, correction=targeted is not None),
+                        user=json.dumps(payload, ensure_ascii=False),
+                        output_schema=output_schema,
+                    )
+                )
+            except ProviderError as error:
+                # A refusal is asked again unchanged, a bounded number of times.
+                if error.code == "provider_refusal" and attempt < attempts - 1:
+                    refusals += 1
+                    if refusals <= POLICY["refusalRetries"]:
+                        continue
+                if error.code != "provider_output_limit" or attempt == attempts - 1:
+                    raise
+                targeted = self.smaller_request(data, schema, targeted)
+                if targeted is None:
+                    raise
+                fields, last_validation_error = [], None
+                continue
+            text, normalized = self.normalize_response(completion.text)
+            text = _unwrap_array_strings(text)
+            if targeted:
+                try:
                     text = self.merge_targeted(text, original, indices)
+                except ContractError as exc:
+                    # An unusable small correction spends one attempt, not the whole run.
+                    fields, last_validation_error = exc.fields, None
+                    if hasattr(provider, "record_contract"):
+                        provider.record_contract("invalid_contract", exc.fields, normalized)
+                    continue
+            try:
                 last_text = text
                 if isinstance(self, SectionComposer) and _section_packet(text) is not None:
                     last_section_text = text

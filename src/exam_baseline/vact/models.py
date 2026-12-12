@@ -4,9 +4,10 @@ import re
 from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from exam_baseline.core.models import Model, Text
-from exam_baseline.thpt.content import choice_latex, content_latex
+from exam_baseline.thpt.content import choice_latex, content_latex, unescape_newlines
 from exam_baseline.thpt.fonts import DEFAULT_FONT_PROFILE, FontProfile
 from exam_baseline.thpt.models import Drawing, Level, Review, Solution
 from exam_baseline.vact.template import batches
@@ -69,6 +70,11 @@ class Passage(Model):
     def group_id(cls, value):
         return canonical_group_id(value)
 
+    @field_validator("text", "heading", mode="before")
+    @classmethod
+    def newlines(cls, value):
+        return unescape_newlines(value)
+
     @field_validator("text", "heading")
     @classmethod
     def format_text(cls, value, info):
@@ -94,6 +100,11 @@ class Question(Model):
     def statements(self):
         return ()
 
+    @field_validator("stem", "solution", mode="before")
+    @classmethod
+    def newlines(cls, value):
+        return unescape_newlines(value)
+
     @field_validator("stem", "solution")
     @classmethod
     def format_text(cls, value, info):
@@ -110,16 +121,31 @@ class Question(Model):
 
 
 class Section(Model):
-    questions: list[Question] = Field(min_length=1, max_length=12)
+    # Passages come first: a model fills the schema in order, and passages asked for
+    # after twelve questions are often left out.
     passages: list[Passage] = Field(default_factory=list, max_length=6)
+    questions: list[Question] = Field(min_length=1, max_length=12)
 
 
 class Illustrations(Model):
     drawings: list[Drawing] = Field(default_factory=list, max_length=120)
 
 
+class VactSolution(Solution):
+    """V-ACT answers are A-D keys and nothing replays arithmetic, so no receipt is kept."""
+
+    calculation: SkipJsonSchema[None] = None
+
+    @model_validator(mode="before")
+    @classmethod
+    def drop_calculation(cls, value):
+        if isinstance(value, dict) and value.get("calculation") is not None:
+            return {**value, "calculation": None}
+        return value
+
+
 class SolutionBatch(Model):
-    entries: list[Solution] = Field(min_length=1, max_length=12)
+    entries: list[VactSolution] = Field(min_length=1, max_length=12)
 
 
 class Solutions(Model):

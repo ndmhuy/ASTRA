@@ -25,6 +25,21 @@ _JSON_LATEX_ESCAPES = {
 }
 
 
+def unescape_newlines(value):
+    """Turn a doubly escaped newline in prose back into a newline; math is left as written."""
+    if not isinstance(value, str) or "\\n" not in value:
+        return value
+    out, cursor = [], 0
+    for match in [*_MATH_SPANS.finditer(value), None]:
+        prose_part = value[cursor : match.start() if match else len(value)]
+        # A following lowercase letter means a command such as \neq or \nabla.
+        out.append(re.sub(r"(?<!\\)\\n(?![a-z])", "\n", prose_part))
+        if match:
+            out.append(match[0])
+            cursor = match.end()
+    return "".join(out)
+
+
 def normalize_subject_content(value: str) -> str:
     """Repair common notation escapes while preserving the underlying question."""
 
@@ -57,12 +72,23 @@ def normalize_subject_content(value: str) -> str:
     return "".join(out)
 
 
+def _near(value: str, found: re.Match) -> str:
+    return repr(value[max(0, found.start() - 15) : found.end() + 15])
+
+
 def _prose_segment(value: str, check_equations: bool) -> str:
     unchecked = _BLANK.sub("", value)
-    if re.search(r"(?<!\\)\^|\\[A-Za-z]+|(?<![\w\\])[A-Za-z]{1,3}_", unchecked):
-        raise ValueError("Undelimited mathematics/TeX in prose; enclose formulas in $...$")
-    if check_equations and _BARE_EQUATION.search(unchecked):
-        raise ValueError("Undelimited equation in prose; enclose the complete formula in $...$")
+    # The message quotes the place: a model told only the rule tends to repeat its text.
+    if found := re.search(r"(?<!\\)\^|\\[A-Za-z]+|(?<![\w\\])[A-Za-z]{1,3}_", unchecked):
+        raise ValueError(
+            f"Undelimited mathematics/TeX in prose near {_near(unchecked, found)}; "
+            "enclose formulas in $...$"
+        )
+    if check_equations and (found := _BARE_EQUATION.search(unchecked)):
+        raise ValueError(
+            f"Undelimited equation in prose near {_near(unchecked, found)}; "
+            "enclose the complete formula in $...$"
+        )
     output, cursor = [], 0
 
     def escaped_prose(text):
