@@ -152,6 +152,7 @@ def _docx(sections, output: Path) -> None:
 def _font() -> str:
     candidates = [
         Path("C:/Windows/Fonts/arial.ttf"),
+        Path("/System/Library/Fonts/Supplemental/Arial.ttf"),
         Path("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"),
     ]
     for path in candidates:
