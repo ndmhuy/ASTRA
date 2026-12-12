@@ -1,6 +1,9 @@
 """A planner may ask for a level that has curriculum coverage but no sample item."""
 
+import subprocess
 from pathlib import Path
+
+import pytest
 
 from exam_baseline.config import DEFAULT_RAG_CORPUS_REF
 from exam_baseline.thpt.rag import bind_retrieval, default_request, retrieval_matrix
@@ -10,6 +13,11 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_planner_level_without_samples_binds_curriculum_evidence_with_warning():
+    pinned = subprocess.run(
+        ["git", "cat-file", "-e", f"{DEFAULT_RAG_CORPUS_REF}^{{commit}}"], cwd=ROOT
+    )
+    if pinned.returncode:
+        pytest.skip("Fetch origin/staging/rag to run the corpus integration test")
     base = default_request()
     uncovered = {"topic": "Mũ và lôgarit", "objective": "Mũ và lôgarit — mức NB", "level": "NB"}
     request = base.model_copy(
