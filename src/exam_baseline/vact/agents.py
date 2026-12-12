@@ -9,7 +9,6 @@ from exam_baseline.core.numerics import INSTRUCTION as NUMERICAL_INSTRUCTION
 from exam_baseline.core.recovery import POLICY
 from exam_baseline.thpt.agents import Agent
 from exam_baseline.thpt.agents import IllustratorAgent as BaseIllustrator
-from exam_baseline.thpt.models import Solution
 from exam_baseline.vact.models import (
     Illustrations,
     Passage,
@@ -17,6 +16,7 @@ from exam_baseline.vact.models import (
     ReviewReport,
     Section,
     SolutionBatch,
+    VactSolution,
     canonical_group_id,
 )
 from exam_baseline.vact.schema import compact_schema
@@ -407,7 +407,7 @@ Do not assess unprovided batches."""
         return create_model(
             "VactSolverBatch",
             __base__=SolutionBatch,
-            entries=(conlist(Solution, min_length=count, max_length=count), ...),
+            entries=(conlist(VactSolution, min_length=count, max_length=count), ...),
         )
 
 

@@ -8,7 +8,7 @@ from pydantic import ValidationError
 from exam_baseline.core.contracts import Completion, ProviderError
 from exam_baseline.thpt.runtime import ContractError, RecordingProvider
 from exam_baseline.vact import template
-from exam_baseline.vact.agents import ComposerAgent
+from exam_baseline.vact.agents import ComposerAgent, SolverAgent
 from exam_baseline.vact.models import Request, Section
 from exam_baseline.vact.orchestrator import Orchestrator
 from exam_baseline.vact.rendering import render
@@ -442,3 +442,12 @@ def test_other_provider_errors_are_not_split():
         asyncio.run(agent.run(provider, data, max_attempts=5))
     # Asked once more unchanged, then surfaced; never split or reworded.
     assert provider.calls == 2
+
+
+def test_solver_receipts_are_neither_requested_nor_validated():
+    agent = SolverAgent()
+    contract = agent.contract({"question_ids": ["q61"]})
+    assert "calculation" not in json.dumps(agent.wire_schema(contract.model_json_schema()))
+    entry = {"question_id": "q61", "reasoning": "Vì $x=1$.", "answer": "A", "status": "solved"}
+    bad = {**entry, "calculation": {"inputs": {"a": "sqrt(3)"}, "expression": "a"}}
+    assert contract.model_validate({"entries": [bad]}).entries[0].calculation is None
