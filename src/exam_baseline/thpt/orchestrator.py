@@ -389,7 +389,7 @@ class Orchestrator:
                     provider,
                     data,
                     validate=validate,
-                    max_attempts=1 if agent.role == "reviewer" else 3,
+                    max_attempts=1 if agent.role == "reviewer" else agent.max_attempts,
                 )
             except ContractError as exc:
                 # A concurrent batch may have reported progress since; name the failing one.

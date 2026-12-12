@@ -25,6 +25,21 @@ _JSON_LATEX_ESCAPES = {
 }
 
 
+def unescape_newlines(value):
+    """Turn a doubly escaped newline in prose back into a newline; math is left as written."""
+    if not isinstance(value, str) or "\\n" not in value:
+        return value
+    out, cursor = [], 0
+    for match in [*_MATH_SPANS.finditer(value), None]:
+        prose_part = value[cursor : match.start() if match else len(value)]
+        # A following lowercase letter means a command such as \neq or \nabla.
+        out.append(re.sub(r"(?<!\\)\\n(?![a-z])", "\n", prose_part))
+        if match:
+            out.append(match[0])
+            cursor = match.end()
+    return "".join(out)
+
+
 def normalize_subject_content(value: str) -> str:
     """Repair common notation escapes while preserving the underlying question."""
 

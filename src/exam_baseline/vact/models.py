@@ -6,7 +6,7 @@ from typing import Literal
 from pydantic import Field, field_validator, model_validator
 
 from exam_baseline.core.models import Model, Text
-from exam_baseline.thpt.content import choice_latex, content_latex
+from exam_baseline.thpt.content import choice_latex, content_latex, unescape_newlines
 from exam_baseline.thpt.fonts import DEFAULT_FONT_PROFILE, FontProfile
 from exam_baseline.thpt.models import Drawing, Level, Review, Solution
 from exam_baseline.vact.template import batches
@@ -69,6 +69,11 @@ class Passage(Model):
     def group_id(cls, value):
         return canonical_group_id(value)
 
+    @field_validator("text", "heading", mode="before")
+    @classmethod
+    def newlines(cls, value):
+        return unescape_newlines(value)
+
     @field_validator("text", "heading")
     @classmethod
     def format_text(cls, value, info):
@@ -93,6 +98,11 @@ class Question(Model):
     @property
     def statements(self):
         return ()
+
+    @field_validator("stem", "solution", mode="before")
+    @classmethod
+    def newlines(cls, value):
+        return unescape_newlines(value)
 
     @field_validator("stem", "solution")
     @classmethod

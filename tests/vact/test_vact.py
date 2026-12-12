@@ -384,3 +384,13 @@ def test_failed_batch_is_named_even_when_a_later_batch_reported_progress(tmp_pat
         asyncio.run(Orchestrator(providers).run(request(), tmp_path / "exam"))
     report = json.loads((tmp_path / "exam/_internal/result.json").read_text("utf-8"))
     assert report["active_part"] == "TO_73_84"
+
+
+def test_doubly_escaped_newline_is_not_read_as_tex():
+    from exam_baseline.vact.models import Question
+
+    _, _, full = math_batch()
+    item = {**full["questions"][0], "solution": "Bước 1: $x \\neq 0$.\\n\\nBước 2: xong."}
+    assert Question.model_validate(item).solution == "Bước 1: $x \\neq 0$.\n\nBước 2: xong."
+    with pytest.raises(ValidationError):
+        Question.model_validate({**item, "solution": "Ta có x \\neq 0."})

@@ -490,6 +490,7 @@ def _placeholder_tikz(question_id: str) -> str:
 
 
 class Agent:
+    max_attempts = 3
     normalize_response = staticmethod(normalize_json)
     common = COMMON
     role: str

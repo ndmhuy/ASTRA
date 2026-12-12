@@ -82,6 +82,8 @@ class ComposerAgent(VactAgent):
     role = "composer"
     common = COMMON
     response = Section
+    # A 12-question batch often arrives in pieces; later attempts ask only for the rest.
+    max_attempts = 5
     instruction = """Compose ONLY this V-ACT batch with ordered question_ids.
 Each question has exactly A/B/C/D, one correct answer and a detailed private solution.
 Respect each group's kind: Vietnamese reading, English gap fill, error identification,
