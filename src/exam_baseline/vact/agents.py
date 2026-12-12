@@ -396,8 +396,11 @@ class SolverAgent(VactAgent):
 including shared passages/tables and native drawings. Composer answers are hidden.
 Check language ambiguity, logical uniqueness, all data/units, domains, calculations,
 chemistry/physics/biology assumptions, English grammar and reading evidence.
-Return A/B/C/D with reasoning for every question. Mark ambiguous or unsolvable rather
-than guessing when data or a drawing is missing. Do not assess unprovided batches."""
+Return A/B/C/D for every question. In each reasoning field give only a short justification
+for the teacher: the rule, fact or result that decides the answer, in one to three
+sentences. Do not narrate your working, trial cases or self-corrections.
+Mark ambiguous or unsolvable rather than guessing when data or a drawing is missing.
+Do not assess unprovided batches."""
 
     def contract(self, data):
         count = len(data["question_ids"])
