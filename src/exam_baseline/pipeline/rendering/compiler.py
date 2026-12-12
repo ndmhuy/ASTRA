@@ -9,11 +9,14 @@ from pathlib import Path
 def find_compiler(configured: Path | str | None = None) -> str | None:
     if configured:
         path = Path(configured)
-        return str(path.resolve()) if path.is_file() else shutil.which(str(configured))
+        # Keep symlinks: TeX Live's `xelatex` links to `xetex`, and the invoked name
+        # selects the format. Resolving it runs plain XeTeX on macOS and Linux.
+        return str(path.absolute()) if path.is_file() else shutil.which(str(configured))
     for name in ("xelatex", "lualatex", "tectonic"):
         if executable := shutil.which(name):
             return executable
-    portable = Path(__file__).resolve().parents[4] / "tools/.local/tectonic/tectonic.exe"
+    name = "tectonic.exe" if os.name == "nt" else "tectonic"
+    portable = Path(__file__).resolve().parents[4] / "tools/.local/tectonic" / name
     return str(portable) if portable.is_file() else None
 
 

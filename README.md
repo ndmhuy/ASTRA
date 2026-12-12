@@ -13,8 +13,9 @@ Install Git, CPython 3.11 and Node.js 24 or newer, then run from the repository:
 
 The launcher prepares dependencies, builds the UI and opens
 [ASTRA at localhost:8001](http://localhost:8001). First startup may take a few minutes.
-On Windows x64, the launcher also prepares the pinned portable Tectonic compiler
-when no LaTeX compiler is available. The first PDF preview may download TeX packages.
+On Windows x64, macOS (Apple silicon and Intel) and Linux (x64 and arm64), the
+launcher also prepares the pinned portable Tectonic compiler when no LaTeX compiler
+is available. The first PDF preview may download TeX packages.
 
 1. Paste your API key into the masked **Kết nối AI** dialog.
 2. The default endpoint is `https://api.anthropic.com/v1`, model `claude-haiku-5-5`.
@@ -67,10 +68,17 @@ and answers, open **Xem trước PDF**, approve the current revision, then expor
 student paper and teacher key. Academic checks, bounded retries, concurrency and
 checkpoint/resume remain part of the existing Backend.
 
-PDF preview needs XeLaTeX, LuaLaTeX or Tectonic. The optional Windows installer:
+PDF preview needs XeLaTeX, LuaLaTeX or Tectonic. To install the pinned portable
+Tectonic by hand:
 
 ```powershell
 .\.venv\Scripts\python.exe scripts/install_latex_compiler.py
+```
+
+On macOS or Linux:
+
+```bash
+.venv/bin/python scripts/install_latex_compiler.py
 ```
 
 The launcher fetches the pinned Math retrieval corpus when a shallow clone lacks
