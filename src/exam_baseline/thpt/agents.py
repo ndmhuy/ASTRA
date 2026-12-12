@@ -13,6 +13,7 @@ from pydantic import BaseModel, Field, ValidationError, create_model, model_vali
 from exam_baseline.core.contracts import CompletionRequest, LLMProvider, ProviderError
 from exam_baseline.core.numerics import INSTRUCTION as NUMERICAL_INSTRUCTION
 from exam_baseline.core.numerics import finalize
+from exam_baseline.core.recovery import POLICY
 from exam_baseline.pipeline.rendering.syntax import validate_drawing_code
 from exam_baseline.pipeline.runtime import normalize_json
 from exam_baseline.thpt.content import (
@@ -490,7 +491,7 @@ def _placeholder_tikz(question_id: str) -> str:
 
 
 class Agent:
-    max_attempts = 3
+    max_attempts = POLICY["contractAttempts"]["default"]
     normalize_response = staticmethod(normalize_json)
     common = COMMON
     role: str

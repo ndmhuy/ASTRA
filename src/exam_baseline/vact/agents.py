@@ -6,6 +6,7 @@ from copy import deepcopy
 from pydantic import ValidationError, conlist, create_model, model_validator
 
 from exam_baseline.core.numerics import INSTRUCTION as NUMERICAL_INSTRUCTION
+from exam_baseline.core.recovery import POLICY
 from exam_baseline.thpt.agents import Agent
 from exam_baseline.thpt.agents import IllustratorAgent as BaseIllustrator
 from exam_baseline.thpt.models import Solution
@@ -83,7 +84,7 @@ class ComposerAgent(VactAgent):
     common = COMMON
     response = Section
     # A 12-question batch often arrives in pieces; later attempts ask only for the rest.
-    max_attempts = 5
+    max_attempts = POLICY["contractAttempts"]["vactComposer"]
     instruction = """Compose ONLY this V-ACT batch with ordered question_ids.
 Each question has exactly A/B/C/D, one correct answer and a detailed private solution.
 Respect each group's kind: Vietnamese reading, English gap fill, error identification,
