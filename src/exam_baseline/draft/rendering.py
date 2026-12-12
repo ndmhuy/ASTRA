@@ -11,9 +11,14 @@ def render_visual(spec: VisualSpec, destination: Path) -> FigureArtifact:
 
     image = Image.new("RGB", (900, 600), "white")
     draw = ImageDraw.Draw(image)
-    try:
-        font = ImageFont.truetype("arial.ttf", 22)
-    except OSError:
+    # Pillow matches file names case-sensitively; macOS ships "Arial.ttf".
+    for name in ("arial.ttf", "Arial.ttf"):
+        try:
+            font = ImageFont.truetype(name, 22)
+            break
+        except OSError:
+            continue
+    else:
         font = ImageFont.truetype("DejaVuSans.ttf", 22)
     left, top, right, bottom = 105, 60, 820, 490
     if spec.kind != "geometry_segments":
