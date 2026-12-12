@@ -118,8 +118,18 @@ them. A question of a group in fixed_passages must be answerable from that passa
             "passage ID, not only the corrected items.",
         }
 
-    def targeted_correction(self, data, schema, text, fields):
-        """Keep the valid items of a batch and request only the missing or invalid ones."""
+    def smaller_request(self, data, schema, targeted):
+        """Ask for about half as many questions, keeping what earlier replies supplied."""
+        kept = targeted[2] if targeted else {"questions": {}, "passages": {}}
+        asked = len(targeted[3][0]) if targeted else len(data["question_ids"])
+        text = json.dumps({name: list(kept[name].values()) for name in ("questions", "passages")})
+        return self.targeted_correction(data, schema, text, [], limit=max(1, asked // 2))
+
+    def targeted_correction(self, data, schema, text, fields, *, limit=None):
+        """Keep the valid items of a batch and request only the missing or invalid ones.
+
+        With a limit, request at most that many questions; a shared group stays whole.
+        """
         try:
             packet = json.loads(text)
         except ValueError:
@@ -145,18 +155,29 @@ them. A question of a group in fixed_passages must be answerable from that passa
                 item.get("illustration_request") or (group.shared and group.id in drawn)
             )
 
-        bad_questions, bad_passages = [], []
+        bad_questions, bad_passages, remaining = [], [], limit
         for group in batch.groups:
             ids = [f"q{i}" for i in range(group.start, group.end + 1)]
             kept = [qid for qid in ids if keeps(questions.get(qid), group)]
             # A passage is rewritten together with its questions so they stay consistent.
             if group.shared and (not kept or not _usable(Passage, passages.get(group.id))):
-                bad_passages.append(group.id)
                 kept = []
-            bad_questions.extend(qid for qid in ids if qid not in kept)
+            wanted_here = [qid for qid in ids if qid not in kept]
+            if remaining is not None and wanted_here:
+                if not group.shared:
+                    wanted_here = wanted_here[:remaining]
+                elif bad_questions and len(wanted_here) > remaining:
+                    remaining = 0
+                    wanted_here = []
+                remaining = max(0, remaining - len(wanted_here))
+            if group.shared and wanted_here and not kept:
+                bad_passages.append(group.id)
+            bad_questions.extend(wanted_here)
         shared = [group["id"] for group in data["shared_groups"]]
         if not bad_questions or (
-            len(bad_questions) == len(batch.ids) and len(bad_passages) == len(shared)
+            limit is None
+            and len(bad_questions) == len(batch.ids)
+            and len(bad_passages) == len(shared)
         ):
             return None
 

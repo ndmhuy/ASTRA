@@ -5,7 +5,7 @@ from hashlib import sha256
 import pytest
 from pydantic import ValidationError
 
-from exam_baseline.core.contracts import Completion
+from exam_baseline.core.contracts import Completion, ProviderError
 from exam_baseline.thpt.runtime import ContractError, RecordingProvider
 from exam_baseline.vact import template
 from exam_baseline.vact.agents import ComposerAgent
@@ -394,3 +394,50 @@ def test_doubly_escaped_newline_is_not_read_as_tex():
     assert Question.model_validate(item).solution == "Bước 1: $x \\neq 0$.\n\nBước 2: xong."
     with pytest.raises(ValidationError):
         Question.model_validate({**item, "solution": "Ta có x \\neq 0."})
+
+
+@pytest.mark.parametrize("part", ["LOGIC_91_102", "TO_61_72"])
+def test_reply_that_hits_the_output_limit_is_split_into_smaller_requests(part, tmp_path):
+    batch = next(b for b in template.batches() if b.id == part)
+    agent = ComposerAgent()
+    data = agent.data(request(), batch.id, "reference", None)
+    full = section(batch).model_dump()
+
+    class Truncated:
+        payloads = []
+
+        async def complete(self, prompt):
+            payload = json.loads(prompt.user)
+            self.payloads.append(payload)
+            if len(self.payloads) == 1:
+                raise ProviderError("provider_output_limit", "Stopped at the token limit.")
+            groups = [p["id"] for p in full["passages"]]
+            if "contract_feedback" in payload:
+                groups = payload["contract_feedback"]["required_passage_ids"]
+            reply = pick(full, payload["question_ids"], groups)
+            return Completion(text=json.dumps(reply), model="fixture")
+
+    provider = Truncated()
+    calls = []
+    traced = RecordingProvider(provider, "composer", 1, calls, tmp_path)
+    result, _ = asyncio.run(agent.run(traced, data, max_attempts=5))
+    assert result.model_dump() == full
+    first, second, third = provider.payloads
+    assert len(second["question_ids"]) == 6
+    assert sorted(second["question_ids"] + third["question_ids"]) == sorted(first["question_ids"])
+
+
+def test_other_provider_errors_are_not_split():
+    agent, data, _ = math_batch()
+
+    class Refused:
+        calls = 0
+
+        async def complete(self, prompt):
+            self.calls += 1
+            raise ProviderError("provider_refusal", "Refused.")
+
+    provider = Refused()
+    with pytest.raises(ProviderError):
+        asyncio.run(agent.run(provider, data, max_attempts=5))
+    assert provider.calls == 1

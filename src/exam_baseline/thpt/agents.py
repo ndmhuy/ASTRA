@@ -10,7 +10,7 @@ from typing import get_args
 
 from pydantic import BaseModel, Field, ValidationError, create_model, model_validator
 
-from exam_baseline.core.contracts import CompletionRequest, LLMProvider
+from exam_baseline.core.contracts import CompletionRequest, LLMProvider, ProviderError
 from exam_baseline.core.numerics import INSTRUCTION as NUMERICAL_INSTRUCTION
 from exam_baseline.core.numerics import finalize
 from exam_baseline.pipeline.rendering.syntax import validate_drawing_code
@@ -513,6 +513,10 @@ class Agent:
     def merge_targeted(self, text, original, indices):
         return _replace_questions(text, original, indices, self.role)
 
+    def smaller_request(self, data, schema, targeted):
+        """A narrower request after a reply hit the output limit, or None to give up."""
+        return None
+
     def contract_feedback(self, data, text, fields):
         return {
             "fields": fields,
@@ -545,13 +549,22 @@ class Agent:
                 payload["contract_feedback"] = feedback
             if targeted:
                 payload, output_schema, original, indices = targeted
-            completion = await provider.complete(
-                CompletionRequest(
-                    system=self.system_prompt(payload, correction=targeted is not None),
-                    user=json.dumps(payload, ensure_ascii=False),
-                    output_schema=output_schema,
+            try:
+                completion = await provider.complete(
+                    CompletionRequest(
+                        system=self.system_prompt(payload, correction=targeted is not None),
+                        user=json.dumps(payload, ensure_ascii=False),
+                        output_schema=output_schema,
+                    )
                 )
-            )
+            except ProviderError as error:
+                if error.code != "provider_output_limit" or attempt == attempts - 1:
+                    raise
+                targeted = self.smaller_request(data, schema, targeted)
+                if targeted is None:
+                    raise
+                fields, last_validation_error = [], None
+                continue
             text, normalized = self.normalize_response(completion.text)
             text = _unwrap_array_strings(text)
             if targeted:
