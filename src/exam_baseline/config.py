@@ -54,7 +54,8 @@ class Settings(BaseSettings):
     evaluation_jsonl: Path | None = None
     ui_output_root: Path = Path("runs/ui")
     latex_compiler: Path | None = None
-    latex_timeout_seconds: float = Field(default=300, gt=0, allow_inf_nan=False)
+    # A first Tectonic compile downloads TeX packages: 300 s (Windows), 610 s (macOS) measured.
+    latex_timeout_seconds: float = Field(default=1800, gt=0, allow_inf_nan=False)
     latex_cache_dir: Path = Path("runs/latex-cache")
     rag_corpus_ref: str = DEFAULT_RAG_CORPUS_REF
     rag_pack_dir: Path | None = None
