@@ -440,4 +440,5 @@ def test_other_provider_errors_are_not_split():
     provider = Refused()
     with pytest.raises(ProviderError):
         asyncio.run(agent.run(provider, data, max_attempts=5))
-    assert provider.calls == 1
+    # Asked once more unchanged, then surfaced; never split or reworded.
+    assert provider.calls == 2

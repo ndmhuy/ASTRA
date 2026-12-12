@@ -543,6 +543,7 @@ class Agent:
         # Schema repair is separate from the once-only content review policy.
         # Reviewer itself is never called a second time, even for invalid JSON.
         attempts = 1 if self.role == "reviewer" else max(1, max_attempts)
+        refusals = 0
         for attempt in range(attempts):
             payload = {**data, "output_schema": schema}
             output_schema = self.prepare_schema(schema, data)
@@ -559,6 +560,11 @@ class Agent:
                     )
                 )
             except ProviderError as error:
+                # A refusal is asked again unchanged, a bounded number of times.
+                if error.code == "provider_refusal" and attempt < attempts - 1:
+                    refusals += 1
+                    if refusals <= POLICY["refusalRetries"]:
+                        continue
                 if error.code != "provider_output_limit" or attempt == attempts - 1:
                     raise
                 targeted = self.smaller_request(data, schema, targeted)

@@ -1446,6 +1446,12 @@ class JobManager:
                     "provider_context_limit": (
                         "Model đã chạm giới hạn ngữ cảnh. Hãy giảm tài liệu hoặc độ dài yêu cầu."
                     ),
+                    "provider_refusal": (
+                        "Dịch vụ AI từ chối xử lý một phần đề"
+                        + (f" (phân loại: {exc.refusal_category})" if exc.refusal_category else "")
+                        + ". Thầy cô có thể thử lại phần còn thiếu "
+                        "hoặc đổi chủ đề, tài liệu của phần đó."
+                    ),
                     "provider_output_limit": (
                         "Phản hồi AI vượt giới hạn token đầu ra cho một lượt gọi. "
                         "Kiểm tra EXAM_MAX_OUTPUT_TOKENS và giới hạn của model trước khi thử lại."
