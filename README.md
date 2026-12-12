@@ -74,7 +74,7 @@ PDF preview needs XeLaTeX, LuaLaTeX or Tectonic. `scripts/run_app.py` (and
 the executable in the ignored `tools/.local/tectonic/`. A compiler already installed,
 or named by `EXAM_LATEX_COMPILER`, is used instead and nothing is downloaded. If the
 download fails the app still starts, without PDF preview. Tectonic's first compile
-downloads TeX packages and can take about five minutes. To install the pinned
+downloads TeX packages and can take five to ten minutes. To install the pinned
 portable Tectonic by hand:
 
 ```powershell
