@@ -392,6 +392,9 @@ class Orchestrator:
                     max_attempts=1 if agent.role == "reviewer" else 3,
                 )
             except ContractError as exc:
+                # A concurrent batch may have reported progress since; name the failing one.
+                report["active_stage"] = agent.role
+                report["active_part"] = active_part
                 if not isinstance(agent, SectionComposer) or validate is None:
                     raise
                 response = await agent.fill_incomplete_batch(provider, data, exc, validate=validate)

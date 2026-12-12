@@ -6,6 +6,7 @@ import pytest
 from pydantic import ValidationError
 
 from exam_baseline.core.contracts import Completion
+from exam_baseline.thpt.runtime import ContractError, RecordingProvider
 from exam_baseline.vact import template
 from exam_baseline.vact.agents import ComposerAgent
 from exam_baseline.vact.models import Request, Section
@@ -276,3 +277,109 @@ def test_shared_passage_and_table_cannot_hide_unwrapped_formulas():
         Passage(id="g106_108", text="delta P = R P^2 / (U^2 cos^2 phi)")
     with pytest.raises(ValidationError):
         Table(columns=["Quantity", "Formula"], rows=[["growth", "r=(Nn/N0)^(1/n)-1"]])
+
+
+class Sequence:
+    """Return prepared Composer replies and keep what each call asked for."""
+
+    def __init__(self, *replies):
+        self.replies = list(replies)
+        self.payloads = []
+
+    async def complete(self, prompt):
+        self.payloads.append(json.loads(prompt.user))
+        return Completion(text=json.dumps(self.replies.pop(0)), model="fixture")
+
+
+def math_batch():
+    batch = next(b for b in template.batches() if b.id == "TO_73_84")
+    agent = ComposerAgent()
+    return agent, agent.data(request(), batch.id, "reference", None), section(batch).model_dump()
+
+
+def pick(full, questions=(), passages=()):
+    return dict(
+        questions=[q for q in full["questions"] if q["id"] in questions],
+        passages=[p for p in full["passages"] if p["id"] in passages],
+    )
+
+
+def test_truncated_batch_repair_requests_only_what_is_still_missing():
+    agent, data, full = math_batch()
+    ids = data["question_ids"]
+    provider = Sequence(
+        pick(full, ids[:4], ["g73_74", "g75_76"]),
+        pick(full, ids[4:6], ["g77_78"]),
+        pick(full, ids[6:], ["g79_81", "g82_84"]),
+    )
+    result, _ = asyncio.run(agent.run(provider, data, max_attempts=3))
+    assert result.model_dump() == full
+    second, third = provider.payloads[1:]
+    assert second["question_ids"] == ids[4:]
+    assert [s["id"] for s in second["slots"]] == ids[4:]
+    assert second["contract_feedback"]["required_passage_ids"] == ["g77_78", "g79_81", "g82_84"]
+    assert second["output_schema"]["properties"]["questions"]["minItems"] == 8
+    assert third["question_ids"] == ids[6:]
+    assert third["contract_feedback"]["required_passage_ids"] == ["g79_81", "g82_84"]
+
+
+def test_invalid_question_repair_keeps_its_passage_and_ignores_unrequested_items():
+    agent, data, full = math_batch()
+    broken = json.loads(json.dumps(full))
+    broken["questions"][3]["solution"] = "Ta có y = x^2 + 1."
+    rewritten = json.loads(json.dumps(full))
+    for question in rewritten["questions"]:
+        question["stem"] += " (rewritten)"
+    provider = Sequence(broken, rewritten)
+    result, _ = asyncio.run(agent.run(provider, data, max_attempts=3))
+    repair = provider.payloads[1]
+    assert repair["question_ids"] == ["q76"]
+    assert repair["contract_feedback"]["required_passage_ids"] == []
+    assert [p["id"] for p in repair["contract_feedback"]["fixed_passages"]] == ["g75_76"]
+    assert repair["contract_feedback"]["fields"][0]["id"] == "q76"
+    assert [q.stem.endswith("(rewritten)") for q in result.questions].count(True) == 1
+    assert result.passages[1].text == full["passages"][1]["text"]
+
+
+def test_placeholder_solution_is_repaired_and_flagged_only_when_it_persists(tmp_path):
+    agent, data, full = math_batch()
+    stub = json.loads(json.dumps(full))
+    stub["questions"][0]["solution"] = "placeholder"
+    fixed = pick(full, ["q73"])
+    provider = Sequence(stub, fixed)
+    result, _ = asyncio.run(agent.run(provider, data, max_attempts=3))
+    assert provider.payloads[1]["question_ids"] == ["q73"]
+    assert result.questions[0].solution == full["questions"][0]["solution"]
+
+    warnings = []
+    calls = []
+    traced = RecordingProvider(
+        Sequence(stub, pick(stub, ["q73"]), pick(stub, ["q73"])),
+        "composer",
+        1,
+        calls,
+        tmp_path,
+        on_warnings=warnings.extend,
+    )
+    result, _ = asyncio.run(agent.run(traced, data, max_attempts=3))
+    assert result.questions[0].solution == "placeholder"
+    assert [(w["code"], w["questionId"]) for w in warnings] == [("placeholder_content", "q73")]
+
+
+def test_failed_batch_is_named_even_when_a_later_batch_reported_progress(tmp_path):
+    class OneBatchFails(Scripted):
+        async def complete(self, prompt):
+            part = json.loads(prompt.user)["part"]
+            if part == "TO_73_84":
+                await asyncio.sleep(0.05)
+                return Completion(text="{}", model="fixture")
+            if part == "SCIENCE_115_120":
+                await asyncio.sleep(5)
+            return await super().complete(prompt)
+
+    providers = {r: Scripted(r) for r in ("illustrator", "solver", "reviewer")}
+    providers["composer"] = OneBatchFails("composer")
+    with pytest.raises(ContractError):
+        asyncio.run(Orchestrator(providers).run(request(), tmp_path / "exam"))
+    report = json.loads((tmp_path / "exam/_internal/result.json").read_text("utf-8"))
+    assert report["active_part"] == "TO_73_84"
