@@ -118,6 +118,40 @@ def _replace_questions(text, original, indices, stage):
     return json.dumps({"questions": merged}, ensure_ascii=False)
 
 
+def _unwrap_array_strings(text):
+    """Decode an array that a model returned as a JSON string inside its tool output.
+
+    Some replies also place the sibling fields inside that string. Only surplus closing
+    brackets are ignored; every decoded item still goes through the full contract.
+    """
+    try:
+        packet = json.loads(text)
+    except (TypeError, ValueError):
+        return text
+    if not isinstance(packet, dict):
+        return text
+    changed = False
+    for key in ("questions", "passages", "entries", "drawings"):
+        value = packet.get(key)
+        if not isinstance(value, str) or not value.lstrip().startswith("["):
+            continue
+        try:
+            items, end = json.JSONDecoder().raw_decode(value.lstrip())
+        except ValueError:
+            continue
+        rest = value.lstrip()[end:]
+        if not set(rest) <= set("]} \t\r\n"):
+            try:
+                siblings = json.loads(f'{{"{key}":{value}')
+            except ValueError:
+                continue
+            packet.update({name: item for name, item in siblings.items() if name != key})
+            items = siblings[key]
+        packet[key] = items
+        changed = True
+    return json.dumps(packet, ensure_ascii=False) if changed else text
+
+
 def _section_packet(text):
     try:
         packet = json.loads(text)
@@ -518,9 +552,17 @@ class Agent:
                 )
             )
             text, normalized = self.normalize_response(completion.text)
-            try:
-                if targeted:
+            text = _unwrap_array_strings(text)
+            if targeted:
+                try:
                     text = self.merge_targeted(text, original, indices)
+                except ContractError as exc:
+                    # An unusable small correction spends one attempt, not the whole run.
+                    fields, last_validation_error = exc.fields, None
+                    if hasattr(provider, "record_contract"):
+                        provider.record_contract("invalid_contract", exc.fields, normalized)
+                    continue
+            try:
                 last_text = text
                 if isinstance(self, SectionComposer) and _section_packet(text) is not None:
                     last_section_text = text

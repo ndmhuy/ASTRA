@@ -130,6 +130,44 @@ def test_targeted_composer_retry_preserves_valid_questions_and_checks_id(wrong_i
     assert "six numeric short answers" not in provider.instructions[1]
 
 
+def short_answer_retry():
+    slots = [slot for slot in request().slots if slot.part == "P3"]
+    questions = [question(slot).model_dump() for slot in slots]
+    broken = [dict(item) for item in questions]
+    broken[1]["answer"] = "1178,1"
+    data = {"part": "P3", "slots": [slot.model_dump() for slot in slots]}
+    return data, questions, json.dumps({"questions": broken})
+
+
+@pytest.mark.parametrize("tail", ["", "}]", ', "extra": 1}'])
+def test_array_returned_as_a_json_string_is_decoded_and_still_validated(tail, tmp_path):
+    data, questions, broken = short_answer_retry()
+    stringified = json.dumps({"questions": json.dumps([questions[1]]) + tail})
+    calls = []
+    provider = RecordingProvider(Responses([broken, stringified]), "composer", 1, calls, tmp_path)
+    result, _ = asyncio.run(ComposerAgent().run(provider, data))
+    assert [item.model_dump() for item in result.questions] == questions
+    assert len(calls) == 2
+
+
+def test_string_that_hides_extra_items_is_not_accepted():
+    data, questions, broken = short_answer_retry()
+    hidden = json.dumps([questions[1]]) + json.dumps([questions[1]])
+    provider = Responses([broken, json.dumps({"questions": hidden})])
+    with pytest.raises(ContractError):
+        asyncio.run(ComposerAgent().run(provider, data))
+
+
+def test_unusable_correction_spends_one_attempt_and_is_asked_again():
+    data, questions, broken = short_answer_retry()
+    provider = Responses(
+        [broken, json.dumps({"questions": "oops"}), json.dumps({"questions": [questions[1]]})]
+    )
+    result, _ = asyncio.run(ComposerAgent().run(provider, data, max_attempts=3))
+    assert [item.model_dump() for item in result.questions] == questions
+    assert provider.requests[2]["output_schema"]["properties"]["questions"]["maxItems"] == 1
+
+
 @pytest.mark.parametrize(
     ("instruction", "answer", "valid"),
     [
