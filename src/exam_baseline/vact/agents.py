@@ -55,6 +55,11 @@ def _by_id(items, canonical=lambda value: value):
     return {key: item for key, item in found.items() if key not in repeated}
 
 
+def _written(item):
+    """A reply item without its stand-in fields, so a repair request does not repeat them."""
+    return {key: value for key, value in item.items() if not is_placeholder(value)}
+
+
 def _usable(model, item):
     if not item or any(
         is_placeholder(value)
@@ -88,6 +93,7 @@ must be answerable from that passage. Keep group/question bindings exactly as gi
 Use structured tables for shared data, with explicit labels and units; never omit data
 or refer to a missing graph. Supply illustration_request with exact equations/coordinates
 for any needed drawing. All mathematics in choices, including numbers, goes in $...$.
+Give every question its complete worked solution now; never defer one with a stand-in word.
 Return no answers or solution hints inside student stems, passages or choices.
 On feedback preserve all IDs and correct the reported problems. Do not alter other batches.
 """
@@ -181,8 +187,10 @@ them. A question of a group in fixed_passages must be answerable from that passa
                 "fields": [located(field) for field in fields],
                 "required_question_ids": bad_questions,
                 "required_passage_ids": bad_passages,
-                "previous_questions": [questions[i] for i in bad_questions if i in questions],
-                "previous_passages": [passages[i] for i in bad_passages if i in passages],
+                "previous_questions": [
+                    _written(questions[i]) for i in bad_questions if i in questions
+                ],
+                "previous_passages": [_written(passages[i]) for i in bad_passages if i in passages],
                 "fixed_passages": [
                     passages[g["id"]] for g in touched if g["id"] not in bad_passages
                 ],
@@ -266,7 +274,8 @@ them. A question of a group in fixed_passages must be answerable from that passa
             # Only a live model reply has a context; saved checkpoints were already judged.
             if info.context and not info.context.get("allow_placeholders"):
                 if ids := placeholder_ids(response):
-                    raise ValueError(f"Write the real content instead of 'placeholder': {ids}")
+                    # The wording avoids the stand-in word so the model cannot copy it.
+                    raise ValueError(f"Write the full text and worked solution for: {ids}")
             return response
 
         return create_model(

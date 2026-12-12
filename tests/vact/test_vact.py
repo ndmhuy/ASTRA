@@ -349,6 +349,7 @@ def test_placeholder_solution_is_repaired_and_flagged_only_when_it_persists(tmp_
     provider = Sequence(stub, fixed)
     result, _ = asyncio.run(agent.run(provider, data, max_attempts=3))
     assert provider.payloads[1]["question_ids"] == ["q73"]
+    assert "placeholder" not in json.dumps(provider.payloads[1]["contract_feedback"])
     assert result.questions[0].solution == full["questions"][0]["solution"]
 
     warnings = []
