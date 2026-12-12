@@ -1,6 +1,6 @@
 # Kế hoạch quay video: Core generation (Huy)
 
-Bản nháp 12/12/2026. Video tập dượt đi kèm: `tmp/demo-video/core-generation-tap-duot.mp4` (trên máy Huy) (2:41, chế độ demo, không gọi AI, không tiếng, **không dùng để nộp**).
+Bản nháp 12/12/2026. Video tập dượt đi kèm: `core-generation-tap-duot.mp4` (2:41, chế độ demo, không gọi AI, không tiếng, **không dùng để nộp**).
 
 ## 1. Yêu cầu nộp (theo bảng trên lớp)
 
@@ -18,26 +18,15 @@ Bản nháp 12/12/2026. Video tập dượt đi kèm: `tmp/demo-video/core-gener
 | Bài luyện SAT, IELTS, TOEIC, TOEFL, ACT | Chỉ tạo qua Chat, cần API key. 4–20 câu, 5–180 phút (có tìm web thì tối đa 120). Không nhận tệp đính kèm. | Chưa tập dượt được (demo không gọi AI). Thử một lần trước khi quay. |
 | Chế độ demo | Chỉ mở Toán THPT và V-ACT. | Video nộp phải quay với AI thật. |
 | PDF trên macOS | Đã sửa: [PR #123](https://github.com/ndmhuy/ASTRA/pull/123) đã merge vào `main` (`975f198`). | Quay bằng bản clone mới của `main`. |
-| Python trên Mac này | Chỉ có 3.14. Bước lập kế hoạch MAS cần **CPython 3.11**. Với 3.14, đề THPT tạo qua Chat báo "Chưa chạy được bước lập kế hoạch…"; **Soạn từ mẫu** vẫn chạy. | Cài Python 3.11 trước (mục 3). Nếu không cài, bỏ chương 5 và chỉ tạo đề THPT bằng **Soạn từ mẫu**. |
+| Python trên Mac này | Đã cài **Python 3.11** (bước lập kế hoạch bắt buộc đúng bản này; 3.14 không nạp được). Runtime lập kế hoạch đã chạy thử offline; chưa chạy với key thật. | Quay từ `~/Documents/ASTRA-quay311`. |
 
 ## 3. Chuẩn bị (làm một lần)
 
-1. Cài Python 3.11 (tự chạy, cần mạng):
+1. Python 3.11 và bản clone sạch đã có sẵn ở `~/Documents/ASTRA-quay311` (cài ngày 12/12).
+2. Chạy app:
 
 ```bash
-brew install python@3.11
-```
-
-2. Clone mới `main` (tủ đề trống, môi trường được tạo đúng bằng 3.11):
-
-```bash
-git clone https://github.com/ndmhuy/ASTRA.git ~/Documents/ASTRA-quay
-```
-
-Rồi chạy app (lần đầu mất vài phút để cài thư viện):
-
-```bash
-cd ~/Documents/ASTRA-quay && python3.11 scripts/run_app.py
+cd ~/Documents/ASTRA-quay311 && python3.11 scripts/run_app.py
 ```
 
 3. Tự dán API key vào **Kết nối AI**. **Không quay cảnh dán key**, hoặc làm trước khi bấm ghi.
