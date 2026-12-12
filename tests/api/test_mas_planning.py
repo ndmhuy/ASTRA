@@ -17,7 +17,7 @@ from exam_baseline.core.contracts import Completion, ProviderError
 from exam_baseline.thpt.rag import default_request
 from tests.api.test_generation_recovery import until
 from tests.api.test_input_documents import image_pdf
-from tests.api.test_ui_jobs import PAYLOAD, fixture_app, wait
+from tests.api.test_ui_jobs import PAYLOAD, fixture_app, retrieval, wait
 
 REVISION = "a" * 64
 GAP = {
@@ -554,3 +554,28 @@ def test_large_plan_reaches_composer_without_replanning(tmp_path, monkeypatch, l
         first_call = providers["composer"].calls[0]
         assert first_call["mas_context"]["teacher_topic"] == "Xác suất"
         assert {slot["topic"] for slot in first_call["slots"]} == {"Xác suất"}
+
+
+@pytest.mark.parametrize("planned", [True, False])
+def test_only_planned_jobs_allow_curriculum_evidence_for_uncovered_levels(
+    monkeypatch, tmp_path, planned
+):
+    fake_runtime(monkeypatch)
+    seen = []
+
+    def retriever(matrix):
+        seen.append(matrix.get("allow_curriculum_only"))
+        return retrieval(matrix)
+
+    app, _ = fixture_app(tmp_path, retriever=retriever)
+    with TestClient(app) as client:
+        if planned:
+            job = start(client)
+        else:
+            response = client.post(
+                "/api/exams/generate", json=PAYLOAD, headers={"Idempotency-Key": "synthetic-direct"}
+            )
+            assert response.status_code == 202, response.json()
+            job = response.json()["jobId"]
+        assert wait(client, job, timeout=60)["status"] == "completed"
+    assert seen == [True if planned else None]

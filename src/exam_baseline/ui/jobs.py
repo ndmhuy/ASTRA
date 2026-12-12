@@ -1220,7 +1220,12 @@ class JobManager:
                     )
                     retrieval = job.get("retrieval") if reuse else None
                     if retrieval is None:
-                        retrieval = await asyncio.to_thread(self.retriever, job["matrix"])
+                        matrix = job["matrix"]
+                        if job["request"].get("prepareWithMas"):
+                            # The planner cannot see which levels have sample items. Keep its
+                            # level, ground on the curriculum and warn the teacher.
+                            matrix = {**matrix, "allow_curriculum_only": True}
+                        retrieval = await asyncio.to_thread(self.retriever, matrix)
                         reuse = False
                     job = self._active_generation(job_id, allow_pause=True)
                     job["retrieval"] = retrieval
