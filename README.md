@@ -68,8 +68,13 @@ and answers, open **Xem trước PDF**, approve the current revision, then expor
 student paper and teacher key. Academic checks, bounded retries, concurrency and
 checkpoint/resume remain part of the existing Backend.
 
-PDF preview needs XeLaTeX, LuaLaTeX or Tectonic. To install the pinned portable
-Tectonic by hand:
+PDF preview needs XeLaTeX, LuaLaTeX or Tectonic. `scripts/run_app.py` (and
+`start.cmd`) looks for one at every start. When none is found it downloads Tectonic
+0.17.0 (about 10-23 MB) from its GitHub release, checks the SHA-256 and keeps only
+the executable in the ignored `tools/.local/tectonic/`. A compiler already installed,
+or named by `EXAM_LATEX_COMPILER`, is used instead and nothing is downloaded. If the
+download fails the app still starts, without PDF preview. To install the pinned
+portable Tectonic by hand:
 
 ```powershell
 .\.venv\Scripts\python.exe scripts/install_latex_compiler.py
