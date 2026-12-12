@@ -451,3 +451,11 @@ def test_solver_receipts_are_neither_requested_nor_validated():
     entry = {"question_id": "q61", "reasoning": "Vì $x=1$.", "answer": "A", "status": "solved"}
     bad = {**entry, "calculation": {"inputs": {"a": "sqrt(3)"}, "expression": "a"}}
     assert contract.model_validate({"entries": [bad]}).entries[0].calculation is None
+
+
+def test_composer_schema_asks_for_passages_before_questions():
+    agent = ComposerAgent()
+    data = agent.data(request(), "LOGIC_91_102", "reference", None)
+    schema = agent.contract(data).model_json_schema()
+    for wire in (schema, agent.prepare_schema(schema, data)):
+        assert list(wire["properties"]) == ["passages", "questions"]

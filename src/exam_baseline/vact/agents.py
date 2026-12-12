@@ -91,8 +91,9 @@ Respect each group's kind: Vietnamese reading, English gap fill, error identific
 restatement, English reading, mathematics, logic, data analysis or scientific inference.
 For English error identification mark exactly four spans [A], [B], [C], [D] in the stem
 and make each option the corresponding span. Exactly one span contains the error.
-Provide one substantive NEW passage for every required passage_id. All bound questions
-must be answerable from that passage. Keep group/question bindings exactly as given.
+Provide one substantive NEW passage for every required passage_id, writing the passages
+before the questions. All bound questions must be answerable from that passage.
+Keep group/question bindings exactly as given.
 Use structured tables for shared data, with explicit labels and units; never omit data
 or refer to a missing graph. Supply illustration_request with exact equations/coordinates
 for any needed drawing. All mathematics in choices, including numbers, goes in $...$.

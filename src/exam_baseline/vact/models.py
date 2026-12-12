@@ -121,8 +121,10 @@ class Question(Model):
 
 
 class Section(Model):
-    questions: list[Question] = Field(min_length=1, max_length=12)
+    # Passages come first: a model fills the schema in order, and passages asked for
+    # after twelve questions are often left out.
     passages: list[Passage] = Field(default_factory=list, max_length=6)
+    questions: list[Question] = Field(min_length=1, max_length=12)
 
 
 class Illustrations(Model):
